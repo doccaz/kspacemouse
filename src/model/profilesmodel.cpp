@@ -1,0 +1,357 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "profilesmodel.h"
+#include "profileengine.h"
+#include "profilestore.h"
+
+#include <QRegularExpression>
+#include <algorithm>
+
+ProfilesModel::ProfilesModel(QObject *parent) : QAbstractListModel(parent), m_path(defaultStorePath()) {}
+
+QString ProfilesModel::defaultStorePath() { return ProfileEngine::defaultStorePath(); }
+
+QHash<int, QByteArray> ProfilesModel::roleNames() const
+{
+    return {{IdRole, "id"}, {NameRole, "name"}, {SummaryRole, "summary"}};
+}
+
+static int overrideCount(const MotionOverrides &m)
+{
+    return int(m.sensitivity.has_value()) + int(m.axisSensitivity.has_value()) + int(m.invert.has_value()) + int(m.swapYZ.has_value());
+}
+
+QVariant ProfilesModel::data(const QModelIndex &index, int role) const
+{
+    if (!index.isValid() || index.row() < 0 || index.row() >= rowCount()) return {};
+    const Profile &p = m_cur.profiles[index.row()];
+    switch (role) {
+    case Qt::DisplayRole:
+    case NameRole: return p.name;
+    case IdRole: return p.id;
+    case SummaryRole: {
+        QStringList match = p.appIds + p.classes;
+        if (!p.titleRegex.isEmpty()) match << tr("title /%1/").arg(p.titleRegex);
+        const QString what = match.isEmpty() ? tr("Matches nothing yet") : match.join(QStringLiteral(", "));
+        const int n = overrideCount(p.motion);
+        return n == 0 ? what : tr("%1 — %n setting(s) changed", nullptr, n).arg(what);
+    }
+    }
+    return {};
+}
+
+Profile *ProfilesModel::cur() { return (m_current >= 0 && m_current < rowCount()) ? &m_cur.profiles[m_current] : nullptr; }
+const Profile *ProfilesModel::cur() const { return (m_current >= 0 && m_current < rowCount()) ? &m_cur.profiles[m_current] : nullptr; }
+
+void ProfilesModel::updateDirty()
+{
+    const bool d = isDirty();
+    if (d != m_lastDirty) { m_lastDirty = d; Q_EMIT dirtyChanged(); }
+}
+
+void ProfilesModel::touch()
+{
+    if (m_current >= 0) Q_EMIT dataChanged(index(m_current), index(m_current), {NameRole, SummaryRole});
+    Q_EMIT profileChanged();
+    updateDirty();
+}
+
+void ProfilesModel::setCurrent(int row)
+{
+    if (row < -1 || row >= rowCount()) row = -1;
+    if (row == m_current) return;
+    m_current = row;
+    Q_EMIT currentChanged();
+    Q_EMIT profileChanged();
+}
+
+bool ProfilesModel::load()
+{
+    ProfileSet s;
+    QString err;
+    if (!ProfileStore::load(m_path, &s, &err)) {
+        m_error = err;
+        Q_EMIT errorChanged();
+        return false;
+    }
+    if (!m_error.isEmpty()) { m_error.clear(); Q_EMIT errorChanged(); }
+    const int old = rowCount();
+    const QString keep = currentId();
+    const int keepRow = m_current;
+    beginResetModel();
+    m_orig = s;
+    m_cur = s;
+    endResetModel();
+    // Keep the same profile selected; if it is gone, stay near where the selection was.
+    int row = m_cur.profiles.isEmpty() ? -1 : std::clamp(keepRow, 0, rowCount() - 1);
+    for (int i = 0; i < rowCount(); ++i)
+        if (!keep.isEmpty() && m_cur.profiles[i].id == keep) row = i;
+    m_current = row;
+    if (old != rowCount()) Q_EMIT countChanged();
+    Q_EMIT currentChanged();
+    Q_EMIT profileChanged();
+    updateDirty();
+    return true;
+}
+
+void ProfilesModel::revert() { load(); }
+
+bool ProfilesModel::save()
+{
+    for (const Profile &p : m_cur.profiles) {
+        if (p.titleRegex.isEmpty()) continue;
+        const QRegularExpression re(p.titleRegex);
+        if (!re.isValid()) {
+            const QString msg = tr("The title pattern of “%1” is not valid: %2").arg(p.name, re.errorString());
+            m_error = msg;
+            Q_EMIT errorChanged();
+            Q_EMIT finished(false, msg);
+            return false;
+        }
+    }
+    QString err;
+    if (!ProfileStore::save(m_path, m_cur, &err)) {
+        m_error = err;
+        Q_EMIT errorChanged();
+        Q_EMIT finished(false, err);
+        return false;
+    }
+    if (!m_error.isEmpty()) { m_error.clear(); Q_EMIT errorChanged(); }
+    m_orig = m_cur;
+    updateDirty();
+    Q_EMIT finished(true, QString());
+    return true;
+}
+
+QString ProfilesModel::newId() const
+{
+    for (int n = 1;; ++n) {
+        const QString id = QStringLiteral("profile-%1").arg(n);
+        const bool taken = std::any_of(m_cur.profiles.cbegin(), m_cur.profiles.cend(), [&](const Profile &p) { return p.id == id; });
+        if (!taken) return id;
+    }
+}
+
+int ProfilesModel::addProfile()
+{
+    Profile p;
+    p.id = newId();
+    p.name = tr("New profile");
+    const int row = rowCount();
+    beginInsertRows({}, row, row);
+    m_cur.profiles.append(p);
+    endInsertRows();
+    Q_EMIT countChanged();
+    m_current = row;
+    Q_EMIT currentChanged();
+    Q_EMIT profileChanged();
+    updateDirty();
+    return row;
+}
+
+void ProfilesModel::duplicateCurrent()
+{
+    const Profile *src = cur();
+    if (!src) return;
+    Profile p = *src;
+    p.id = newId();
+    p.name = tr("%1 (copy)").arg(src->name);
+    const int row = m_current + 1;
+    beginInsertRows({}, row, row);
+    m_cur.profiles.insert(row, p);
+    endInsertRows();
+    Q_EMIT countChanged();
+    m_current = row;
+    Q_EMIT currentChanged();
+    Q_EMIT profileChanged();
+    updateDirty();
+}
+
+void ProfilesModel::removeCurrent()
+{
+    const Profile *p = cur();
+    if (!p) return;
+    const QString id = p->id;
+    beginRemoveRows({}, m_current, m_current);
+    m_cur.profiles.removeAt(m_current);
+    endRemoveRows();
+    if (m_cur.defaultId == id) m_cur.defaultId.clear();
+    m_remembered.remove(id);
+    Q_EMIT countChanged();
+    if (m_current >= rowCount()) m_current = rowCount() - 1;
+    Q_EMIT currentChanged();
+    Q_EMIT profileChanged();
+    updateDirty();
+}
+
+void ProfilesModel::moveCurrent(int delta)
+{
+    if (m_current < 0) return;
+    const int target = std::clamp(m_current + delta, 0, rowCount() - 1);
+    if (target == m_current) return;
+    const int dest = target > m_current ? target + 1 : target; // Qt's destination index counts the gap
+    beginMoveRows({}, m_current, m_current, {}, dest);
+    m_cur.profiles.move(m_current, target);
+    endMoveRows();
+    m_current = target;
+    Q_EMIT currentChanged();
+    updateDirty();
+}
+
+void ProfilesModel::setDefaultProfile(const QString &id)
+{
+    const bool exists = id.isEmpty() || std::any_of(m_cur.profiles.cbegin(), m_cur.profiles.cend(), [&](const Profile &p) { return p.id == id; });
+    if (!exists || m_cur.defaultId == id) return;
+    m_cur.defaultId = id;
+    Q_EMIT profileChanged();
+    updateDirty();
+}
+
+QString ProfilesModel::currentId() const { return cur() ? cur()->id : QString(); }
+QString ProfilesModel::currentName() const { return cur() ? cur()->name : QString(); }
+void ProfilesModel::setCurrentName(const QString &n)
+{
+    Profile *p = cur();
+    if (!p || p->name == n) return;
+    p->name = n;
+    touch();
+}
+
+QStringList ProfilesModel::currentAppIds() const { return cur() ? cur()->appIds : QStringList(); }
+QStringList ProfilesModel::currentClasses() const { return cur() ? cur()->classes : QStringList(); }
+
+bool ProfilesModel::addUnique(QStringList &list, const QString &value)
+{
+    const QString v = value.trimmed();
+    if (v.isEmpty()) return false;
+    for (const QString &x : list)
+        if (x.compare(v, Qt::CaseInsensitive) == 0) return false;
+    list << v;
+    return true;
+}
+
+void ProfilesModel::addAppId(const QString &id)
+{
+    if (Profile *p = cur(); p && addUnique(p->appIds, id)) touch();
+}
+void ProfilesModel::addClass(const QString &c)
+{
+    if (Profile *p = cur(); p && addUnique(p->classes, c)) touch();
+}
+void ProfilesModel::removeAppIdAt(int i)
+{
+    if (Profile *p = cur(); p && i >= 0 && i < p->appIds.size()) { p->appIds.removeAt(i); touch(); }
+}
+void ProfilesModel::removeClassAt(int i)
+{
+    if (Profile *p = cur(); p && i >= 0 && i < p->classes.size()) { p->classes.removeAt(i); touch(); }
+}
+void ProfilesModel::useWindow(const QString &appId, const QString &windowClass)
+{
+    Profile *p = cur();
+    if (!p) return;
+    const bool a = addUnique(p->appIds, appId), c = addUnique(p->classes, windowClass);
+    if (a || c) touch();
+}
+
+QString ProfilesModel::currentTitleRegex() const { return cur() ? cur()->titleRegex : QString(); }
+void ProfilesModel::setCurrentTitleRegex(const QString &re)
+{
+    Profile *p = cur();
+    if (!p || p->titleRegex == re) return;
+    p->titleRegex = re;
+    touch();
+}
+QString ProfilesModel::titleRegexError() const
+{
+    if (!cur() || cur()->titleRegex.isEmpty()) return {};
+    const QRegularExpression re(cur()->titleRegex);
+    return re.isValid() ? QString() : re.errorString();
+}
+
+// ---- overrides ------------------------------------------------------------------------------
+
+bool ProfilesModel::overrideSensitivity() const { return cur() && cur()->motion.sensitivity.has_value(); }
+void ProfilesModel::setOverrideSensitivity(bool on)
+{
+    Profile *p = cur();
+    if (!p || p->motion.sensitivity.has_value() == on) return;
+    MotionOverrides &mem = m_remembered[p->id];
+    if (on) p->motion.sensitivity = mem.sensitivity.value_or(1.0);
+    else { mem.sensitivity = p->motion.sensitivity; p->motion.sensitivity.reset(); }
+    touch();
+}
+double ProfilesModel::sensitivity() const { return cur() ? cur()->motion.sensitivity.value_or(1.0) : 1.0; }
+void ProfilesModel::setSensitivity(double v)
+{
+    Profile *p = cur();
+    if (!p || !p->motion.sensitivity || *p->motion.sensitivity == v) return;
+    p->motion.sensitivity = v;
+    touch();
+}
+
+bool ProfilesModel::overrideAxisSensitivity() const { return cur() && cur()->motion.axisSensitivity.has_value(); }
+void ProfilesModel::setOverrideAxisSensitivity(bool on)
+{
+    Profile *p = cur();
+    if (!p || p->motion.axisSensitivity.has_value() == on) return;
+    MotionOverrides &mem = m_remembered[p->id];
+    if (on) p->motion.axisSensitivity = mem.axisSensitivity.value_or(std::array<double, 6>{1, 1, 1, 1, 1, 1});
+    else { mem.axisSensitivity = p->motion.axisSensitivity; p->motion.axisSensitivity.reset(); }
+    touch();
+}
+QVariantList ProfilesModel::axisSensitivity() const
+{
+    QVariantList l;
+    for (int i = 0; i < 6; ++i) l << (cur() && cur()->motion.axisSensitivity ? (*cur()->motion.axisSensitivity)[i] : 1.0);
+    return l;
+}
+void ProfilesModel::setAxisSensitivityAt(int axis, double v)
+{
+    Profile *p = cur();
+    if (!p || !p->motion.axisSensitivity || axis < 0 || axis > 5 || (*p->motion.axisSensitivity)[axis] == v) return;
+    (*p->motion.axisSensitivity)[axis] = v;
+    touch();
+}
+
+bool ProfilesModel::overrideInvert() const { return cur() && cur()->motion.invert.has_value(); }
+void ProfilesModel::setOverrideInvert(bool on)
+{
+    Profile *p = cur();
+    if (!p || p->motion.invert.has_value() == on) return;
+    MotionOverrides &mem = m_remembered[p->id];
+    if (on) p->motion.invert = mem.invert.value_or(std::array<bool, 6>{});
+    else { mem.invert = p->motion.invert; p->motion.invert.reset(); }
+    touch();
+}
+QVariantList ProfilesModel::inverted() const
+{
+    QVariantList l;
+    for (int i = 0; i < 6; ++i) l << (cur() && cur()->motion.invert ? (*cur()->motion.invert)[i] : false);
+    return l;
+}
+void ProfilesModel::setInvertedAt(int axis, bool v)
+{
+    Profile *p = cur();
+    if (!p || !p->motion.invert || axis < 0 || axis > 5 || (*p->motion.invert)[axis] == v) return;
+    (*p->motion.invert)[axis] = v;
+    touch();
+}
+
+bool ProfilesModel::overrideSwapYZ() const { return cur() && cur()->motion.swapYZ.has_value(); }
+void ProfilesModel::setOverrideSwapYZ(bool on)
+{
+    Profile *p = cur();
+    if (!p || p->motion.swapYZ.has_value() == on) return;
+    MotionOverrides &mem = m_remembered[p->id];
+    if (on) p->motion.swapYZ = mem.swapYZ.value_or(false);
+    else { mem.swapYZ = p->motion.swapYZ; p->motion.swapYZ.reset(); }
+    touch();
+}
+bool ProfilesModel::swapYZ() const { return cur() && cur()->motion.swapYZ.value_or(false); }
+void ProfilesModel::setSwapYZ(bool v)
+{
+    Profile *p = cur();
+    if (!p || !p->motion.swapYZ || *p->motion.swapYZ == v) return;
+    p->motion.swapYZ = v;
+    touch();
+}

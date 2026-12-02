@@ -1,0 +1,124 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "daemonlink.h"
+
+#include <QDBusConnection>
+#include <QDBusConnectionInterface>
+#include <QDBusMessage>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
+#include <QTimer>
+
+static const QString Path = QStringLiteral("/KSpaceMouse");
+static const QString Iface = QStringLiteral("org.kde.kspacemouse.Daemon");
+
+DaemonLink::DaemonLink(QObject *parent) : QObject(parent) {}
+
+void DaemonLink::start()
+{
+    if (m_started) return;
+    m_started = true;
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    m_watcher.setConnection(bus);
+    m_watcher.setWatchMode(QDBusServiceWatcher::WatchForOwnerChange);
+    m_watcher.addWatchedService(m_service);
+    connect(&m_watcher, &QDBusServiceWatcher::serviceOwnerChanged, this, [this](const QString &, const QString &, const QString &owner) {
+        if (owner.isEmpty()) setRunning(false);
+        else refresh();
+    });
+    bus.connect(m_service, Path, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("PropertiesChanged"),
+                this, SLOT(onPropertiesChanged(QString, QVariantMap, QStringList)));
+    refresh();
+}
+
+void DaemonLink::setRunning(bool r)
+{
+    if (m_running == r) return;
+    m_running = r;
+    if (!r) {
+        if (m_picking) { m_picking = false; Q_EMIT pickingChanged(); }
+        if (!m_window.isEmpty()) { m_window.clear(); Q_EMIT activeWindowChanged(); }
+        if (!m_profile.isEmpty()) { m_profile.clear(); Q_EMIT activeProfileChanged(); }
+    }
+    Q_EMIT runningChanged();
+}
+
+void DaemonLink::refresh()
+{
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!bus.interface() || !bus.interface()->isServiceRegistered(m_service)) { setRunning(false); return; }
+    QDBusMessage get = QDBusMessage::createMethodCall(m_service, Path, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("GetAll"));
+    get << Iface;
+    auto *w = new QDBusPendingCallWatcher(bus.asyncCall(get), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher *self) {
+        self->deleteLater();
+        QDBusPendingReply<QVariantMap> r = *self;
+        if (r.isError()) { setRunning(false); return; }
+        setRunning(true);
+        const QVariantMap props = r.value();
+        const QString profile = props.value(QStringLiteral("ActiveProfile")).toString();
+        if (profile != m_profile) { m_profile = profile; Q_EMIT activeProfileChanged(); }
+        applyWindow(props.value(QStringLiteral("ActiveWindow")).toStringList());
+    });
+}
+
+bool DaemonLink::isOwn(const QStringList &w) const
+{
+    // A window without an app id is known by its class.
+    const QString id = !w.value(0).isEmpty() ? w.value(0) : w.value(1);
+    for (const QString &own : m_ownIds)
+        if (own.compare(id, Qt::CaseInsensitive) == 0 || own.compare(w.value(1), Qt::CaseInsensitive) == 0) return true;
+    return false;
+}
+
+void DaemonLink::applyWindow(const QStringList &w)
+{
+    if (w == m_window) return;
+    m_window = w;
+    Q_EMIT activeWindowChanged();
+    if (m_picking && !w.isEmpty() && !isOwn(w) && !(w.value(0).isEmpty() && w.value(1).isEmpty())) {
+        m_picking = false;
+        Q_EMIT pickingChanged();
+        Q_EMIT windowPicked(w.value(0), w.value(1), w.value(2));
+    }
+}
+
+void DaemonLink::onPropertiesChanged(const QString &iface, const QVariantMap &changed, const QStringList &)
+{
+    if (iface != Iface) return;
+    if (changed.contains(QStringLiteral("ActiveProfile"))) {
+        m_profile = changed.value(QStringLiteral("ActiveProfile")).toString();
+        Q_EMIT activeProfileChanged();
+    }
+    if (changed.contains(QStringLiteral("ActiveWindow"))) applyWindow(changed.value(QStringLiteral("ActiveWindow")).toStringList());
+}
+
+void DaemonLink::startPicking()
+{
+    if (m_picking || !m_running) return;
+    m_picking = true;
+    Q_EMIT pickingChanged();
+}
+
+void DaemonLink::cancelPicking()
+{
+    if (!m_picking) return;
+    m_picking = false;
+    Q_EMIT pickingChanged();
+}
+
+void DaemonLink::suspendProfiles(bool suspend, std::function<void(bool)> done)
+{
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!m_running || !bus.interface() || !bus.interface()->isServiceRegistered(m_service)) {
+        QTimer::singleShot(0, this, [done] { if (done) done(false); });
+        return;
+    }
+    QDBusMessage call = QDBusMessage::createMethodCall(m_service, Path, Iface, QStringLiteral("SuspendProfiles"));
+    call << suspend;
+    auto *w = new QDBusPendingCallWatcher(bus.asyncCall(call, 10000), this);
+    connect(w, &QDBusPendingCallWatcher::finished, this, [done](QDBusPendingCallWatcher *self) {
+        self->deleteLater();
+        QDBusPendingReply<bool> r = *self;
+        if (done) done(!r.isError() && r.value());
+    });
+}

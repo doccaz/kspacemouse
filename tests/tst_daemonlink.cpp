@@ -1,0 +1,232 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// DaemonLink: how the KCM talks to kspacemouse-daemon (window feed, window picking, suspending profiles).
+#include "daemoncore.h"
+#include "daemondbus.h"
+#include "daemonlink.h"
+#include "fakespnavserver.h"
+#include "profileapplier.h"
+#include "profileengine.h"
+
+#include <QDBusConnection>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+
+using namespace Spnav;
+
+class TstDaemonLink : public QObject
+{
+    Q_OBJECT
+    FakeSpnavServer server;
+    QTemporaryDir dir;
+    DaemonCore *core = nullptr;
+    ProfileEngine *engine = nullptr;
+    ProfileApplier *applier = nullptr;
+    DaemonDBus *dbus = nullptr;
+    DaemonLink *link = nullptr;
+    QString service;
+
+    static WindowInfo win(const QString &appId, const QString &cls = {}, const QString &title = QStringLiteral("t")) { return {appId, cls, title}; }
+    void startDaemon()
+    {
+        QVERIFY(dbus->registerOn(QDBusConnection::sessionBus(), service));
+    }
+
+private Q_SLOTS:
+    void initTestCase()
+    {
+        if (!QDBusConnection::sessionBus().isConnected()) QSKIP("no session bus (run via dbus-run-session)");
+        service = QStringLiteral("org.kde.kspacemouse.linktest%1").arg(QCoreApplication::applicationPid());
+    }
+    void init()
+    {
+        QVERIFY(server.listen());
+        server.config = {};
+        server.useConfigModel();
+        server.setStringReply(DevName, "SpaceMouse Test");
+        core = new DaemonCore(this);
+        core->setSocketPath(server.path());
+        core->setReconnectInterval(50);
+        engine = new ProfileEngine(this);
+        engine->setStorePath(dir.filePath(QStringLiteral("p.json")));
+        applier = new ProfileApplier(core, engine, this);
+        dbus = new DaemonDBus(core, this);
+        dbus->setProfileEngine(engine);
+        dbus->setProfileApplier(applier);
+        link = new DaemonLink(this);
+        link->setService(service);
+        link->setOwnIds({QStringLiteral("org.kde.kcmshell6"), QStringLiteral("kcmshell6"), QStringLiteral("systemsettings")});
+    }
+    void cleanup()
+    {
+        delete link; delete dbus; delete applier; delete engine; delete core;
+        link = nullptr; dbus = nullptr; applier = nullptr; engine = nullptr; core = nullptr;
+        QDBusConnection::sessionBus().unregisterService(service);
+        server.stopListening();
+    }
+
+    void reportsWhetherTheDaemonIsRunning()
+    {
+        link->start();
+        QTest::qWait(100);
+        QVERIFY(!link->isRunning());
+        QSignalSpy spy(link, &DaemonLink::runningChanged);
+        startDaemon();
+        QTRY_VERIFY(link->isRunning());
+        QVERIFY(spy.count() >= 1);
+        QDBusConnection::sessionBus().unregisterService(service);
+        QTRY_VERIFY(!link->isRunning());
+    }
+
+    void readsAndFollowsTheActiveWindow()
+    {
+        engine->setActiveWindow(win(QStringLiteral("org.blender.Blender"), QStringLiteral("blender"), QStringLiteral("Untitled")));
+        startDaemon();
+        link->start();
+        QTRY_COMPARE(link->activeAppId(), QStringLiteral("org.blender.Blender"));
+        QCOMPARE(link->activeClass(), QStringLiteral("blender"));
+        QCOMPARE(link->activeTitle(), QStringLiteral("Untitled"));
+        engine->setActiveWindow(win(QStringLiteral("org.freecad.FreeCAD"), QStringLiteral("FreeCAD"), QStringLiteral("Part")));
+        QTRY_COMPARE(link->activeAppId(), QStringLiteral("org.freecad.FreeCAD"));
+        QCOMPARE(link->activeTitle(), QStringLiteral("Part"));
+    }
+
+    void pickingTakesTheNextWindowThatIsNotTheKcm()
+    {
+        startDaemon();
+        link->start();
+        QTRY_VERIFY(link->isRunning());
+        QSignalSpy picked(link, &DaemonLink::windowPicked);
+        link->startPicking();
+        QVERIFY(link->isPicking());
+        engine->setActiveWindow(win(QStringLiteral("org.kde.kcmshell6"), QStringLiteral("kcmshell6")));
+        QTest::qWait(150);
+        QCOMPARE(picked.count(), 0); // that is us
+        QVERIFY(link->isPicking());
+        engine->setActiveWindow(win(QStringLiteral("org.blender.Blender"), QStringLiteral("blender"), QStringLiteral("Cube")));
+        QTRY_COMPARE(picked.count(), 1);
+        QCOMPARE(picked.at(0).at(0).toString(), QStringLiteral("org.blender.Blender"));
+        QCOMPARE(picked.at(0).at(1).toString(), QStringLiteral("blender"));
+        QVERIFY(!link->isPicking());
+        engine->setActiveWindow(win(QStringLiteral("org.freecad.FreeCAD"), QStringLiteral("FreeCAD")));
+        QTest::qWait(150);
+        QCOMPARE(picked.count(), 1); // one pick per request
+    }
+
+    void pickingIgnoresWhateverWasAlreadyFocusedWhenItStarted()
+    {
+        engine->setActiveWindow(win(QStringLiteral("org.blender.Blender"), QStringLiteral("blender")));
+        startDaemon();
+        link->start();
+        QTRY_COMPARE(link->activeAppId(), QStringLiteral("org.blender.Blender"));
+        QSignalSpy picked(link, &DaemonLink::windowPicked);
+        link->startPicking();
+        QTest::qWait(150);
+        QCOMPARE(picked.count(), 0); // only a *change* of focus counts
+    }
+
+    void aWindowWithoutAnAppIdIsIdentifiedByItsClass()
+    {
+        startDaemon();
+        link->start();
+        QTRY_VERIFY(link->isRunning());
+        QSignalSpy picked(link, &DaemonLink::windowPicked);
+        link->startPicking();
+        engine->setActiveWindow(win(QString(), QStringLiteral("xterm")));
+        QTRY_COMPARE(picked.count(), 1);
+        QCOMPARE(picked.at(0).at(1).toString(), QStringLiteral("xterm"));
+    }
+
+    void ourOwnWindowNeverCountsEvenInADifferentCase()
+    {
+        startDaemon();
+        link->start();
+        QTRY_VERIFY(link->isRunning());
+        QSignalSpy picked(link, &DaemonLink::windowPicked);
+        link->startPicking();
+        engine->setActiveWindow(win(QStringLiteral("SystemSettings"), QStringLiteral("systemsettings")));
+        QTest::qWait(150);
+        QCOMPARE(picked.count(), 0);
+    }
+
+    void pickingCanBeCancelled()
+    {
+        startDaemon();
+        link->start();
+        QTRY_VERIFY(link->isRunning());
+        QSignalSpy picked(link, &DaemonLink::windowPicked);
+        link->startPicking();
+        link->cancelPicking();
+        QVERIFY(!link->isPicking());
+        engine->setActiveWindow(win(QStringLiteral("org.blender.Blender"), QStringLiteral("blender")));
+        QTest::qWait(150);
+        QCOMPARE(picked.count(), 0);
+    }
+
+    void withoutAWindowFeedNothingIsPickedAndNothingBreaks()
+    {
+        link->start();
+        QSignalSpy picked(link, &DaemonLink::windowPicked);
+        link->startPicking(); // daemon not running
+        QVERIFY(!link->isPicking()); // nothing to wait for
+        QTest::qWait(100);
+        QCOMPARE(picked.count(), 0);
+    }
+
+    void aDaemonRestartIsNotAFocusChange()
+    {
+        engine->setActiveWindow(win(QStringLiteral("org.blender.Blender"), QStringLiteral("blender")));
+        startDaemon();
+        link->start();
+        QTRY_COMPARE(link->activeAppId(), QStringLiteral("org.blender.Blender"));
+        QSignalSpy picked(link, &DaemonLink::windowPicked);
+        link->startPicking();
+        QDBusConnection::sessionBus().unregisterService(service);
+        QTRY_VERIFY(!link->isRunning());
+        QVERIFY(QDBusConnection::sessionBus().registerService(service)); // it comes back and reports the focused window: state, not a change
+        QTRY_VERIFY(link->isRunning());
+        QTRY_COMPARE(link->activeAppId(), QStringLiteral("org.blender.Blender"));
+        QTest::qWait(150);
+        QCOMPARE(picked.count(), 0);
+    }
+
+    void pickingStopsWhenTheDaemonGoesAway()
+    {
+        startDaemon();
+        link->start();
+        QTRY_VERIFY(link->isRunning());
+        link->startPicking();
+        QVERIFY(link->isPicking());
+        QDBusConnection::sessionBus().unregisterService(service);
+        QTRY_VERIFY(!link->isRunning());
+        QVERIFY(!link->isPicking());
+    }
+
+    void suspendingWithoutADaemonAnswersFalseAsynchronously()
+    {
+        link->start();
+        bool called = false, result = true;
+        link->suspendProfiles(true, [&](bool ok) { called = true; result = ok; });
+        QVERIFY(!called); // never re-enter the caller before returning
+        QTRY_VERIFY(called);
+        QVERIFY(!result);
+    }
+
+    void suspendingAndResumingReachesTheDaemon()
+    {
+        startDaemon();
+        link->start();
+        QTRY_VERIFY(link->isRunning());
+        bool ok = false;
+        link->suspendProfiles(true, [&](bool r) { ok = r; });
+        QTRY_VERIFY(ok);
+        QVERIFY(applier->isSuspended());
+        ok = false;
+        link->suspendProfiles(false, [&](bool r) { ok = r; });
+        QTRY_VERIFY(ok);
+        QVERIFY(!applier->isSuspended());
+    }
+};
+
+QTEST_GUILESS_MAIN(TstDaemonLink)
+#include "tst_daemonlink.moc"

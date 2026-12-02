@@ -1,0 +1,113 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+#include "profile.h"
+
+#include <QAbstractListModel>
+#include <QHash>
+#include <QVariantList>
+
+/// The editable list of per-application profiles behind the KCM's Profiles tab. Holds an edit buffer
+/// over profiles.json; the daemon follows the file, so saving is all it takes to put changes live.
+/// One profile is "current"; the current* and override properties read and edit that one.
+class ProfilesModel : public QAbstractListModel
+{
+    Q_OBJECT
+    Q_PROPERTY(bool dirty READ isDirty NOTIFY dirtyChanged)
+    Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
+    Q_PROPERTY(int current READ current WRITE setCurrent NOTIFY currentChanged)
+    Q_PROPERTY(QString lastError READ lastError NOTIFY errorChanged)
+    Q_PROPERTY(QString defaultProfile READ defaultProfile WRITE setDefaultProfile NOTIFY profileChanged)
+    Q_PROPERTY(QString currentId READ currentId NOTIFY currentChanged)
+    Q_PROPERTY(QString currentName READ currentName WRITE setCurrentName NOTIFY profileChanged)
+    Q_PROPERTY(QStringList currentAppIds READ currentAppIds NOTIFY profileChanged)
+    Q_PROPERTY(QStringList currentClasses READ currentClasses NOTIFY profileChanged)
+    Q_PROPERTY(QString currentTitleRegex READ currentTitleRegex WRITE setCurrentTitleRegex NOTIFY profileChanged)
+    Q_PROPERTY(QString titleRegexError READ titleRegexError NOTIFY profileChanged)
+    Q_PROPERTY(bool overrideSensitivity READ overrideSensitivity WRITE setOverrideSensitivity NOTIFY profileChanged)
+    Q_PROPERTY(double sensitivity READ sensitivity WRITE setSensitivity NOTIFY profileChanged)
+    Q_PROPERTY(bool overrideAxisSensitivity READ overrideAxisSensitivity WRITE setOverrideAxisSensitivity NOTIFY profileChanged)
+    Q_PROPERTY(QVariantList axisSensitivity READ axisSensitivity NOTIFY profileChanged)
+    Q_PROPERTY(bool overrideInvert READ overrideInvert WRITE setOverrideInvert NOTIFY profileChanged)
+    Q_PROPERTY(QVariantList inverted READ inverted NOTIFY profileChanged)
+    Q_PROPERTY(bool overrideSwapYZ READ overrideSwapYZ WRITE setOverrideSwapYZ NOTIFY profileChanged)
+    Q_PROPERTY(bool swapYZ READ swapYZ WRITE setSwapYZ NOTIFY profileChanged)
+public:
+    enum Roles { IdRole = Qt::UserRole + 1, NameRole, SummaryRole };
+    explicit ProfilesModel(QObject *parent = nullptr);
+
+    void setStorePath(const QString &path) { m_path = path; }
+    static QString defaultStorePath();
+
+    int rowCount(const QModelIndex &parent = {}) const override { return parent.isValid() ? 0 : int(m_cur.profiles.size()); }
+    QVariant data(const QModelIndex &index, int role) const override;
+    QHash<int, QByteArray> roleNames() const override;
+
+    bool isDirty() const { return !(m_cur == m_orig); }
+    QString lastError() const { return m_error; }
+    int current() const { return m_current; }
+    void setCurrent(int row);
+    QString defaultProfile() const { return m_cur.defaultId; }
+    void setDefaultProfile(const QString &id);
+
+    QString currentId() const;
+    QString currentName() const;
+    void setCurrentName(const QString &n);
+    QStringList currentAppIds() const;
+    QStringList currentClasses() const;
+    QString currentTitleRegex() const;
+    void setCurrentTitleRegex(const QString &re);
+    QString titleRegexError() const;
+
+    bool overrideSensitivity() const;
+    void setOverrideSensitivity(bool on);
+    double sensitivity() const;
+    void setSensitivity(double v);
+    bool overrideAxisSensitivity() const;
+    void setOverrideAxisSensitivity(bool on);
+    QVariantList axisSensitivity() const;
+    bool overrideInvert() const;
+    void setOverrideInvert(bool on);
+    QVariantList inverted() const;
+    bool overrideSwapYZ() const;
+    void setOverrideSwapYZ(bool on);
+    bool swapYZ() const;
+    void setSwapYZ(bool v);
+
+    Q_INVOKABLE bool load();   ///< (re)read the file; a bad file keeps the current list and sets lastError
+    Q_INVOKABLE bool save();   ///< validate and write; emits finished()
+    Q_INVOKABLE void revert(); ///< drop edits, keeping the selection
+    Q_INVOKABLE int addProfile();
+    Q_INVOKABLE void duplicateCurrent();
+    Q_INVOKABLE void removeCurrent();
+    Q_INVOKABLE void moveCurrent(int delta); ///< profiles are tried in order, first match wins
+    Q_INVOKABLE void addAppId(const QString &id);
+    Q_INVOKABLE void removeAppIdAt(int i);
+    Q_INVOKABLE void addClass(const QString &c);
+    Q_INVOKABLE void removeClassAt(int i);
+    Q_INVOKABLE void useWindow(const QString &appId, const QString &windowClass); ///< add what the window is known by
+    Q_INVOKABLE void setAxisSensitivityAt(int axis, double v);
+    Q_INVOKABLE void setInvertedAt(int axis, bool v);
+
+Q_SIGNALS:
+    void dirtyChanged();
+    void countChanged();
+    void currentChanged();
+    void profileChanged(); ///< something about the current profile (or the default) changed
+    void errorChanged();
+    void finished(bool ok, const QString &message);
+
+private:
+    Profile *cur();
+    const Profile *cur() const;
+    void touch(); ///< the current profile was edited
+    void updateDirty();
+    QString newId() const;
+    static bool addUnique(QStringList &list, const QString &value);
+
+    QString m_path;
+    QString m_error;
+    ProfileSet m_orig, m_cur;
+    int m_current = -1;
+    bool m_lastDirty = false;
+    QHash<QString, MotionOverrides> m_remembered; // last values of switched-off overrides, per profile id
+};

@@ -1,0 +1,342 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// ProfilesModel: the editable list of per-application profiles behind the KCM's Profiles tab.
+#include "profilesmodel.h"
+#include "profilestore.h"
+
+#include <QAbstractItemModelTester>
+#include <QFile>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+
+class TstProfilesModel : public QObject
+{
+    Q_OBJECT
+    QTemporaryDir dir;
+    QString path;
+    ProfilesModel *m = nullptr;
+
+    ProfileSet onDisk() const
+    {
+        ProfileSet s;
+        QString err;
+        [&] { QVERIFY2(ProfileStore::load(path, &s, &err), qPrintable(err)); }();
+        return s;
+    }
+    void seed(const QList<Profile> &list, const QString &def = {})
+    {
+        QString err;
+        ProfileSet s;
+        s.profiles = list;
+        s.defaultId = def;
+        QVERIFY(ProfileStore::save(path, s, &err));
+    }
+    static Profile prof(const QString &id, const QString &name, const QStringList &apps = {})
+    {
+        Profile p;
+        p.id = id; p.name = name; p.appIds = apps;
+        return p;
+    }
+
+private Q_SLOTS:
+    void init()
+    {
+        path = dir.filePath(QStringLiteral("profiles.json"));
+        QFile::remove(path);
+        m = new ProfilesModel(this);
+        m->setStorePath(path);
+    }
+    void cleanup() { delete m; m = nullptr; }
+
+    void aMissingFileIsAnEmptyList()
+    {
+        QVERIFY(m->load());
+        QCOMPARE(m->rowCount(), 0);
+        QCOMPARE(m->current(), -1);
+        QVERIFY(!m->isDirty());
+    }
+
+    void loadsProfilesAndSelectsTheFirst()
+    {
+        seed({prof(QStringLiteral("a"), QStringLiteral("Blender"), {QStringLiteral("org.blender.Blender")}), prof(QStringLiteral("b"), QStringLiteral("FreeCAD"))}, QStringLiteral("b"));
+        QVERIFY(m->load());
+        QCOMPARE(m->rowCount(), 2);
+        QCOMPARE(m->current(), 0);
+        QCOMPARE(m->currentName(), QStringLiteral("Blender"));
+        QCOMPARE(m->currentAppIds(), QStringList{QStringLiteral("org.blender.Blender")});
+        QCOMPARE(m->defaultProfile(), QStringLiteral("b"));
+        QCOMPARE(m->data(m->index(1), ProfilesModel::NameRole).toString(), QStringLiteral("FreeCAD"));
+        QCOMPARE(m->data(m->index(0), ProfilesModel::IdRole).toString(), QStringLiteral("a"));
+    }
+
+    void addingCreatesAUniqueSelectedProfileThatSavesAndReloads()
+    {
+        seed({prof(QStringLiteral("profile-1"), QStringLiteral("Old"))});
+        QVERIFY(m->load());
+        const int row = m->addProfile();
+        QCOMPARE(row, 1);
+        QCOMPARE(m->current(), 1);
+        QVERIFY(m->isDirty());
+        QVERIFY(m->data(m->index(1), ProfilesModel::IdRole).toString() != QStringLiteral("profile-1")); // never collides
+        m->setCurrentName(QStringLiteral("Blender"));
+        m->addAppId(QStringLiteral("org.blender.Blender"));
+        QVERIFY(m->save());
+        QVERIFY(!m->isDirty());
+        const ProfileSet s = onDisk();
+        QCOMPARE(s.profiles.size(), 2);
+        QCOMPARE(s.profiles[1].name, QStringLiteral("Blender"));
+        QCOMPARE(s.profiles[1].appIds, QStringList{QStringLiteral("org.blender.Blender")});
+    }
+
+    void editingBackRestoresTheCleanState()
+    {
+        seed({prof(QStringLiteral("a"), QStringLiteral("A"))});
+        QVERIFY(m->load());
+        m->setCurrentName(QStringLiteral("B"));
+        QVERIFY(m->isDirty());
+        m->setCurrentName(QStringLiteral("A"));
+        QVERIFY(!m->isDirty());
+    }
+
+    void appIdsAndClassesAreDeduplicatedAndTrimmed()
+    {
+        seed({prof(QStringLiteral("a"), QStringLiteral("A"))});
+        QVERIFY(m->load());
+        m->addAppId(QStringLiteral("  org.x.App "));
+        m->addAppId(QStringLiteral("ORG.X.APP")); // same app, other case
+        m->addAppId(QStringLiteral("   "));
+        m->addAppId(QString());
+        QCOMPARE(m->currentAppIds(), QStringList{QStringLiteral("org.x.App")});
+        m->addClass(QStringLiteral("blender"));
+        m->addClass(QStringLiteral("Blender"));
+        QCOMPARE(m->currentClasses(), QStringList{QStringLiteral("blender")});
+        m->removeAppIdAt(0);
+        QVERIFY(m->currentAppIds().isEmpty());
+        m->removeClassAt(7); // out of range: ignored
+        QCOMPARE(m->currentClasses().size(), 1);
+    }
+
+    void duplicatingCopiesEverythingUnderANewId()
+    {
+        Profile p = prof(QStringLiteral("a"), QStringLiteral("Blender"), {QStringLiteral("app")});
+        p.motion.sensitivity = 2.0;
+        p.titleRegex = QStringLiteral("^x");
+        seed({p, prof(QStringLiteral("z"), QStringLiteral("Z"))});
+        QVERIFY(m->load());
+        m->duplicateCurrent();
+        QCOMPARE(m->rowCount(), 3);
+        QCOMPARE(m->current(), 1); // right after the original
+        QCOMPARE(m->currentName(), QStringLiteral("Blender (copy)"));
+        QCOMPARE(m->currentAppIds(), QStringList{QStringLiteral("app")});
+        QVERIFY(m->overrideSensitivity());
+        QCOMPARE(m->sensitivity(), 2.0);
+        QVERIFY(m->data(m->index(1), ProfilesModel::IdRole).toString() != QStringLiteral("a"));
+    }
+
+    void removingKeepsASensibleSelectionAndClearsADanglingDefault()
+    {
+        seed({prof(QStringLiteral("a"), QStringLiteral("A")), prof(QStringLiteral("b"), QStringLiteral("B")), prof(QStringLiteral("c"), QStringLiteral("C"))}, QStringLiteral("b"));
+        QVERIFY(m->load());
+        m->setCurrent(1);
+        m->removeCurrent();
+        QCOMPARE(m->rowCount(), 2);
+        QCOMPARE(m->currentName(), QStringLiteral("C")); // the one that took its place
+        QCOMPARE(m->defaultProfile(), QString());        // the default pointed at the removed profile
+        m->setCurrent(1);
+        m->removeCurrent();
+        QCOMPARE(m->currentName(), QStringLiteral("A")); // last removed: step back
+        m->removeCurrent();
+        QCOMPARE(m->current(), -1);
+        m->removeCurrent(); // nothing selected: harmless
+        QCOMPARE(m->rowCount(), 0);
+    }
+
+    void everyEditKeepsTheModelStructurallySound()
+    {
+        // QAbstractItemModelTester fails the test on any invalid row insert/remove/move notification.
+        seed({prof(QStringLiteral("a"), QStringLiteral("A")), prof(QStringLiteral("b"), QStringLiteral("B")), prof(QStringLiteral("c"), QStringLiteral("C"))});
+        QAbstractItemModelTester tester(m, QAbstractItemModelTester::FailureReportingMode::QtTest);
+        QVERIFY(m->load());
+        m->moveCurrent(1);
+        m->moveCurrent(1);
+        m->moveCurrent(-2);
+        m->duplicateCurrent();
+        m->addProfile();
+        m->setCurrent(1);
+        m->removeCurrent();
+        m->setCurrentName(QStringLiteral("renamed"));
+        m->revert();
+        m->removeCurrent();
+        m->removeCurrent();
+        m->removeCurrent();
+        m->addProfile();
+    }
+
+    void movingChangesPriorityAndStopsAtTheEnds()
+    {
+        seed({prof(QStringLiteral("a"), QStringLiteral("A")), prof(QStringLiteral("b"), QStringLiteral("B")), prof(QStringLiteral("c"), QStringLiteral("C"))});
+        QVERIFY(m->load());
+        m->moveCurrent(-1); // already first
+        QCOMPARE(m->data(m->index(0), ProfilesModel::NameRole).toString(), QStringLiteral("A"));
+        QVERIFY(!m->isDirty());
+        QSignalSpy moved(m, &QAbstractItemModel::rowsMoved);
+        m->moveCurrent(1);
+        QCOMPARE(moved.count(), 1); // views must be told, in either direction
+        QCOMPARE(m->data(m->index(0), ProfilesModel::NameRole).toString(), QStringLiteral("B"));
+        QCOMPARE(m->data(m->index(1), ProfilesModel::NameRole).toString(), QStringLiteral("A"));
+        QCOMPARE(m->current(), 1); // the selection follows the profile
+        QVERIFY(m->isDirty());
+        m->moveCurrent(5);
+        QCOMPARE(m->current(), 2);
+        QCOMPARE(m->currentName(), QStringLiteral("A"));
+        m->moveCurrent(-1);
+        QCOMPARE(moved.count(), 3);
+    }
+
+    void overridesCanBeSwitchedOnEditedAndOff()
+    {
+        seed({prof(QStringLiteral("a"), QStringLiteral("A"))});
+        QVERIFY(m->load());
+        QVERIFY(!m->overrideSensitivity());
+        m->setOverrideSensitivity(true);
+        QCOMPARE(m->sensitivity(), 1.0); // starts neutral
+        m->setSensitivity(2.5);
+        m->setOverrideAxisSensitivity(true);
+        m->setAxisSensitivityAt(3, 0.5);
+        m->setOverrideInvert(true);
+        m->setInvertedAt(0, true);
+        m->setOverrideSwapYZ(true);
+        m->setSwapYZ(true);
+        QVERIFY(m->save());
+        ProfileSet s = onDisk();
+        const Profile &p = s.profiles[0];
+        QCOMPARE(*p.motion.sensitivity, 2.5);
+        QCOMPARE((*p.motion.axisSensitivity)[3], 0.5);
+        QCOMPARE((*p.motion.axisSensitivity)[0], 1.0);
+        QVERIFY((*p.motion.invert)[0]);
+        QVERIFY(!(*p.motion.invert)[1]);
+        QVERIFY(*p.motion.swapYZ);
+        m->setOverrideSensitivity(false);
+        m->setOverrideSwapYZ(false);
+        QVERIFY(m->save());
+        s = onDisk();
+        QVERIFY(!s.profiles[0].motion.sensitivity);
+        QVERIFY(!s.profiles[0].motion.swapYZ);
+        QVERIFY(s.profiles[0].motion.invert); // untouched
+    }
+
+    void turningAnOverrideBackOnRemembersItsValue()
+    {
+        seed({prof(QStringLiteral("a"), QStringLiteral("A"))});
+        QVERIFY(m->load());
+        m->setOverrideSensitivity(true);
+        m->setSensitivity(3.0);
+        m->setOverrideSensitivity(false);
+        m->setOverrideSensitivity(true);
+        QCOMPARE(m->sensitivity(), 3.0);
+    }
+
+    void aBadTitleRegexIsReportedAndBlocksSaving()
+    {
+        seed({prof(QStringLiteral("a"), QStringLiteral("A"))});
+        QVERIFY(m->load());
+        m->setCurrentTitleRegex(QStringLiteral("(unclosed"));
+        QVERIFY(!m->titleRegexError().isEmpty());
+        QSignalSpy finished(m, &ProfilesModel::finished);
+        QVERIFY(!m->save());
+        QCOMPARE(finished.count(), 1);
+        QVERIFY(!finished.at(0).at(0).toBool());
+        QVERIFY(onDisk().profiles[0].titleRegex.isEmpty()); // file untouched
+        m->setCurrentTitleRegex(QStringLiteral("^Untitled"));
+        QVERIFY(m->titleRegexError().isEmpty());
+        QVERIFY(m->save());
+    }
+
+    void theDefaultMustBeARealProfile()
+    {
+        seed({prof(QStringLiteral("a"), QStringLiteral("A"))});
+        QVERIFY(m->load());
+        m->setDefaultProfile(QStringLiteral("nope"));
+        QCOMPARE(m->defaultProfile(), QString());
+        m->setDefaultProfile(QStringLiteral("a"));
+        QCOMPARE(m->defaultProfile(), QStringLiteral("a"));
+        QVERIFY(m->isDirty());
+        QVERIFY(m->save());
+        QCOMPARE(onDisk().defaultId, QStringLiteral("a"));
+    }
+
+    void revertDropsEditsAndKeepsTheSelection()
+    {
+        seed({prof(QStringLiteral("a"), QStringLiteral("A")), prof(QStringLiteral("b"), QStringLiteral("B"))});
+        QVERIFY(m->load());
+        m->setCurrent(1);
+        m->setCurrentName(QStringLiteral("Changed"));
+        m->addProfile();
+        QVERIFY(m->isDirty());
+        m->revert();
+        QVERIFY(!m->isDirty());
+        QCOMPARE(m->rowCount(), 2);
+        QCOMPARE(m->data(m->index(1), ProfilesModel::NameRole).toString(), QStringLiteral("B"));
+        QCOMPARE(m->current(), 1); // the added profile (row 2) is gone: stay near it, not back at the top
+        m->setCurrent(0);
+        m->setCurrentName(QStringLiteral("X"));
+        m->revert();
+        QCOMPARE(m->current(), 0);
+        QCOMPARE(m->currentName(), QStringLiteral("A")); // same profile stays selected
+    }
+
+    void aBrokenFileIsReportedAndDoesNotWipeTheList()
+    {
+        seed({prof(QStringLiteral("a"), QStringLiteral("A"))});
+        QVERIFY(m->load());
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("garbage");
+        f.close();
+        QVERIFY(!m->load());
+        QVERIFY(!m->lastError().isEmpty());
+        QCOMPARE(m->rowCount(), 1);
+    }
+
+    void changesAreAnnouncedToViews()
+    {
+        seed({prof(QStringLiteral("a"), QStringLiteral("A"))});
+        QVERIFY(m->load());
+        QSignalSpy data(m, &QAbstractItemModel::dataChanged);
+        QSignalSpy inserted(m, &QAbstractItemModel::rowsInserted);
+        QSignalSpy dirty(m, &ProfilesModel::dirtyChanged);
+        m->setCurrentName(QStringLiteral("B"));
+        QCOMPARE(data.count(), 1);
+        QCOMPARE(dirty.count(), 1);
+        m->addProfile();
+        QCOMPARE(inserted.count(), 1);
+    }
+
+    void theSummaryNamesWhatAProfileMatchesAndChanges()
+    {
+        Profile p = prof(QStringLiteral("a"), QStringLiteral("Blender"), {QStringLiteral("org.blender.Blender")});
+        p.motion.sensitivity = 2.0;
+        p.motion.swapYZ = true;
+        seed({p, prof(QStringLiteral("b"), QStringLiteral("Empty"))});
+        QVERIFY(m->load());
+        const QString s0 = m->data(m->index(0), ProfilesModel::SummaryRole).toString();
+        QVERIFY(s0.contains(QStringLiteral("org.blender.Blender")));
+        QVERIFY(s0.contains(QStringLiteral("2"))); // two settings changed
+        QVERIFY(!m->data(m->index(1), ProfilesModel::SummaryRole).toString().isEmpty()); // never blank in a list
+    }
+
+    void aWindowFillsAppIdAndClass()
+    {
+        seed({prof(QStringLiteral("a"), QStringLiteral("A"))});
+        QVERIFY(m->load());
+        m->useWindow(QStringLiteral("org.freecad.FreeCAD"), QStringLiteral("FreeCAD"));
+        QCOMPARE(m->currentAppIds(), QStringList{QStringLiteral("org.freecad.FreeCAD")});
+        QCOMPARE(m->currentClasses(), QStringList{QStringLiteral("FreeCAD")});
+        m->useWindow(QString(), QStringLiteral("blender")); // some windows have no app id
+        QCOMPARE(m->currentAppIds().size(), 1);
+        QCOMPARE(m->currentClasses().size(), 2);
+    }
+};
+
+QTEST_GUILESS_MAIN(TstProfilesModel)
+#include "tst_profilesmodel.moc"

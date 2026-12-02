@@ -1,0 +1,64 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+#include <QDBusServiceWatcher>
+#include <QObject>
+#include <QStringList>
+#include <functional>
+
+/// How the KCM talks to kspacemouse-daemon over the session bus: whether it runs, which window has
+/// focus (so a profile can be matched to "the window I'm in"), and suspending profiles around Save.
+class DaemonLink : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(bool running READ isRunning NOTIFY runningChanged)
+    Q_PROPERTY(QString activeAppId READ activeAppId NOTIFY activeWindowChanged)
+    Q_PROPERTY(QString activeClass READ activeClass NOTIFY activeWindowChanged)
+    Q_PROPERTY(QString activeTitle READ activeTitle NOTIFY activeWindowChanged)
+    Q_PROPERTY(QString activeProfile READ activeProfile NOTIFY activeProfileChanged)
+    Q_PROPERTY(bool picking READ isPicking NOTIFY pickingChanged)
+public:
+    explicit DaemonLink(QObject *parent = nullptr);
+
+    void setService(const QString &name) { m_service = name; }
+    /// Identifiers of the KCM's own window (app id / class); focusing it never completes a pick.
+    void setOwnIds(const QStringList &ids) { m_ownIds = ids; }
+    void start();
+
+    bool isRunning() const { return m_running; }
+    QString activeAppId() const { return m_window.value(0); }
+    QString activeClass() const { return m_window.value(1); }
+    QString activeTitle() const { return m_window.value(2); }
+    QString activeProfile() const { return m_profile; }
+    bool isPicking() const { return m_picking; }
+
+    /// Wait for focus to move to another application and report it through windowPicked().
+    Q_INVOKABLE void startPicking();
+    Q_INVOKABLE void cancelPicking();
+
+    /// Put the user's own settings live (true) or let profiles apply again (false); \a done(ok) runs
+    /// asynchronously, after the daemon has restored the settings. ok is false without a daemon.
+    void suspendProfiles(bool suspend, std::function<void(bool ok)> done);
+
+Q_SIGNALS:
+    void runningChanged();
+    void activeWindowChanged();
+    void activeProfileChanged();
+    void pickingChanged();
+    void windowPicked(const QString &appId, const QString &windowClass, const QString &title);
+
+private Q_SLOTS:
+    void onPropertiesChanged(const QString &iface, const QVariantMap &changed, const QStringList &invalidated);
+
+private:
+    void refresh();
+    void setRunning(bool r);
+    void applyWindow(const QStringList &w);
+    bool isOwn(const QStringList &w) const;
+
+    QString m_service = QStringLiteral("org.kde.kspacemouse");
+    QStringList m_ownIds;
+    QStringList m_window;
+    QString m_profile;
+    QDBusServiceWatcher m_watcher;
+    bool m_running = false, m_picking = false, m_started = false;
+};
