@@ -5,45 +5,55 @@ On Linux the SpaceMouse stack is three disjoint pieces: `spacenavd` (userspace d
 
 Decisions (confirmed with user): keep `spacenavd` as the device/HID layer (libspnav 1.2 protocol, Blender/FreeCAD/etc. stay compatible); C++ / Qt6 / KF6; scope = full parity incl. radial menus + macros; user plugs hardware in at checkpoints, everything else tested against a fake spnav source.
 
-## Status (updated 2026-12-02)
-**Committed:** phases 0–2 and `SettingsModel` (HEAD `cfe5c78`). **Staged, not yet committed** (GPG pinentry needs the user at the machine): KCM plugin, Buttons tab, QML offscreen test harness, profile selection + KWin tracker, 3D-tab backlog note.
-**Tests:** 9 QtTest binaries, all green, with mutation checks on every behaviour layer (spnav client/config, daemon core + D-Bus, settings model, profiles, KWin tracker, tracker script, KCM QML). Run: `QT_QPA_PLATFORM=offscreen ctest --test-dir build`.
+## Status (updated 2026-12-02, evening)
+**Repo:** private, https://github.com/doccaz/kspacemouse (`origin/main`, HEAD `105583e`, everything committed and pushed; commits are GPG-signed, no Claude trailers). **Licence:** KDE's form — source `GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL`, CMake `BSD-3-Clause`, data/notes `CC0-1.0` (via `REUSE.toml`); `uvx reuse lint` passes. Making the repo public is the user's call (commits carry their git email).
+**Tests:** 14 QtTest binaries, all green: spnavclient, spnavconfig, daemoncore, daemondbus, settingsmodel, kcmqml (~40 cases, offscreen), profiles, profileapplier, profilesmodel, daemonlink, savecoordinator, kwintracker, trackerscript + the ECM appstream test. Every behaviour layer is mutation-checked (break the code, see a test fail). Run: `ctest --test-dir build` (kcmqml/daemondbus/daemonlink/savecoordinator need a session bus; ctest wraps them in `dbus-run-session`).
+**Verified on the real device (SpaceMouse Wireless over Bluetooth) by the user:** every KCM tab, live motion, the 3D view, saving to `/etc/spnavrc`, and per-application profiles end to end (focusing OrcaSlicer changes the live sensitivity and the tray label).
 
 | Phase | State | Notes |
 |---|---|---|
 | 0 Bootstrap | done | KF6 6.32 devel + LayerShellQt installed; project at `~/Projetos/kspacemouse` |
 | 1 Core lib | done | `SpnavClient`, `SpnavConfig`, `FakeSpnavServer`; verified live against spacenavd 1.4 |
-| 2 Daemon + tray | done | `DaemonCore`, `DaemonDBus`, tray (`KStatusNotifierItem`), notifications, unit/desktop/notifyrc data. Install target not yet exercised |
-| 3 KCM | mostly done | Test / Motion / Buttons / Device tabs. **Open:** visual check in real System Settings (offscreen renders look right), real Save to `/etc/spnavrc` not yet tried, Overview/Profiles/Bridge/About pages, 3D test tab (see backlog) |
-| 4 Profiles + window tracking | half done | Selection works end to end (matcher, JSON store, engine, KWin script, D-Bus, tray label); verified live on KWin 6.8.2 (screen locked, so only the empty-window report). Motion overrides are now applied live and restored (ProfileApplier, verified against the real spacenavd). Profiles tab in the KCM (edit, reorder, pick a window, overrides) and the Save fix are done. **Open:** button actions per profile, spnavrc `[app]` import |
-| 5 Action engine + macros | not started | |
+| 2 Daemon + tray | done | `DaemonCore`, `DaemonDBus`, tray (`KStatusNotifierItem`), notifications. **Install target, autostart and the systemd unit are not exercised yet** |
+| 3 KCM | done except 3 pages | Tabs: Test, 3D View (Qt Quick 3D test object + live device model), Motion, Buttons, Profiles, Device. **Open:** Overview, Bridge and About pages |
+| 4 Profiles + window tracking | done | Matcher, JSON store, engine (watches the file), KWin script, `ProfileApplier` (live motion overrides + base restore), Profiles tab with "Use the Window I'm In", `SaveCoordinator` (Save never leaks a profile's values). **Open:** per-profile *button actions* (needs Phase 5), spnavrc `[app]` import |
+| 5 Action engine + macros | **next** | See "Phase 5 plan" below |
 | 6 Radial menu | not started | |
 | 7 Onshape bridge | not started | |
-| 8 Packaging & polish | not started | |
+| 8 Packaging & polish | not started | install target, systemd user unit/autostart, udev rule, RPM, AppStream |
 
 **Deviations from the original plan (all intentional):**
-- Native Qt implementation of the spnav socket protocol instead of wrapping libspnav (libspnav is blocking and has a fixed socket path, which can't be tested against a fake).
+- Native Qt implementation of the spnav socket protocol instead of wrapping libspnav (blocking, fixed socket path, untestable against a fake).
 - **No KAuth helper.** `REQ_CFG_SAVE` makes the root spacenavd write `/etc/spnavrc` itself.
-- The KCM talks to spacenavd directly (as spnavcfg does), not through the daemon's D-Bus.
-- The KWin tracker script is loaded by the daemon through KWin's scripting D-Bus API rather than installed with `kpackagetool6`; it reloads after KWin restarts and unloads on SIGTERM.
-- Hardware is a SpaceMouse Wireless over **Bluetooth** (not visible in `lsusb`); HW checkpoints are possible now.
+- The KCM talks to spacenavd directly for settings; it uses the daemon's D-Bus only for the live window feed and `SuspendProfiles` around Save.
+- The daemon loads the KWin tracker script through KWin's scripting D-Bus API instead of installing it with `kpackagetool6`.
+- Profiles live in `~/.config/kspacemouse/profiles.json` (JSON, watched by the daemon), not KConfig. They are live-only and never written to spacenavd's config.
+- The 3D views need Qt Quick 3D at runtime (`qt6-quick3d`); they load lazily and fall back to a flat drawing without it.
 
-**Immediate next steps:**
-1. Commit the staged batch (user at the machine, or split into KCM / Buttons / Profiles commits).
-2. ~~Profile applier~~ done (live-only; KCM edits change the base). Profile editor and the Save fix are done too. Next: action engine and macros (Phase 5), then radial menu, Onshape bridge, packaging.
-3. With the user present: view the KCM in System Settings, try one Save on the real daemon (then revert), HW checkpoint 1 (live motion test on the device).
-4. Phase 5 design decision: uinput vs. libei/EIS portal for sending input on Plasma 6.
+**Hard-won facts (don't rediscover):**
+- spacenavd streams device events to a new client *before* it answers the protocol handshake; the client must tell event packets from the 4-byte reply by its tag.
+- A button bound to an action/key is consumed by spacenavd: no processed press event reaches clients. Ask for raw button events (`SetEvMask` with `EvRawButton`) — also needed by the action engine. The default mask also omits config-change events.
+- System Settings opens a KCM at ~673 px and ignores the page's requested width: every tab must fit ~640 px.
+- Qt short-cuts in-process D-Bus calls and ignores delayed replies: test those from another process (`qdbus6`).
+- Offscreen QML tests: the window is clamped to the small virtual screen, so far-down controls are "clicked" by emitting their signals; software rendering has no 3D, real-GPU screenshots need `QT_QPA_PLATFORM=wayland`.
+
+## Phase 5 plan (action engine + macros)
+**Decision (recommended, awaiting nothing else):** send input through uinput behind a small `InputSender` interface; add a libei/portal backend later. Facts on this machine: `/dev/uinput` is accessible to the user via an ACL, `libei` and the portal's RemoteDesktop interface are present. uinput needs no prompt and works in any session; a udev rule will grant access when packaged.
+Scope: per-button actions (key combo, mouse click, scroll, run command, D-Bus call, KWin/global shortcut, macro = sequence with delays, built-in sensitivity actions), profile overrides of button actions, then a "Plasma navigation" profile for the puck. Logic tested against a fake `InputSender`; the real uinput path checked on the device with `libinput debug-events`. Button presses come from raw button events. **HW checkpoint 2** after the engine works.
 
 **Known limits to remember:**
-- Per-button key sending is spacenavd's own X11 keysym emulation (one key per button); richer actions come with our action engine.
-- Profiles currently only *select*; nothing consumes the active profile yet.
+- Per-button key sending is still spacenavd's own X11 keysym emulation (one key per button) until the action engine replaces it.
+- Profiles override motion settings only (no button actions yet).
+- No install/autostart yet: run the daemon with `build/bin/kspacemouse-daemon` (kill by saved PID).
+- `/etc/spnavrc` on the dev machine has `led = off` from a Save test.
 
 ## Environment findings
-- spacenavd 1.4 + libspnav 1.2 installed, service active, `/var/run/spnav.sock` present; `/etc/spnavrc` is nearly default (dead-zone 2, sensitivity 1.0, led on).
-- Plasma 6.8.2, Qt 6.12, cmake 4.4 present. **No KF6 `-devel` packages installed** → step 0 is installing them (needs user approval; `zypper in` KF6 ConfigWidgets/KCMUtils/StatusNotifierItem/GlobalAccel/Notifications/I18n/Kirigami/KIO/WindowSystem/ECM devel + layer-shell/KWin scripting deps).
-- No SpaceMouse attached now (lsusb has no 256f/046d device) → hardware checkpoints.
-- Reference code already cloned: `~/Projetos/spnavcfg` (src/spnavcfg.c = config protocol, ui.cc), `~/Projetos/spacenav-ws` (spacenav.py, wamp.py, controller.py). Must create `~/Projetos/kspacemouse/` first, with upstream refs under `reference/`.
-- Licensing: spnavcfg is GPLv3, spacenavd GPL, libspnav BSD, spacenav-ws MIT → kspacemouse GPL-3.0-or-later; port logic, don't copy blindly.
+- spacenavd 1.4 + libspnav 1.2 installed, service active, `/var/run/spnav.sock` present.
+- Plasma 6.8.2 (KWin 6.8.2, Wayland), Qt 6.12 incl. Qt Quick 3D, cmake 4.4, KF6 devel installed.
+- SpaceMouse Wireless over Bluetooth is attached (`/dev/input/event31`; not in `lsusb`); `build/bin/spnavprobe` talks to it.
+- `/dev/uinput` accessible to the user (ACL); `libei` installed; `org.freedesktop.portal.RemoteDesktop` available.
+- Reference clones live in `reference/` (gitignored): spacenavd, spnavcfg, libspnav, spacenav-ws.
+- Licensing: spacenavd/spnavcfg are GPL-3.0-or-later, libspnav BSD, spacenav-ws MIT. No code was copied from them; the protocol is implemented independently, so kspacemouse uses KDE's licence form (see above).
 
 ## Architecture (3 processes + 1 plugin)
 ```
