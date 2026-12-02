@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
+# SPDX-License-Identifier: BSD-3-Clause
+
 find_package(PkgConfig REQUIRED)
 pkg_check_modules(XKBCOMMON REQUIRED IMPORTED_TARGET xkbcommon)
 

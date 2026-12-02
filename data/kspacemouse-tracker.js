@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 // KWin script loaded by kspacemouse-daemon: reports the focused window (and its title, which
 // matters for web apps such as Onshape in a browser) to the daemon over D-Bus.
 // Read-only: it never changes windows, only observes them.

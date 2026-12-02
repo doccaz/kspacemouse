@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 // A test object to fly around with the puck: a cube with red/green/blue axis arrows so every
 // rotation is unambiguous. Loaded lazily, so a missing Qt Quick 3D only costs this tab.
 import QtQuick

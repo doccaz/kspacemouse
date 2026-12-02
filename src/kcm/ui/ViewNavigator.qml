@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 // Integrates the puck's deflection into the pose of a 3D object, the way a CAD view does.
 // Pure maths on built-in types so it can be tested without a renderer.
 import QtQuick

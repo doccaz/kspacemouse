@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 // Minimal in-process spacenavd stand-in speaking the v1 client protocol over a unix socket.
 #pragma once
 #include "spnavprotocol.h"

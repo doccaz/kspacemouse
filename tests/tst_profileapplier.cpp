@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 // ProfileApplier against the fake spacenavd: overrides are applied live on activation, the base
 // is restored when the profile goes away, and users' own edits are never lost.
 #include "daemoncore.h"

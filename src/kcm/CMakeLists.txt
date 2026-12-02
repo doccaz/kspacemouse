@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
+# SPDX-License-Identifier: BSD-3-Clause
+
 find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Quick QuickControls2)
 find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS KCMUtils I18n CoreAddons Kirigami)
 

@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 // SaveCoordinator: what the KCM's Apply does. Profiles are written to their file; the device settings
 // are saved by spacenavd with profiles suspended, so a profile's values never end up in its config file.
 #include "daemoncore.h"

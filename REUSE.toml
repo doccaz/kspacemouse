@@ -1,0 +1,18 @@
+version = 1
+SPDX-PackageName = "kspacemouse"
+
+# Desktop, service and metadata files, and the project's notes, are CC0 (KDE's convention for non-code data).
+[[annotations]]
+path = [
+    "data/org.kde.kspacemouse.desktop",
+    "data/kspacemouse.notifyrc",
+    "data/kspacemouse-daemon.service.in",
+    "src/kcm/kcm_kspacemouse.json",
+    ".gitignore",
+    "CLAUDE.md",
+    "PLAN.md",
+    "README.md",
+]
+precedence = "aggregate"
+SPDX-FileCopyrightText = "2026 KSpaceMouse contributors"
+SPDX-License-Identifier = "CC0-1.0"

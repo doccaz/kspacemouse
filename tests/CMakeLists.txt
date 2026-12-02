@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
+# SPDX-License-Identifier: BSD-3-Clause
+
 add_library(fakespnavserver STATIC fakespnavserver.h fakespnavserver.cpp)
 target_include_directories(fakespnavserver PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(fakespnavserver PUBLIC kspacemouse_core Qt6::Network)

@@ -1,4 +1,5 @@
-// SPDX-License-Identifier: GPL-3.0-or-later
+// SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 // Per-application profiles: which windows a profile applies to, and which motion settings it changes
 // while one of them has focus. Edits are written by the KCM's Apply, together with the other tabs.
 import QtQuick

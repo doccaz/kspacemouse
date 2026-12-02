@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
+# SPDX-License-Identifier: BSD-3-Clause
+
 cmake_minimum_required(VERSION 3.20)
 project(kspacemouse VERSION 0.1.0 LANGUAGES CXX)
 

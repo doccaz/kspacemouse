@@ -1,3 +1,6 @@
+# SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
+# SPDX-License-Identifier: BSD-3-Clause
+
 add_library(kspacemouse_core STATIC
     spnavprotocol.h
     spnavclient.h
