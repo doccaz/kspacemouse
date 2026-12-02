@@ -12,6 +12,10 @@ path = [
     "CLAUDE.md",
     "PLAN.md",
     "README.md",
+    "CONTRIBUTING.md",
+    "SECURITY.md",
+    "CHANGELOG.md",
+    "docs/images/**",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 KSpaceMouse contributors"

@@ -1,48 +1,143 @@
-# kspacemouse
+<p align="center">
+  <img src="docs/images/banner.svg" alt="kspacemouse: your 3Dconnexion SpaceMouse, at home on KDE Plasma 6" width="100%">
+</p>
 
-A KDE Plasma 6 native stack for 3Dconnexion SpaceMouse devices on Linux, built on top of
-[spacenavd](https://github.com/FreeSpacenav/spacenavd). The goal is the experience of the Windows
-3Dconnexion driver: a System Settings page, a tray icon, per-application profiles, and later radial
-menus, macros and a built-in Onshape bridge.
+<p align="center">
+  <img alt="status: work in progress" src="https://img.shields.io/badge/status-work%20in%20progress-orange">
+  <img alt="KDE Plasma 6" src="https://img.shields.io/badge/KDE%20Plasma-6-1d99f3?logo=kde&logoColor=white">
+  <img alt="Qt 6" src="https://img.shields.io/badge/Qt-6-41cd52?logo=qt&logoColor=white">
+  <img alt="licence" src="https://img.shields.io/badge/licence-GPL--2.0%20%7C%20GPL--3.0%20%28KDE%29-blue">
+  <img alt="REUSE compliant" src="https://img.shields.io/badge/REUSE-compliant-3da639">
+</p>
 
-**Status: work in progress.** Developed and tested against a SpaceMouse Wireless (Bluetooth).
+<p align="center">
+  <b>A Plasma-native control panel, tray daemon and per-application profiles for 3Dconnexion SpaceMouse devices.</b><br>
+  Built on <a href="https://github.com/FreeSpacenav/spacenavd">spacenavd</a>, so Blender, FreeCAD and every other spnav client keep working.
+</p>
+
+<p align="center">
+  <img src="docs/images/hero.png" alt="The 3D Mouse module in System Settings: the 3D test view and the Profiles page" width="100%">
+</p>
+
+## Why
+
+On Linux the SpaceMouse story is three separate pieces: a driver daemon (`spacenavd`), a plain Qt configuration tool
+(`spnavcfg`) and a Python bridge for browser CAD. None of them feels like part of the desktop. kspacemouse aims at the
+experience of the Windows 3Dconnexion driver, but done the Plasma way: a page in System Settings, a tray icon,
+settings that follow the application you are working in, and later radial menus, macros and a built-in Onshape bridge.
+
+> **Status: work in progress.** The settings module, the daemon and the per-application profiles work and are tested on
+> real hardware (a SpaceMouse Wireless over Bluetooth). Button actions, macros, the radial menu, the Onshape bridge and
+> packaging are still ahead; see the [roadmap](#roadmap).
 
 ## What works today
 
-- **System Settings module "3D Mouse"** (Kirigami): live test of the six axes and the buttons, a 3D view
-  you fly with the puck, motion settings (sensitivity, dead zones, inversion, axis remapping, swap Y/Z),
-  button mapping, device options (LED, grab, key repeat) and saving to spacenavd's own config file.
-- **Per-application profiles:** a KWin script reports the focused window; a matching profile changes
-  motion settings live and puts them back afterwards. Edited in the module's Profiles tab.
-- **Daemon with tray icon** (`kspacemouse-daemon`): follows spacenavd across restarts and hot-plugging,
-  notifies when the device connects or goes away, exposes its state on D-Bus (`org.kde.kspacemouse`).
-- `spnavprobe`, a small read-only diagnostic tool.
+- 🎛️ **A real System Settings module, "3D Mouse"**: sensitivity, dead zones, inversion, axis remapping, Swap Y/Z, button
+  mapping, LED, key repeat. Try changes live, then save them to spacenavd's own config file. No root helper needed.
+- 🧊 **A live 3D test view**: fly a cube with the puck as a CAD program would, next to a 3D model of your device that tilts
+  with the real puck and lights its buttons. Feel what a setting does *before* you apply it.
+- 🪟 **Per-application profiles**: Blender gets one sensitivity, Orca Slicer another. A profile changes only the motion
+  settings you tick while its application has focus, then puts everything back. "Use the Window I'm In…" picks the
+  application for you.
+- 🔔 **A tray daemon** that follows spacenavd across restarts and hot-plugging, shows the active profile, notifies you
+  when the device connects or goes away, and exposes its state on D-Bus (`org.kde.kspacemouse`).
+- 🧪 **Tested, not hoped for**: about 250 automated test cases against a fake spacenavd, many of them checked by
+  deliberately breaking the code and seeing a test fail.
 
-Not done yet: button actions and macros, radial menu, Onshape bridge, packaging. See `PLAN.md`.
+## A look around
 
-## Design notes
+<table>
+  <tr>
+    <td width="33%"><a href="docs/images/tab-test.png"><img src="docs/images/tab-test.png" alt="Test tab"></a><br><sub><b>Test</b>: six axes and the buttons, live</sub></td>
+    <td width="33%"><a href="docs/images/tab-motion.png"><img src="docs/images/tab-motion.png" alt="Motion tab"></a><br><sub><b>Motion</b>: per-axis sensitivity, dead zone, invert, remap</sub></td>
+    <td width="33%"><a href="docs/images/tab-profiles.png"><img src="docs/images/tab-profiles.png" alt="Profiles tab"></a><br><sub><b>Profiles</b>: per-application overrides</sub></td>
+  </tr>
+  <tr>
+    <td><a href="docs/images/tab-3d-view.png"><img src="docs/images/tab-3d-view.png" alt="3D View tab"></a><br><sub><b>3D View</b>: fly the test object</sub></td>
+    <td><a href="docs/images/tab-buttons.png"><img src="docs/images/tab-buttons.png" alt="Buttons tab"></a><br><sub><b>Buttons</b>: remap, built-in actions, keys</sub></td>
+    <td><a href="docs/images/tab-device.png"><img src="docs/images/tab-device.png" alt="Device tab"></a><br><sub><b>Device</b>: LED, grab, key repeat, save and restore</sub></td>
+  </tr>
+</table>
 
-- spacenavd stays the device layer, so Blender, FreeCAD and other spnav clients keep working.
-- The spnav protocol is implemented natively in Qt (no libspnav wrapper).
-- Settings are written by spacenavd itself (it is root), so no privileged helper is needed.
-- Profiles are live only: they never write to spacenavd's config file.
-
-## Building
-
-Needs Qt 6, KDE Frameworks 6 (KCMUtils, Kirigami, StatusNotifierItem, Notifications, I18n, CoreAddons,
-DBusAddons), extra-cmake-modules, xkbcommon, and at runtime Qt Quick 3D for the 3D views.
+## How it fits together
 
 ```
+ SpaceMouse ──(HID)──▶ spacenavd (system service, unchanged)
+                          │  spnav socket
+          ┌───────────────┴───────────────┐
+          ▼                               ▼
+ kspacemouse-daemon (user session)   System Settings ▸ "3D Mouse" (Kirigami module)
+  · tray icon + notifications         · talks to spacenavd directly for settings
+  · profile engine + live applier     · edits profiles.json, picks windows via D-Bus
+  · D-Bus: org.kde.kspacemouse        · saves with profiles suspended, so a profile's
+          ▲                              values never reach /etc/spnavrc
+          │ D-Bus (focused window)
+   KWin script (loaded by the daemon)
+```
+
+Some choices worth knowing about:
+
+- **spacenavd stays the device layer.** kspacemouse speaks its socket protocol natively in Qt (no libspnav wrapper) and
+  never replaces it.
+- **No privileged helper.** spacenavd runs as root and writes its own config file when asked.
+- **Profiles are live only.** They never write to spacenavd's config; stopping the daemon puts your settings back.
+- **Wayland first.** The focused window comes from a small KWin script, not X11.
+
+## Try it
+
+You need Qt 6, KDE Frameworks 6 (KCMUtils, Kirigami, StatusNotifierItem, Notifications, I18n, CoreAddons, DBusAddons),
+extra-cmake-modules and xkbcommon. The 3D views use Qt Quick 3D at runtime (`qt6-quick3d`) and fall back to a flat
+drawing without it. spacenavd must be installed and running.
+
+```sh
 cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
 cmake --build build -j
 ctest --test-dir build
+
+# run the daemon (tray icon, profiles), then open the module without installing anything
+build/bin/kspacemouse-daemon &
+QT_PLUGIN_PATH=$PWD/build/bin kcmshell6 kcm_kspacemouse
 ```
 
-Run the module without installing: `QT_PLUGIN_PATH=$PWD/build/bin kcmshell6 kcm_kspacemouse`.
-See `CLAUDE.md` for developer notes.
+There is no install target, autostart unit or package yet; that is on the roadmap. `build/bin/spnavprobe` prints what
+spacenavd reports about your device, which is handy when something looks off.
+
+## Roadmap
+
+- [x] Native spnav protocol client and typed configuration access
+- [x] Daemon with tray icon, notifications and D-Bus interface
+- [x] System Settings module: Test, 3D View, Motion, Buttons, Profiles, Device
+- [x] Per-application profiles with live motion overrides
+- [ ] Action engine and macros: key combinations, clicks, scrolling, commands, D-Bus calls, per-profile button actions
+- [ ] Radial menu driven by the puck
+- [ ] Built-in Onshape bridge (replacing the Python bridge and userscript)
+- [ ] Overview, Bridge and About pages; install target, autostart, udev rule, packages
+
+Details and the reasoning behind each step are in [`PLAN.md`](PLAN.md).
+
+## Hardware and compatibility
+
+Developed and tested against a **SpaceMouse Wireless (Bluetooth)** on KDE Plasma 6 / Wayland with spacenavd 1.4. Other
+models should work through spacenavd, but they are untested. Reports are welcome: please include the output of
+`build/bin/spnavprobe`.
+
+## Contributing
+
+Issues and pull requests are welcome. Read [`CONTRIBUTING.md`](CONTRIBUTING.md) first; the short version is *tests
+first, and every new file carries the licence header*. Developer notes live in [`CLAUDE.md`](CLAUDE.md).
 
 ## Licence
 
-Source files: `GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL`, following the
-[KDE licensing policy](https://community.kde.org/Policies/Licensing_Policy). Build files: BSD-3-Clause.
-Data files and notes: CC0-1.0. The project is REUSE-compliant; the texts are in `LICENSES/`.
+Source files are licensed `GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL`, following the
+[KDE licensing policy](https://community.kde.org/Policies/Licensing_Policy). Build files are BSD-3-Clause; data files,
+notes and pictures are CC0-1.0. The project is [REUSE](https://reuse.software)-compliant and the texts are in
+[`LICENSES/`](LICENSES/).
+
+## Acknowledgements
+
+Thanks to the [FreeSpacenav](https://github.com/FreeSpacenav) project for `spacenavd`, `libspnav` and `spnavcfg`, whose
+behaviour this project builds on, and to the authors of [spacenav-ws](https://github.com/RmStorm/spacenav-ws) for showing
+how a browser CAD bridge can work.
+
+*3Dconnexion and SpaceMouse are trademarks of 3Dconnexion. kspacemouse is an independent open-source project and is not
+affiliated with or endorsed by 3Dconnexion.*

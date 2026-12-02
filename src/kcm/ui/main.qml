@@ -342,21 +342,24 @@ KCM.SimpleKCM {
                         checked: root.model.swapYZ
                         onToggled: root.model.swapYZ = checked
                     }
-                    QQC2.CheckBox {
-                        objectName: "globalDeadzone"
-                        text: i18n("Global dead zone")
-                        checked: motionPage.globalDz
-                        onToggled: {
-                            motionPage.globalDz = checked
-                            if (checked) root.model.setAllDeadzones(root.model.deadzone[0])
+                    RowLayout { // the checkbox and its value wrap together
+                        spacing: Kirigami.Units.smallSpacing
+                        QQC2.CheckBox {
+                            objectName: "globalDeadzone"
+                            text: i18n("Global dead zone")
+                            checked: motionPage.globalDz
+                            onToggled: {
+                                motionPage.globalDz = checked
+                                if (checked) root.model.setAllDeadzones(root.model.deadzone[0])
+                            }
                         }
-                    }
-                    QQC2.SpinBox {
-                        objectName: "globalDeadzoneValue"
-                        enabled: motionPage.globalDz
-                        from: 0; to: 100
-                        value: root.model.deadzone[0]
-                        onValueModified: root.model.setAllDeadzones(value)
+                        QQC2.SpinBox {
+                            objectName: "globalDeadzoneValue"
+                            enabled: motionPage.globalDz
+                            from: 0; to: 100
+                            value: root.model.deadzone[0]
+                            onValueModified: root.model.setAllDeadzones(value)
+                        }
                     }
                 }
 

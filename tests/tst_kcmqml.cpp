@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 // Loads the real KCM QML offscreen against the fake spacenavd and exercises the Buttons tab.
 #include "daemoncore.h"
+#include "daemondbus.h"
 #include "daemonlink.h"
+#include "profileengine.h"
 #include "profilesmodel.h"
 #include "profilestore.h"
 #include "fakespnavserver.h"
@@ -11,6 +13,7 @@
 #include <KLocalizedContext>
 #include <KLocalizedString>
 
+#include <QDBusConnection>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -667,6 +670,104 @@ private Q_SLOTS:
         profilesModel->setCurrentTitleRegex(QStringLiteral("(bad"));
         profilesModel->save();
         QTRY_VERIFY(byName("profilesErrorMessage")->property("visible").toBool());
+    }
+
+    /// Renders the pictures used in README.md. Skipped unless KSM_DOC_SCREENSHOT_DIR is set; run it on a
+    /// real display (QT_QPA_PLATFORM=wayland, QT_SCALE_FACTOR=2) so Qt Quick 3D renders for real.
+    void rendersDocumentationScreenshots()
+    {
+        const QString out = qEnvironmentVariable("KSM_DOC_SCREENSHOT_DIR");
+        if (out.isEmpty()) QSKIP("set KSM_DOC_SCREENSHOT_DIR to render the README pictures");
+
+        // Realistic data: the real device's name, button actions and axis sensitivities, a few profiles.
+        server.setStringReply(DevName, "3Dconnexion SpaceMouse Wireless");
+        server.setStringReply(DevPath, "/dev/input/event31");
+        server.config.bnAction[0] = 4; // disable rotation
+        server.config.bnAction[1] = 5; // disable translation
+        server.config.axisSens = {0.5f, 0.5f, 0.5f, 0.75f, 0.75f, 0.75f};
+        server.config.led = 2;
+        server.config.repeat = -1;
+        server.config.nButtons = 2; // the real device has two
+        core->reconnect();
+        QTRY_VERIFY(core->hasDevice());
+        QTRY_COMPARE(core->deviceName(), QStringLiteral("3Dconnexion SpaceMouse Wireless"));
+        model->revert();
+        {
+            auto mk = [](const char *id, const char *name, const QStringList &apps, const QStringList &classes) {
+                Profile p;
+                p.id = QString::fromLatin1(id); p.name = QString::fromLatin1(name); p.appIds = apps; p.classes = classes;
+                return p;
+            };
+            Profile blender = mk("blender", "Blender", {QStringLiteral("org.blender.Blender")}, {QStringLiteral("blender")});
+            blender.motion.sensitivity = 1.5;
+            Profile freecad = mk("freecad", "FreeCAD", {QStringLiteral("org.freecad.FreeCAD")}, {QStringLiteral("FreeCAD")});
+            freecad.motion.swapYZ = true;
+            Profile orca = mk("orca-slicer", "Orca Slicer", {QStringLiteral("orca-slicer")}, {QStringLiteral("orca-slicer")});
+            orca.motion.sensitivity = 0.3;
+            orca.motion.invert = std::array<bool, 6>{false, false, false, false, true, false};
+            Profile kicad = mk("kicad", "KiCad", {QStringLiteral("org.kicad.kicad")}, {});
+            kicad.motion.axisSensitivity = std::array<double, 6>{0.6, 0.6, 0.6, 0.4, 0.4, 0.4};
+            QString err;
+            QVERIFY(ProfileStore::save(profDir.filePath(QStringLiteral("p.json")), ProfileSet{{blender, freecad, orca, kicad}, {}}, &err));
+            QVERIFY(profilesModel->load());
+            profilesModel->setCurrent(2);
+        }
+        // A stand-in for the running daemon, so the Profiles page shows its real state (no warning banner,
+        // "active now" on the matching profile, the window picker enabled).
+        ProfileEngine docEngine;
+        docEngine.setStorePath(profDir.filePath(QStringLiteral("p.json")));
+        QVERIFY(docEngine.reload());
+        DaemonDBus docDbus(core);
+        docDbus.setProfileEngine(&docEngine);
+        const QString svc = QStringLiteral("org.kde.kspacemouse.docshots%1").arg(QCoreApplication::applicationPid());
+        QVERIFY(docDbus.registerOn(QDBusConnection::sessionBus(), svc));
+        daemonLink->setService(svc);
+        daemonLink->start();
+        QTRY_VERIFY(daemonLink->isRunning());
+        docEngine.setActiveWindow({QStringLiteral("orca-slicer"), QStringLiteral("orca-slicer"), QStringLiteral("Plate 1")});
+        QTRY_COMPARE(daemonLink->activeProfile(), QStringLiteral("orca-slicer"));
+
+        auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
+        auto shot = [&](const char *name, int tab, int height) {
+            view->resize(700, height);
+            tabs->setProperty("currentIndex", tab);
+            QTest::qWait(900);
+        };
+        auto save = [&](const char *name) {
+            QVERIFY(view->grabWindow().save(QStringLiteral("%1/%2.png").arg(out, QString::fromLatin1(name))));
+        };
+
+        // Test tab: the puck pushed and twisted, button 1 held
+        shot("test", 0, 330);
+        server.sendMotion(160, -90, 230, 70, -150, 45);
+        server.sendRawButton(0, true);
+        QTest::qWait(300);
+        save("tab-test");
+        server.sendRawButton(0, false);
+
+        // 3D view: a calm pose and a slightly tilted puck
+        server.sendMotion(0, 0, 0, 100, 60, -70);
+        shot("view3d", 1, 660);
+        QTest::qWait(700);
+        auto *nav = view->rootObject()->findChild<QObject *>(QStringLiteral("viewNavigator"));
+        QVERIFY(nav);
+        nav->setProperty("position", QVector3D(0.4f, 0.15f, 0.0f));
+        nav->setProperty("rotation", QQuaternion::fromEulerAngles(16.0f, -34.0f, 7.0f));
+        QTest::qWait(150);
+        save("tab-3d-view");
+        server.sendMotion(0, 0, 0, 0, 0, 0);
+
+        shot("motion", 2, 700);
+        save("tab-motion");
+        shot("buttons", 3, 430);
+        save("tab-buttons");
+        shot("profiles", 4, 1010);
+        save("tab-profiles");
+        server.sendMotion(0, 0, 0, 90, 40, -60);
+        shot("device", 5, 520);
+        save("tab-device");
+        server.sendMotion(0, 0, 0, 0, 0, 0);
+        QDBusConnection::sessionBus().unregisterService(svc);
     }
 
     void rendersScreenshotWhenAsked()

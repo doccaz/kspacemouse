@@ -51,7 +51,7 @@ ColumnLayout {
         QQC2.ScrollView {
             Layout.fillWidth: true
             Layout.preferredWidth: Kirigami.Units.gridUnit * 10
-            Layout.preferredHeight: Kirigami.Units.gridUnit * 9
+            Layout.preferredHeight: Kirigami.Units.gridUnit * 11 // four profiles without scrolling
             ListView {
                 id: list
                 objectName: "profileList"
@@ -74,7 +74,7 @@ ColumnLayout {
                             QQC2.Label {
                                 visible: page.daemon.activeProfile === row.id
                                 text: i18n("● active now")
-                                color: Kirigami.Theme.positiveTextColor
+                                color: row.highlighted ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.positiveTextColor
                             }
                         }
                         QQC2.Label { text: row.summary; opacity: 0.7; elide: Text.ElideRight; Layout.fillWidth: true }
