@@ -24,6 +24,7 @@ public:
     bool isConnected() const { return m_connected; }
     bool hasDevice() const { return m_hasDevice; }
     QString deviceName() const { return m_name; }
+    QString devicePath() const { return m_devPath; }
     int numAxes() const { return m_axes; }
     int numButtons() const { return m_buttons; }
     bool isPaused() const { return m_paused; }
@@ -50,7 +51,7 @@ private:
     SpnavConfig m_config{&m_client};
     QTimer m_retry;
     QString m_path;
-    QString m_name;
+    QString m_name, m_devPath;
     int m_axes = 0, m_buttons = 0;
     int m_refreshGen = 0;
     bool m_started = false, m_connected = false, m_hasDevice = false, m_paused = false;

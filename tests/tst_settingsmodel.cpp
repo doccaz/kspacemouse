@@ -39,6 +39,8 @@ private Q_SLOTS:
         server.config.nButtons = 4;
         server.useConfigModel();
         server.setStringReply(DevName, "SpaceMouse Test");
+        server.setStringReply(DevPath, "/dev/input/event7");
+        server.config.repeat = -1;
         core = new DaemonCore(this);
         core->setSocketPath(server.path());
         core->setReconnectInterval(50);
@@ -58,6 +60,29 @@ private Q_SLOTS:
         QCOMPARE(model->inverted().value(1).toBool(), true);
         QCOMPARE(model->inverted().value(0).toBool(), false);
         QCOMPARE(model->deviceName(), QStringLiteral("SpaceMouse Test"));
+    }
+
+    void exposesDeviceDetails()
+    {
+        QTRY_COMPARE(model->devicePath(), QStringLiteral("/dev/input/event7"));
+        QCOMPARE(model->numAxes(), 6);
+    }
+
+    void repeatIntervalIsEditedAndApplied()
+    {
+        QCOMPARE(model->repeatMs(), -1); // daemon default: key repeat off
+        model->setRepeatMs(300);
+        QVERIFY(model->isDirty());
+        QVERIFY(applyAndWait());
+        QCOMPARE(server.config.repeat, 300);
+        int reqs = 0;
+        for (const auto &r : server.requests) reqs += r.req == ScfgRepeat;
+        QCOMPARE(reqs, 1);
+        model->setRepeatMs(-1);
+        QVERIFY(applyAndWait());
+        QCOMPARE(server.config.repeat, -1);
+        model->setRepeatMs(-5); // below the "off" sentinel: rejected
+        QCOMPARE(model->repeatMs(), -1);
     }
 
     void editingMarksDirtyAndEditingBackClearsIt()
@@ -174,6 +199,30 @@ private Q_SLOTS:
         QTRY_COMPARE(spy.count(), 1);
         QCOMPARE(server.config.saves, 1);
         QVERIFY(!model->needsSave());
+    }
+
+    void restoreSavedReloadsTheConfigFileAndDropsLiveChanges()
+    {
+        model->setSensitivity(3.0);
+        QVERIFY(applyAndWait());
+        QVERIFY(model->needsSave());
+        QSignalSpy spy(model, &SettingsModel::finished);
+        model->restoreSaved();
+        QTRY_COMPARE(spy.count(), 1);
+        QVERIFY(spy.at(0).at(0).toBool());
+        QCOMPARE(server.config.restores, 1);
+        QVERIFY(!model->isDirty());
+        QVERIFY(!model->needsSave()); // live state now equals what is on disk
+    }
+
+    void restoreSavedWhenDaemonDownFailsCleanly()
+    {
+        server.stopListening();
+        QTRY_VERIFY(!model->isAvailable());
+        QSignalSpy spy(model, &SettingsModel::finished);
+        model->restoreSaved();
+        QTRY_COMPARE(spy.count(), 1);
+        QVERIFY(!spy.at(0).at(0).toBool());
     }
 
     void unavailableWhenDaemonGoesAway()

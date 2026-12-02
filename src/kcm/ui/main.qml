@@ -28,6 +28,61 @@ KCM.SimpleKCM {
         Rectangle { width: 1; height: parent.height; x: parent.width / 2; color: Kirigami.Theme.disabledTextColor }
     }
 
+    /// Stylised SpaceMouse: base, puck, LED glow and one dot per button that lights while pressed.
+    component DeviceImage: Item {
+        id: dev
+        property bool ledOn: false
+        property int buttons: 0
+        property var pressed: []
+        Rectangle { // base
+            anchors.horizontalCenter: parent.horizontalCenter
+            anchors.bottom: parent.bottom
+            width: parent.width; height: parent.height * 0.42
+            radius: height / 2
+            gradient: Gradient {
+                GradientStop { position: 0; color: Qt.lighter(Kirigami.Theme.disabledTextColor, 1.3) }
+                GradientStop { position: 1; color: Kirigami.Theme.disabledTextColor }
+            }
+        }
+        Rectangle { // LED ring
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: parent.height * 0.52
+            width: parent.width * 0.5; height: Kirigami.Units.smallSpacing
+            radius: height / 2
+            color: dev.ledOn ? "#3daee9" : Kirigami.Theme.alternateBackgroundColor
+            Rectangle {
+                visible: dev.ledOn
+                anchors.centerIn: parent
+                width: parent.width * 1.3; height: parent.height * 3
+                radius: height / 2; color: "#3daee9"; opacity: 0.25
+            }
+        }
+        Rectangle { // puck
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: parent.height * 0.06
+            width: parent.width * 0.42; height: parent.height * 0.52
+            radius: width / 2
+            gradient: Gradient {
+                GradientStop { position: 0; color: Qt.lighter(Kirigami.Theme.textColor, 2.2) }
+                GradientStop { position: 1; color: Qt.darker(Kirigami.Theme.textColor, 1.2) }
+            }
+            opacity: 0.85
+        }
+        Row {
+            anchors.horizontalCenter: parent.horizontalCenter
+            y: parent.height * 0.7
+            spacing: Kirigami.Units.smallSpacing
+            Repeater {
+                model: Math.min(dev.buttons, 8)
+                delegate: Rectangle {
+                    width: Kirigami.Units.gridUnit * 0.8; height: width; radius: width / 2
+                    color: dev.pressed.indexOf(index) >= 0 ? Kirigami.Theme.highlightColor : Kirigami.Theme.backgroundColor
+                    border.color: Kirigami.Theme.textColor
+                }
+            }
+        }
+    }
+
     /// Spin box showing a real number with two decimals (SpinBox itself is integer-only).
     component RealSpinBox: QQC2.SpinBox {
         property real realValue: 1
@@ -42,6 +97,7 @@ KCM.SimpleKCM {
         i18n("Move left / right"), i18n("Move up / down"), i18n("Push / pull"),
         i18n("Tilt forward / back"), i18n("Twist"), i18n("Tilt left / right")
     ]
+    readonly property var ledNames: [i18n("Off"), i18n("On"), i18n("Automatic (on while in use)")]
     // Order must match SpnavConfig::ButtonAction / spacenavd's BNACT_* enum.
     readonly property var actionNames: [
         i18n("No action"), i18n("Reset sensitivity"), i18n("Increase sensitivity"),
@@ -367,24 +423,118 @@ KCM.SimpleKCM {
             }
 
             // ---- Device page ----------------------------------------------------------
-            Kirigami.FormLayout {
-                QQC2.ComboBox {
-                    Kirigami.FormData.label: i18n("LED:")
-                    model: [i18n("Off"), i18n("On"), i18n("Automatic (on while in use)")]
-                    currentIndex: root.model.led
-                    onActivated: root.model.led = currentIndex
+            ColumnLayout {
+                id: devicePage
+                spacing: Kirigami.Units.largeSpacing
+
+                RowLayout {
+                    spacing: Kirigami.Units.gridUnit
+                    DeviceImage {
+                        Layout.preferredWidth: Kirigami.Units.gridUnit * 9
+                        Layout.preferredHeight: Kirigami.Units.gridUnit * 7
+                        ledOn: root.model.hasDevice && root.model.led !== 0
+                        buttons: root.model.numButtons
+                        pressed: root.model.pressedButtons
+                    }
+                    GridLayout {
+                        columns: 2
+                        columnSpacing: Kirigami.Units.largeSpacing
+                        QQC2.Label { text: i18n("Name:"); font.bold: true }
+                        QQC2.Label { objectName: "deviceNameLabel"; text: root.model.hasDevice ? root.model.deviceName : i18n("(none)") }
+                        QQC2.Label { text: i18n("Path:"); font.bold: true }
+                        QQC2.Label { objectName: "devicePathLabel"; text: root.model.devicePath !== "" ? root.model.devicePath : i18n("(unknown)") }
+                        QQC2.Label { text: i18n("Axes:"); font.bold: true }
+                        QQC2.Label { text: root.model.numAxes }
+                        QQC2.Label { text: i18n("Buttons:"); font.bold: true }
+                        QQC2.Label { text: root.model.numButtons }
+                    }
                 }
-                QQC2.CheckBox {
-                    Kirigami.FormData.label: i18n("Device access:")
-                    text: i18n("Grab the device exclusively")
-                    checked: root.model.grab
-                    onToggled: root.model.grab = checked
+
+                Kirigami.Separator { Layout.fillWidth: true }
+
+                Kirigami.FormLayout {
+                    Layout.fillWidth: true
+                    RowLayout {
+                        Kirigami.FormData.label: i18n("LED:")
+                        QQC2.ComboBox {
+                            objectName: "ledCombo"
+                            Layout.preferredWidth: Kirigami.Units.gridUnit * 16
+                            model: root.ledNames
+                            currentIndex: root.model.led
+                            onActivated: root.model.led = currentIndex
+                        }
+                    }
+                    QQC2.CheckBox {
+                        objectName: "grabCheck"
+                        Kirigami.FormData.label: i18n("Device access:")
+                        text: i18n("Grab the device exclusively")
+                        checked: root.model.grab
+                        onToggled: root.model.grab = checked
+                    }
+                    QQC2.Label {
+                        Layout.maximumWidth: Kirigami.Units.gridUnit * 25
+                        wrapMode: Text.WordWrap
+                        opacity: 0.7
+                        text: i18n("Exclusive access keeps the puck from also moving the mouse pointer or scrolling windows through the kernel's generic input handling.")
+                    }
+                    RowLayout {
+                        Kirigami.FormData.label: i18n("Key repeat:")
+                        QQC2.CheckBox {
+                            objectName: "repeatCheck"
+                            text: i18n("Repeat held keys every")
+                            checked: root.model.repeatMs >= 0
+                            onToggled: root.model.repeatMs = checked ? 250 : -1
+                        }
+                        QQC2.SpinBox {
+                            objectName: "repeatSpin"
+                            enabled: root.model.repeatMs >= 0
+                            from: 10; to: 10000; stepSize: 10; editable: true
+                            value: root.model.repeatMs >= 0 ? root.model.repeatMs : 250
+                            textFromValue: function (v) { return i18n("%1 ms", v) }
+                            valueFromText: function (t) { return parseInt(t) || 250 }
+                            onValueModified: root.model.repeatMs = value
+                        }
+                    }
                 }
+
+                Kirigami.Separator { Layout.fillWidth: true }
+
                 QQC2.Label {
-                    Layout.maximumWidth: Kirigami.Units.gridUnit * 25
+                    Layout.fillWidth: true
                     wrapMode: Text.WordWrap
                     opacity: 0.7
-                    text: i18n("Exclusive access keeps the puck from also moving the mouse pointer or scrolling windows through the kernel's generic input handling.")
+                    text: i18n("Changes take effect immediately when applied, but only last until spacenavd restarts unless you save them to its configuration file.")
+                }
+                RowLayout {
+                    spacing: Kirigami.Units.smallSpacing
+                    QQC2.Button {
+                        objectName: "applyLiveButton"
+                        icon.name: "media-playback-start"
+                        text: i18n("Try Now")
+                        enabled: root.model.available && root.model.dirty
+                        onClicked: root.model.apply()
+                    }
+                    QQC2.Button {
+                        objectName: "saveButton"
+                        icon.name: "document-save"
+                        text: i18n("Save to Config File")
+                        enabled: root.model.available && root.model.needsSave
+                        onClicked: root.model.save()
+                    }
+                    QQC2.Button {
+                        objectName: "restoreButton"
+                        icon.name: "document-revert"
+                        text: i18n("Restore Saved Config")
+                        enabled: root.model.available
+                        onClicked: root.model.restoreSaved()
+                    }
+                    QQC2.Button {
+                        objectName: "defaultsButton"
+                        icon.name: "edit-reset"
+                        text: i18n("Restore Defaults")
+                        enabled: root.model.available
+                        onClicked: root.model.resetToDefaults()
+                    }
                 }
             }
         }

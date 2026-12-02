@@ -23,6 +23,7 @@ private Q_SLOTS:
         server.config.nButtons = 15;
         server.useConfigModel();
         server.setStringReply(DevName, "SpaceMouse Test");
+        server.setStringReply(DevPath, "/dev/input/event31");
         core = new DaemonCore(this);
         core->setSocketPath(server.path());
         core->setReconnectInterval(50);
@@ -38,7 +39,18 @@ private Q_SLOTS:
         QCOMPARE(core->deviceName(), QStringLiteral("SpaceMouse Test"));
         QCOMPARE(core->numAxes(), 6);
         QCOMPARE(core->numButtons(), 15);
+        QTRY_COMPARE(core->devicePath(), QStringLiteral("/dev/input/event31"));
         QVERIFY(spy.count() >= 1);
+    }
+
+    void missingDevicePathDoesNotHideTheDevice()
+    {
+        // Serial or non-evdev devices may have no path; the device is still usable.
+        server.setStringReply(DevPath, "");
+        server.config.failReq = DevPath;
+        core->start();
+        QTRY_VERIFY(core->hasDevice());
+        QCOMPARE(core->devicePath(), QString());
     }
 
     void reportsNoDeviceWhenDaemonHasNone()

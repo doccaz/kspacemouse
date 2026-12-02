@@ -43,6 +43,7 @@ private Q_SLOTS:
         QVERIFY(server.listen());
         server.config = {};
         server.config.nButtons = 3;
+        server.config.repeat = -1; // spacenavd default: key repeat off
         server.config.bnAction[1] = 2;
         server.config.kbMap[2] = 0xffbe;
         server.useConfigModel();
@@ -207,6 +208,55 @@ private Q_SLOTS:
         selectMotionTab();
         server.sendMotion(350, 0, 0, 0, 0, 0);
         QTRY_COMPARE(model->motion().value(0).toDouble(), 1.0);
+    }
+
+    void selectDeviceTab()
+    {
+        auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
+        QVERIFY(tabs->setProperty("currentIndex", 3));
+        QTest::qWait(100);
+    }
+
+    void deviceTabShowsNameAndPath()
+    {
+        server.setStringReply(DevPath, "/dev/input/event31");
+        core->reconnect();
+        selectDeviceTab();
+        QTRY_COMPARE(byName("devicePathLabel")->property("text").toString(), QStringLiteral("/dev/input/event31"));
+        QCOMPARE(byName("deviceNameLabel")->property("text").toString(), QStringLiteral("SpaceMouse Test"));
+    }
+
+    void ledAndRepeatControlsReachTheModel()
+    {
+        selectDeviceTab();
+        auto *led = byName("ledCombo");
+        QVERIFY(led->setProperty("currentIndex", 0));
+        QMetaObject::invokeMethod(led, "activated", Q_ARG(int, 0));
+        QTRY_COMPARE(model->led(), 0);
+        QVERIFY(!byName("repeatSpin")->property("enabled").toBool()); // daemon default: repeat off
+        clickCentre(byName("repeatCheck"));
+        QTRY_COMPARE(model->repeatMs(), 250);
+        QTRY_VERIFY(byName("repeatSpin")->property("enabled").toBool());
+        clickCentre(byName("grabCheck"));
+        QTRY_COMPARE(model->grab(), false);
+    }
+
+    void saveRestoreAndDefaultsButtonsDriveTheDaemon()
+    {
+        selectDeviceTab();
+        QVERIFY(!byName("saveButton")->property("enabled").toBool()); // nothing to save yet
+        model->setSensitivity(2.5);
+        QTRY_VERIFY(byName("applyLiveButton")->property("enabled").toBool());
+        clickCentre(byName("applyLiveButton"));
+        QTRY_COMPARE(server.config.sens, 2.5f);
+        QCOMPARE(server.config.saves, 0);       // trying live must not persist
+        QTRY_VERIFY(byName("saveButton")->property("enabled").toBool());
+        clickCentre(byName("saveButton"));
+        QTRY_COMPARE(server.config.saves, 1);
+        clickCentre(byName("restoreButton"));
+        QTRY_COMPARE(server.config.restores, 1);
+        clickCentre(byName("defaultsButton"));
+        QTRY_COMPARE(server.config.resets, 1);
     }
 
     void rendersScreenshotWhenAsked()

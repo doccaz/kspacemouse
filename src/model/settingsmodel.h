@@ -19,6 +19,8 @@ class SettingsModel : public QObject
     Q_PROPERTY(QString deviceName READ deviceName NOTIFY deviceChanged)
     Q_PROPERTY(bool hasDevice READ hasDevice NOTIFY deviceChanged)
     Q_PROPERTY(int numButtons READ numButtons NOTIFY deviceChanged)
+    Q_PROPERTY(int numAxes READ numAxes NOTIFY deviceChanged)
+    Q_PROPERTY(QString devicePath READ devicePath NOTIFY deviceChanged)
     Q_PROPERTY(double sensitivity READ sensitivity WRITE setSensitivity NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList axisSensitivity READ axisSensitivity NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList deadzone READ deadzone NOTIFY settingsChanged)
@@ -27,6 +29,7 @@ class SettingsModel : public QObject
     Q_PROPERTY(bool swapYZ READ swapYZ WRITE setSwapYZ NOTIFY settingsChanged)
     Q_PROPERTY(int led READ led WRITE setLed NOTIFY settingsChanged) // 0 off, 1 on, 2 auto
     Q_PROPERTY(bool grab READ grab WRITE setGrab NOTIFY settingsChanged)
+    Q_PROPERTY(int repeatMs READ repeatMs WRITE setRepeatMs NOTIFY settingsChanged) // -1: key repeat off
     Q_PROPERTY(int buttonCount READ buttonCount NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList buttonMap READ buttonMap NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList buttonAction READ buttonAction NOTIFY settingsChanged) // see SpnavConfig::ButtonAction
@@ -43,6 +46,9 @@ public:
     QString deviceName() const { return m_core->deviceName(); }
     bool hasDevice() const { return m_core->hasDevice(); }
     int numButtons() const { return m_core->numButtons(); }
+    int numAxes() const { return m_core->numAxes(); }
+    QString devicePath() const { return m_core->devicePath(); }
+    int repeatMs() const { return m_cur.repeatMs; }
 
     double sensitivity() const { return m_cur.sensitivity; }
     QVariantList axisSensitivity() const;
@@ -63,6 +69,7 @@ public:
     void setSwapYZ(bool v);
     void setLed(int v);
     void setGrab(bool v);
+    void setRepeatMs(int ms);
     Q_INVOKABLE void setAxisSensitivityAt(int axis, double v);
     Q_INVOKABLE void setDeadzoneAt(int axis, int v);
     Q_INVOKABLE void setInvertedAt(int axis, bool v);
@@ -78,6 +85,7 @@ public:
     Q_INVOKABLE void apply();           ///< push edits live; emits finished()
     Q_INVOKABLE void save();            ///< apply, then persist in spacenavd's config file; emits finished()
     Q_INVOKABLE void revert();          ///< drop local edits, re-read the daemon; emits finished()
+    Q_INVOKABLE void restoreSaved();    ///< make spacenavd re-read its config file (drops live changes); emits finished()
     Q_INVOKABLE void resetToDefaults(); ///< reset the daemon to defaults (live); emits finished()
 
 Q_SIGNALS:

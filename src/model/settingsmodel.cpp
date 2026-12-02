@@ -34,7 +34,7 @@ SettingsModel::SettingsModel(DaemonCore *core, QObject *parent) : QObject(parent
 static bool sameSettings(const SpnavConfig::Snapshot &a, const SpnavConfig::Snapshot &b)
 {
     return a.sensitivity == b.sensitivity && a.axisSensitivity == b.axisSensitivity && a.deadzone == b.deadzone
-        && a.invert == b.invert && a.axisMap == b.axisMap && a.swapYZ == b.swapYZ && a.led == b.led && a.grab == b.grab
+        && a.invert == b.invert && a.axisMap == b.axisMap && a.swapYZ == b.swapYZ && a.led == b.led && a.repeatMs == b.repeatMs && a.grab == b.grab
         && a.buttonMap == b.buttonMap && a.buttonAction == b.buttonAction && a.keyMap == b.keyMap;
 }
 
@@ -113,6 +113,7 @@ void SettingsModel::setLed(int v)
     m_cur.led = SpnavConfig::Led(v);
     touch();
 }
+void SettingsModel::setRepeatMs(int ms) { if (ms >= -1 && ms <= 10000 && m_cur.repeatMs != ms) { m_cur.repeatMs = ms; touch(); } }
 void SettingsModel::setGrab(bool v) { if (m_cur.grab != v) { m_cur.grab = v; touch(); } }
 void SettingsModel::setAxisSensitivityAt(int axis, double v)
 {
@@ -239,6 +240,7 @@ void SettingsModel::runApply(std::function<void(bool, const QString &)> done)
     if (c.invert != o.invert) op([&] { cfg->setInvert(c.invert, this, track); });
     if (c.swapYZ != o.swapYZ) op([&] { cfg->setSwapYZ(c.swapYZ, this, track); });
     if (c.led != o.led) op([&] { cfg->setLed(c.led, this, track); });
+    if (c.repeatMs != o.repeatMs) op([&] { cfg->setRepeat(c.repeatMs, this, track); });
     if (c.grab != o.grab) op([&] { cfg->setGrab(c.grab, this, track); });
     for (int b = 0; b < c.buttonMap.size() && b < o.buttonMap.size(); ++b) {
         if (c.buttonMap[b] != o.buttonMap[b]) op([&] { cfg->setButtonMap(b, c.buttonMap[b], this, track); });
@@ -275,6 +277,21 @@ void SettingsModel::revert()
 {
     if (!isAvailable()) return failLater(tr("spacenavd is not running"));
     reload(true, [this](bool ok) { Q_EMIT finished(ok, ok ? QString() : tr("Could not read the settings")); });
+}
+
+void SettingsModel::restoreSaved()
+{
+    if (!isAvailable()) return failLater(tr("spacenavd is not running"));
+    m_busy = true;
+    m_core->config()->restore(this, [this](bool ok) {
+        if (!ok) { m_busy = false; Q_EMIT finished(false, tr("Could not restore the saved configuration")); return; }
+        m_unsaved = false;
+        reload(true, [this](bool loaded) {
+            m_busy = false;
+            updateFlags();
+            Q_EMIT finished(loaded, loaded ? QString() : tr("Could not read the settings"));
+        });
+    });
 }
 
 void SettingsModel::resetToDefaults()
