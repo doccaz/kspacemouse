@@ -20,7 +20,13 @@ View3D {
         antialiasingQuality: SceneEnvironment.High
     }
 
-    PerspectiveCamera { id: camera; position: Qt.vector3d(0, 0.5, 7.0); eulerRotation.x: -3; clipNear: 1; clipFar: 40 }
+    PerspectiveCamera {
+        id: camera
+        objectName: "deviceCamera"
+        position: Qt.vector3d(0, 0.5, 7.0); eulerRotation.x: -3; clipNear: 1; clipFar: 40
+        fieldOfViewOrientation: PerspectiveCamera.Horizontal // fit the width, however tall and narrow the view is
+        fieldOfView: 42
+    }
     DirectionalLight { eulerRotation: Qt.vector3d(-40, -25, 0); brightness: 1.6; ambientColor: "#505050" }
     DirectionalLight { eulerRotation: Qt.vector3d(15, 160, 0); brightness: 0.8 }
     DirectionalLight { eulerRotation: Qt.vector3d(-8, 70, 0); brightness: 0.9 } // side light so the hourglass reads
@@ -166,13 +172,6 @@ View3D {
             position: Qt.vector3d(0, shape.lipY + 0.05 + shape.domeHeightAt(1.0) + 0.004, 1.0)
             scale: Qt.vector3d(0.0016, 0.0003, 0.0016)
             materials: PrincipledMaterial { baseColor: "white"; emissiveFactor: Qt.vector3d(1, 1, 1); lighting: PrincipledMaterial.NoLighting }
-        }
-        Decal { // "Bluetooth Edition", along the dome like the real one
-            objectName: "editionDecal"
-            text: "Bluetooth Edition"
-            size: 0.17; aspect: 7
-            position: Qt.vector3d(0.62, shape.lipY + 0.05 + shape.domeHeightAt(0.62) + 0.006, 0.1)
-            eulerRotation: Qt.vector3d(-90, 0, 90)
         }
     }
 }

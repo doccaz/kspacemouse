@@ -275,7 +275,7 @@ KCM.SimpleKCM {
                     }
                     Loader {
                         id: miniDevice
-                        Layout.preferredWidth: Kirigami.Units.gridUnit * 9
+                        Layout.preferredWidth: Kirigami.Units.gridUnit * 10
                         Layout.preferredHeight: view3dPage.viewHeight
                         active: tabs.currentIndex === 1
                         source: "Device3D.qml"

@@ -415,9 +415,8 @@ private Q_SLOTS:
         QCOMPARE(scene->findChild<QObject *>(QStringLiteral("axisLabelY"))->property("text").toString(), QStringLiteral("Y"));
         // the small device on this tab carries the white dot on its puck
         QTRY_VERIFY(view->rootObject()->findChild<QObject *>(QStringLiteral("puckDot")));
-        for (const char *n : {"puckDome", "logoDecal", "editionDecal", "statusLed"}) // details copied from the real device
+        for (const char *n : {"puckDome", "logoDecal", "statusLed"}) // details copied from the real device
             QVERIFY2(view->rootObject()->findChild<QObject *>(QString::fromLatin1(n)), n);
-        QCOMPARE(view->rootObject()->findChild<QObject *>(QStringLiteral("editionDecal"))->property("text").toString(), QStringLiteral("Bluetooth Edition"));
     }
 
     void the3dViewFillsTheSpaceTheWindowOffers()
@@ -477,6 +476,19 @@ private Q_SLOTS:
         QVERIFY(qAbs(rim) < 1e-9);
         QCOMPARE(radius("puckRadius", -3), foot); // out-of-range input is clamped
         QCOMPARE(radius("puckRadius", 9), top);
+    }
+
+    void deviceModelFitsItsWidthWhateverTheViewShape()
+    {
+        // The small device on the 3D tab is tall and narrow. A vertical field of view would crop it at
+        // the sides, so it must be fitted to the width.
+        select3dTab();
+        auto *loader = byName("sceneLoader");
+        QTRY_VERIFY(loader->property("status").toInt() != 2);
+        if (loader->property("status").toInt() != 1) QSKIP("Qt Quick 3D is not usable in this environment");
+        auto *cam = view->rootObject()->findChild<QObject *>(QStringLiteral("deviceCamera"));
+        QTRY_VERIFY(cam = view->rootObject()->findChild<QObject *>(QStringLiteral("deviceCamera")));
+        QCOMPARE(cam->property("fieldOfViewOrientation").toInt(), 1); // PerspectiveCamera.Horizontal
     }
 
     void rendersScreenshotWhenAsked()
