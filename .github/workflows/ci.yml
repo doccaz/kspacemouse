@@ -25,14 +25,15 @@ jobs:
             qt6-tools-qdbus dbus-1-daemon dbus-1-tools libxkbcommon-devel \
             kf6-kcmutils-devel kf6-kcmutils-imports kf6-kirigami-devel kf6-kirigami-imports \
             kf6-ki18n-devel kf6-ki18n-imports kf6-kcoreaddons-devel kf6-kcoreaddons-imports \
-            kf6-kdbusaddons-devel kf6-knotifications-devel kf6-kstatusnotifieritem-devel
+            kf6-kdbusaddons-devel kf6-knotifications-devel kf6-kstatusnotifieritem-devel \
+            dejavu-fonts
       - uses: actions/checkout@v4
       - name: Configure
         run: cmake -S . -B build -G Ninja -DCMAKE_BUILD_TYPE=Debug
       - name: Build
         run: cmake --build build
       - name: Test
-        run: ctest --test-dir build --output-on-failure
+        run: ctest --test-dir build --output-on-failure --no-tests=error
         env:
           QT_QPA_PLATFORM: offscreen
 

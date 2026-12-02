@@ -3,11 +3,13 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/doccaz/kspacemouse/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/doccaz/kspacemouse/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/doccaz/kspacemouse/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/doccaz/kspacemouse"></a>
   <img alt="status: work in progress" src="https://img.shields.io/badge/status-work%20in%20progress-orange">
   <img alt="KDE Plasma 6" src="https://img.shields.io/badge/KDE%20Plasma-6-1d99f3?logo=kde&logoColor=white">
   <img alt="Qt 6" src="https://img.shields.io/badge/Qt-6-41cd52?logo=qt&logoColor=white">
-  <img alt="licence" src="https://img.shields.io/badge/licence-GPL--2.0%20%7C%20GPL--3.0%20%28KDE%29-blue">
-  <img alt="REUSE compliant" src="https://img.shields.io/badge/REUSE-compliant-3da639">
+  <a href="#licence"><img alt="licence" src="https://img.shields.io/badge/licence-GPL--2.0%20%7C%20GPL--3.0%20%28KDE%29-blue"></a>
+  <a href="https://reuse.software"><img alt="REUSE compliant" src="https://img.shields.io/badge/REUSE-compliant-3da639"></a>
 </p>
 
 <p align="center">
