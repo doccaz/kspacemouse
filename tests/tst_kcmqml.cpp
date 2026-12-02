@@ -159,6 +159,18 @@ private Q_SLOTS:
         QTest::mouseClick(view, Qt::LeftButton, {}, item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
     }
 
+    void everyTabFitsTheDefaultSystemSettingsWidth()
+    {
+        // System Settings opens a KCM at about 36 grid units (~650 px) and ignores the page's
+        // requested width, so no tab may need more than that.
+        const char *tabs[] = {"motionPage", "devicePage", "buttonsPage"};
+        for (const char *name : tabs) {
+            auto *page = byName(name);
+            QVERIFY(page);
+            QVERIFY2(page->implicitWidth() <= 640, qPrintable(QStringLiteral("%1 needs %2 px").arg(QString::fromLatin1(name)).arg(page->implicitWidth())));
+        }
+    }
+
     void motionTabHasOneRowPerAxis()
     {
         selectMotionTab();

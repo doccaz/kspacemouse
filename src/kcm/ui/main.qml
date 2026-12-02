@@ -123,6 +123,7 @@ KCM.SimpleKCM {
     }
 
     ColumnLayout {
+        id: content
         spacing: Kirigami.Units.largeSpacing
 
         Kirigami.InlineMessage {
@@ -215,6 +216,7 @@ KCM.SimpleKCM {
             // ---- Motion page ----------------------------------------------------------
             ColumnLayout {
                 id: motionPage
+                objectName: "motionPage"
                 spacing: Kirigami.Units.smallSpacing
                 readonly property int wName: Kirigami.Units.gridUnit * 8
                 readonly property int wBar: Kirigami.Units.gridUnit * 6
@@ -232,9 +234,11 @@ KCM.SimpleKCM {
                     function onLoadedChanged() { motionPage.globalDz = motionPage.allDeadzonesEqual() }
                 }
 
-                RowLayout {
+                Flow {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 10 // wraps instead of widening the page
                     spacing: Kirigami.Units.largeSpacing
-                    QQC2.Label { text: i18n("Sensitivity:") }
+                    QQC2.Label { text: i18n("Sensitivity:"); anchors.verticalCenter: undefined }
                     QQC2.Slider {
                         Layout.preferredWidth: Kirigami.Units.gridUnit * 12
                         from: 0.1; to: 4.0; stepSize: 0.05
@@ -271,20 +275,12 @@ KCM.SimpleKCM {
                     }
                 }
 
-                RowLayout {
-                    spacing: Kirigami.Units.largeSpacing
-                    QQC2.Label { Layout.preferredWidth: motionPage.wName; text: i18n("Axis"); font.bold: true }
-                    QQC2.Label { Layout.preferredWidth: motionPage.wBar; text: i18n("Live"); font.bold: true }
-                    QQC2.Label { Layout.preferredWidth: motionPage.wInvert; text: i18n("Invert"); font.bold: true }
-                    QQC2.Label { Layout.preferredWidth: motionPage.wSens; text: i18n("Sensitivity"); font.bold: true }
-                    QQC2.Label { Layout.preferredWidth: motionPage.wMap; text: i18n("Device axis"); font.bold: true }
-                    QQC2.Label { Layout.preferredWidth: motionPage.wDead; text: i18n("Dead zone"); font.bold: true }
-                }
                 Repeater {
                     objectName: "axisRows"
                     model: 6
                     delegate: ColumnLayout {
                         id: axisRow
+                        Layout.fillWidth: true
                         spacing: Kirigami.Units.smallSpacing
                         Kirigami.Heading {
                             visible: index === 0 || index === 3
@@ -292,32 +288,21 @@ KCM.SimpleKCM {
                             text: index === 0 ? i18n("Translation") : i18n("Rotation")
                         }
                         RowLayout {
+                            Layout.fillWidth: true
                             spacing: Kirigami.Units.largeSpacing
-                            QQC2.Label { Layout.preferredWidth: motionPage.wName; text: root.axisNames[index] }
+                            QQC2.Label { Layout.preferredWidth: motionPage.wName; font.bold: true; text: root.axisNames[index] }
                             AxisBar {
-                                Layout.preferredWidth: motionPage.wBar
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: Kirigami.Units.gridUnit * 4
                                 value: root.model.motion[index]
                             }
                             QQC2.CheckBox {
                                 objectName: "invert" + index
-                                Layout.preferredWidth: motionPage.wInvert
+                                text: i18n("Invert")
                                 checked: root.model.inverted[index]
                                 onToggled: root.model.setInvertedAt(index, checked)
                             }
-                            RowLayout {
-                                Layout.preferredWidth: motionPage.wSens
-                                QQC2.Slider {
-                                    Layout.fillWidth: true
-                                    from: 0.1; to: 4.0; stepSize: 0.05
-                                    value: root.model.axisSensitivity[index]
-                                    onMoved: root.model.setAxisSensitivityAt(index, value)
-                                }
-                                RealSpinBox {
-                                    objectName: "axisSens" + index
-                                    realValue: root.model.axisSensitivity[index]
-                                    onRealModified: v => root.model.setAxisSensitivityAt(index, v)
-                                }
-                            }
+                            QQC2.Label { text: i18n("Drives") }
                             QQC2.ComboBox {
                                 objectName: "axisMap" + index
                                 Layout.preferredWidth: motionPage.wMap
@@ -325,24 +310,45 @@ KCM.SimpleKCM {
                                 currentIndex: root.model.axisMap[index]
                                 onActivated: i => root.model.setAxisMapAt(index, i)
                             }
+                        }
+                        RowLayout {
+                            Layout.fillWidth: true
+                            Layout.leftMargin: Kirigami.Units.gridUnit
+                            spacing: Kirigami.Units.smallSpacing
+                            QQC2.Label { text: i18n("Sensitivity") }
+                            QQC2.Slider {
+                                Layout.fillWidth: true
+                                Layout.minimumWidth: Kirigami.Units.gridUnit * 4
+                                from: 0.1; to: 4.0; stepSize: 0.05
+                                value: root.model.axisSensitivity[index]
+                                onMoved: root.model.setAxisSensitivityAt(index, value)
+                            }
+                            RealSpinBox {
+                                objectName: "axisSens" + index
+                                realValue: root.model.axisSensitivity[index]
+                                onRealModified: v => root.model.setAxisSensitivityAt(index, v)
+                            }
+                            QQC2.Label { text: i18n("Dead zone") }
                             QQC2.SpinBox {
                                 objectName: "deadzone" + index
-                                Layout.preferredWidth: motionPage.wDead
                                 enabled: !motionPage.globalDz
                                 from: 0; to: 100
                                 value: root.model.deadzone[index]
                                 onValueModified: root.model.setDeadzoneAt(index, value)
                             }
                         }
+                        Kirigami.Separator { Layout.fillWidth: true; visible: index !== 2 && index !== 5; opacity: 0.5 }
                     }
                 }
             }
 
             // ---- Buttons page ---------------------------------------------------------
             ColumnLayout {
+                objectName: "buttonsPage"
                 spacing: Kirigami.Units.smallSpacing
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 10
                     wrapMode: Text.WordWrap
                     text: i18n("Choose what each button does. Press a button on the device to highlight its row.")
                 }
@@ -355,9 +361,9 @@ KCM.SimpleKCM {
                 ColumnLayout {
                     visible: root.model.buttonCount > 0
                     spacing: Kirigami.Units.smallSpacing
-                    readonly property int wButton: Kirigami.Units.gridUnit * 7
-                    readonly property int wMap: Kirigami.Units.gridUnit * 8
-                    readonly property int wAction: Kirigami.Units.gridUnit * 12
+                    readonly property int wButton: Kirigami.Units.gridUnit * 5
+                    readonly property int wMap: Kirigami.Units.gridUnit * 6
+                    readonly property int wAction: Kirigami.Units.gridUnit * 10
                     RowLayout {
                         spacing: Kirigami.Units.largeSpacing
                         QQC2.Label { Layout.preferredWidth: parent.parent.wButton; text: i18n("Button"); font.bold: true }
@@ -425,6 +431,7 @@ KCM.SimpleKCM {
             // ---- Device page ----------------------------------------------------------
             ColumnLayout {
                 id: devicePage
+                objectName: "devicePage"
                 spacing: Kirigami.Units.largeSpacing
 
                 RowLayout {
@@ -501,11 +508,14 @@ KCM.SimpleKCM {
 
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 10
                     wrapMode: Text.WordWrap
                     opacity: 0.7
                     text: i18n("Changes take effect immediately when applied, but only last until spacenavd restarts unless you save them to its configuration file.")
                 }
-                RowLayout {
+                Flow {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 10
                     spacing: Kirigami.Units.smallSpacing
                     QQC2.Button {
                         objectName: "applyLiveButton"
