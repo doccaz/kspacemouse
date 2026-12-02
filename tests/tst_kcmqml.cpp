@@ -12,7 +12,10 @@
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickView>
+#include <QQuaternion>
 #include <QSignalSpy>
+#include <QVector3D>
+#include <memory>
 #include <QTest>
 
 using namespace Spnav;
@@ -82,11 +85,23 @@ private Q_SLOTS:
         QVERIFY(!err->property("visible").toBool());
     }
 
+    void staleErrorIsClearedOnceTheSettingsHaveLoaded()
+    {
+        // At startup the host's first load() can fail a moment before the connection comes up, and
+        // the failure is announced after it did. The banner must not outlive a successful load.
+        auto *err = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("errorMessage"));
+        QVERIFY(err);
+        QMetaObject::invokeMethod(model, "finished", Q_ARG(bool, false), Q_ARG(QString, QStringLiteral("spacenavd is not running")));
+        QTRY_VERIFY(err->property("visible").toBool()); // the race: error while available
+        QMetaObject::invokeMethod(model, "loadedChanged");
+        QTRY_VERIFY(!err->property("visible").toBool());
+    }
+
     void selectButtonsTab()
     {
         auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
         QVERIFY(tabs);
-        QVERIFY(tabs->setProperty("currentIndex", 2));
+        QVERIFY(tabs->setProperty("currentIndex", 3));
         QTest::qWait(100);
     }
 
@@ -150,7 +165,7 @@ private Q_SLOTS:
     void selectMotionTab()
     {
         auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
-        QVERIFY(tabs->setProperty("currentIndex", 1));
+        QVERIFY(tabs->setProperty("currentIndex", 2));
         QTest::qWait(100);
     }
     void clickCentre(QQuickItem *item)
@@ -225,7 +240,7 @@ private Q_SLOTS:
     void selectDeviceTab()
     {
         auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
-        QVERIFY(tabs->setProperty("currentIndex", 3));
+        QVERIFY(tabs->setProperty("currentIndex", 4));
         QTest::qWait(100);
     }
 
@@ -271,13 +286,206 @@ private Q_SLOTS:
         QTRY_COMPARE(server.config.resets, 1);
     }
 
+    /// Instantiates ui/ViewNavigator.qml, the pure maths behind the 3D tab (no Quick3D needed).
+    QObject *makeNavigator()
+    {
+        QQmlComponent comp(view->engine(), QUrl::fromLocalFile(QString::fromLatin1(KCM_QML_DIR) + QStringLiteral("/ViewNavigator.qml")));
+        QObject *nav = comp.create();
+        if (!nav) qWarning() << comp.errors();
+        return nav;
+    }
+    static QVariantList motion(double a, double b, double c, double d, double e, double f)
+    { return {a, b, c, d, e, f}; }
+
+    void navigatorTranslatesWithThePuck()
+    {
+        std::unique_ptr<QObject> nav(makeNavigator());
+        QVERIFY(nav);
+        nav->setProperty("motion", motion(1, 0.5, -1, 0, 0, 0));
+        const double speed = nav->property("moveSpeed").toDouble();
+        QMetaObject::invokeMethod(nav.get(), "step", Q_ARG(QVariant, 0.1));
+        const auto p = nav->property("position").value<QVector3D>();
+        QCOMPARE(p.x(), float(speed * 0.1));
+        QCOMPARE(p.y(), float(speed * 0.05));
+        QCOMPARE(p.z(), float(-speed * 0.1));
+    }
+
+    void navigatorRotatesAndResets()
+    {
+        std::unique_ptr<QObject> nav(makeNavigator());
+        QVERIFY(nav);
+        nav->setProperty("motion", motion(0, 0, 0, 0, 1, 0)); // full twist
+        nav->setProperty("turnSpeed", 90.0);
+        for (int i = 0; i < 10; ++i) QMetaObject::invokeMethod(nav.get(), "step", Q_ARG(QVariant, 0.1)); // 90 degrees about Y
+        const auto q = nav->property("rotation").value<QQuaternion>();
+        QCOMPARE(q.toEulerAngles().y(), 90.0f);
+        QVERIFY(qAbs(q.length() - 1.0f) < 1e-4f); // stays a unit quaternion
+        QMetaObject::invokeMethod(nav.get(), "reset");
+        QCOMPARE(nav->property("position").value<QVector3D>(), QVector3D());
+        QCOMPARE(nav->property("rotation").value<QQuaternion>(), QQuaternion());
+    }
+
+    void navigatorComposesRotationsInViewSpace()
+    {
+        // Roll 90 degrees about Z, tilt about X, then twist about Y. Every later turn is about the
+        // view's axis, applied on the left of the earlier ones; chaining all three exercises every
+        // cross term of the quaternion product.
+        std::unique_ptr<QObject> nav(makeNavigator());
+        QVERIFY(nav);
+        nav->setProperty("turnSpeed", 90.0);
+        const QVariantList phases[] = {motion(0, 0, 0, 0, 0, 1), motion(0, 0, 0, 1, 0, 0), motion(0, 0, 0, 0, 1, 0)};
+        for (const auto &m : phases) {
+            nav->setProperty("motion", m);
+            for (int i = 0; i < 10; ++i) QMetaObject::invokeMethod(nav.get(), "step", Q_ARG(QVariant, 0.1));
+        }
+        const auto q = nav->property("rotation").value<QQuaternion>();
+        const QQuaternion expected = QQuaternion::fromAxisAndAngle(0, 1, 0, 90) * QQuaternion::fromAxisAndAngle(1, 0, 0, 90)
+                                   * QQuaternion::fromAxisAndAngle(0, 0, 1, 90);
+        for (const QVector3D probe : {QVector3D(0.3f, 0.5f, 0.7f), QVector3D(1, 0, 0), QVector3D(0, 1, 0)}) {
+            const QVector3D a = q.rotatedVector(probe), b = expected.rotatedVector(probe); // q and -q are the same rotation
+            QVERIFY2((a - b).length() < 1e-3f, qPrintable(QStringLiteral("%1,%2,%3 vs %4,%5,%6").arg(a.x()).arg(a.y()).arg(a.z()).arg(b.x()).arg(b.y()).arg(b.z())));
+        }
+    }
+
+    void navigatorIgnoresStallsAndStaysInView()
+    {
+        std::unique_ptr<QObject> nav(makeNavigator());
+        QVERIFY(nav);
+        nav->setProperty("motion", motion(1, 0, 0, 0, 0, 0));
+        const double speed = nav->property("moveSpeed").toDouble();
+        QMetaObject::invokeMethod(nav.get(), "step", Q_ARG(QVariant, 5.0)); // the UI hung for 5 s
+        QVERIFY(nav->property("position").value<QVector3D>().x() <= float(speed * 0.1) + 1e-4f);
+        for (int i = 0; i < 1000; ++i) QMetaObject::invokeMethod(nav.get(), "step", Q_ARG(QVariant, 0.1));
+        QCOMPARE(nav->property("position").value<QVector3D>().x(), float(nav->property("limit").toDouble()));
+    }
+
+    void select3dTab()
+    {
+        auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
+        QVERIFY(tabs->setProperty("currentIndex", 1));
+        QTest::qWait(100);
+    }
+
+    void the3dTabFliesTheObjectWithThePuckAndResets()
+    {
+        auto *nav = view->rootObject()->findChild<QObject *>(QStringLiteral("viewNavigator"));
+        QVERIFY(nav);
+        QCOMPARE(nav->property("position").value<QVector3D>(), QVector3D());
+        select3dTab();
+        server.sendMotion(350, 0, 0, 0, 0, 0);
+        QTRY_VERIFY(nav->property("position").value<QVector3D>().x() > 0.05f);
+        server.sendMotion(0, 0, 0, 0, 0, 0);
+        QTRY_COMPARE(model->motion().value(0).toDouble(), 0.0); // the puck really is at rest before we reset
+        clickCentre(byName("resetViewButton"));
+        QTRY_COMPARE(nav->property("position").value<QVector3D>(), QVector3D());
+    }
+
+    void navigatorStandsStillWhileTheTabIsHidden()
+    {
+        auto *nav = view->rootObject()->findChild<QObject *>(QStringLiteral("viewNavigator"));
+        server.sendMotion(350, 0, 0, 0, 0, 0);
+        QTRY_COMPARE(model->motion().value(0).toDouble(), 1.0);
+        QTest::qWait(200); // Test tab is showing, not 3D
+        QCOMPARE(nav->property("position").value<QVector3D>(), QVector3D());
+    }
+
+    void sceneEitherLoadsOrShowsTheFallbackMessage()
+    {
+        select3dTab();
+        auto *loader = byName("sceneLoader");
+        auto *fallback = byName("scene3dFallback");
+        QVERIFY(loader && fallback);
+        QTRY_VERIFY(loader->property("status").toInt() != 2 /* Loading */);
+        const bool failed = loader->property("status").toInt() == 3; // Loader.Error
+        QCOMPARE(fallback->property("visible").toBool(), failed);
+        QVERIFY(failed || loader->property("item").value<QObject *>() != nullptr);
+    }
+
+    void loadedSceneHasGridAxisNamesAndTheDeviceHasItsMarkerDot()
+    {
+        select3dTab();
+        auto *loader = byName("sceneLoader");
+        QTRY_VERIFY(loader->property("status").toInt() != 2);
+        if (loader->property("status").toInt() != 1 /* Ready */) QSKIP("Qt Quick 3D is not usable in this environment");
+        auto *scene = loader->property("item").value<QObject *>();
+        QVERIFY(scene);
+        QVERIFY(scene->findChild<QObject *>(QStringLiteral("floorGrid")));
+        for (const char *n : {"axisLabelX", "axisLabelY", "axisLabelZ"})
+            QVERIFY2(scene->findChild<QObject *>(QString::fromLatin1(n)), n);
+        QCOMPARE(scene->findChild<QObject *>(QStringLiteral("axisLabelY"))->property("text").toString(), QStringLiteral("Y"));
+        // the small device on this tab carries the white dot on its puck
+        QTRY_VERIFY(view->rootObject()->findChild<QObject *>(QStringLiteral("puckDot")));
+        for (const char *n : {"puckDome", "logoDecal", "editionDecal", "statusLed"}) // details copied from the real device
+            QVERIFY2(view->rootObject()->findChild<QObject *>(QString::fromLatin1(n)), n);
+        QCOMPARE(view->rootObject()->findChild<QObject *>(QStringLiteral("editionDecal"))->property("text").toString(), QStringLiteral("Bluetooth Edition"));
+    }
+
+    void the3dViewFillsTheSpaceTheWindowOffers()
+    {
+        select3dTab();
+        auto *loader = byName("sceneLoader");
+        QTRY_VERIFY(loader->property("status").toInt() != 2);
+        QTRY_VERIFY2(loader->height() >= view->height() - 300, qPrintable(QStringLiteral("view is %1 px high in a %2 px window").arg(loader->height()).arg(view->height())));
+        view->resize(900, 1000); // a taller window gives the view more room
+        QTRY_VERIFY(loader->height() >= 1000 - 300);
+    }
+
+    void axisNamesAreClippedToTheView()
+    {
+        select3dTab();
+        auto *loader = byName("sceneLoader");
+        QTRY_VERIFY(loader->property("status").toInt() != 2);
+        if (loader->property("status").toInt() != 1) QSKIP("Qt Quick 3D is not usable in this environment");
+        QVERIFY(loader->property("item").value<QObject *>()->property("clip").toBool());
+    }
+
+    void puckIsAnHourglassAndTheBaseIsAFlaredSkirt()
+    {
+        QQmlComponent comp(view->engine(), QUrl::fromLocalFile(QString::fromLatin1(KCM_QML_DIR) + QStringLiteral("/DeviceShape.qml")));
+        std::unique_ptr<QObject> shape(comp.create());
+        QVERIFY2(shape, qPrintable(comp.errorString()));
+        auto radius = [&](const char *fn, double t) {
+            QVariant r;
+            QMetaObject::invokeMethod(shape.get(), fn, Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, t));
+            return r.toDouble();
+        };
+        const double foot = radius("puckRadius", 0), waist = radius("puckRadius", 0.55), top = radius("puckRadius", 1);
+        QVERIFY(waist < foot - 0.15); // pinched compared with the foot...
+        QVERIFY(waist < top - 0.1);   // ...and with the flare at the top
+        QVERIFY(top < foot);          // the top flares less than the foot
+        for (double t = 0; t < 0.5; t += 0.05) // narrowing monotonically down to the waist
+            QVERIFY(radius("puckRadius", t) >= radius("puckRadius", t + 0.05) - 1e-9);
+        for (double t = 0.6; t < 0.95; t += 0.05) // and widening again above it
+            QVERIFY(radius("puckRadius", t + 0.05) >= radius("puckRadius", t) - 1e-9);
+        const double lower = radius("puckRadius", 0.25), upper = radius("puckRadius", 0.8);
+        QVERIFY(lower < foot - 0.05 && lower > waist + 0.05); // strictly in between, i.e. curved, not a straight tube
+        QVERIFY(upper < top && upper > waist + 0.02);
+        QVERIFY(radius("baseRadius", 0) > radius("baseRadius", 1) + 0.1); // steel band bulges out towards the table
+        QVERIFY(radius("baseRadius", 0.2) > radius("baseRadius", 0.9)); // and eases in under the collar
+        QVERIFY(radius("collarRadius", 0) > radius("collarRadius", 1) + 0.1); // the black collar tapers upwards
+        // proportions of the real device: a low steel band (~25% of the height), the collar (~25%) and the puck (~50%)
+        QVERIFY(radius("stackHeight", 0) > 0); // steel
+        const double steel = radius("stackHeight", 0), collar = radius("stackHeight", 1), puckH = radius("stackHeight", 2);
+        const double total = steel + collar + puckH;
+        QVERIFY(steel / total > 0.20 && steel / total < 0.32);
+        QVERIFY(collar / total > 0.20 && collar / total < 0.30);
+        QVERIFY(puckH / total > 0.42 && puckH / total < 0.56);
+        // the glossy top is a convex dome: highest in the middle, falling away to the rim
+        const double mid = radius("domeHeightAt", 0), shoulder = radius("domeHeightAt", 0.9), rim = radius("domeHeightAt", 1.3);
+        QVERIFY(mid > 0.1);
+        QVERIFY(mid > shoulder + 0.03 && shoulder > rim + 0.03);
+        QVERIFY(qAbs(rim) < 1e-9);
+        QCOMPARE(radius("puckRadius", -3), foot); // out-of-range input is clamped
+        QCOMPARE(radius("puckRadius", 9), top);
+    }
+
     void rendersScreenshotWhenAsked()
     {
         const QString out = qEnvironmentVariable("KSM_SCREENSHOT_DIR");
         if (out.isEmpty()) QSKIP("set KSM_SCREENSHOT_DIR to render PNGs");
         auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
-        const char *names[] = {"test", "motion", "buttons", "device"};
-        for (int i = 0; i < 4; ++i) {
+        const char *names[] = {"test", "view3d", "motion", "buttons", "device"};
+        for (int i = 0; i < 5; ++i) {
             tabs->setProperty("currentIndex", i);
             if (i == 0) server.sendMotion(200, -100, 0, 0, 350, 0);
             QTest::qWait(300);

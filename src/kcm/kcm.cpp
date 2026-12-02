@@ -16,7 +16,12 @@ KSpaceMouseKCM::KSpaceMouseKCM(QObject *parent, const KPluginMetaData &metaData)
     m_core.start();
 }
 
-void KSpaceMouseKCM::load() { m_model.revert(); }
+void KSpaceMouseKCM::load()
+{
+    // Before the daemon connection is up there is nothing to read; the model loads by itself once
+    // it connects, so asking now would only produce a spurious "not running" error.
+    if (m_core.isConnected()) m_model.revert();
+}
 void KSpaceMouseKCM::save() { m_model.save(); }
 void KSpaceMouseKCM::defaults() { m_model.resetToDefaults(); }
 

@@ -28,6 +28,12 @@ KCM.SimpleKCM {
         Rectangle { width: 1; height: parent.height; x: parent.width / 2; color: Kirigami.Theme.disabledTextColor }
     }
 
+    function bindDevice(item) {
+        item.motion = Qt.binding(() => root.model.motion)
+        item.ledOn = Qt.binding(() => root.model.hasDevice && root.model.led !== 0)
+        item.pressed = Qt.binding(() => root.model.pressedButtons)
+    }
+
     /// Stylised SpaceMouse: base, puck, LED glow and one dot per button that lights while pressed.
     component DeviceImage: Item {
         id: dev
@@ -104,8 +110,28 @@ KCM.SimpleKCM {
         i18n("Decrease sensitivity"), i18n("Disable rotation"), i18n("Disable translation")
     ]
 
+    ViewNavigator {
+        id: navigator
+        objectName: "viewNavigator"
+        motion: root.model.motion
+    }
+    Timer {
+        // Drives the 3D test object only while its tab is visible.
+        objectName: "navigatorTimer"
+        property double last: 0
+        interval: 16; repeat: true
+        running: tabs.currentIndex === 1
+        onRunningChanged: last = Date.now()
+        onTriggered: { const now = Date.now(); navigator.step((now - last) / 1000); last = now }
+    }
+
     Connections {
         target: root.model
+        function onLoadedChanged() {
+            // The host's first load() can fail just before the connection comes up; the failure is
+            // announced afterwards, so a successful load has to clear it.
+            if (root.model.loaded) errorMessage.visible = false
+        }
         function onAvailableChanged() {
             // A load attempted before spacenavd was reachable must not leave a stale error behind.
             if (root.model.available) errorMessage.visible = false
@@ -158,6 +184,7 @@ KCM.SimpleKCM {
             id: tabs
             Layout.fillWidth: true
             QQC2.TabButton { text: i18n("Test") }
+            QQC2.TabButton { text: i18n("3D View") }
             QQC2.TabButton { text: i18n("Motion") }
             QQC2.TabButton { text: i18n("Buttons") }
             QQC2.TabButton { text: i18n("Device") }
@@ -209,6 +236,62 @@ KCM.SimpleKCM {
                                 color: parent.down ? Kirigami.Theme.highlightedTextColor : Kirigami.Theme.textColor
                             }
                         }
+                    }
+                }
+            }
+
+            // ---- 3D view page ---------------------------------------------------------
+            ColumnLayout {
+                id: view3dPage
+                objectName: "view3dPage"
+                // Use whatever height the window offers (minus the heading, tabs, text and button row).
+                readonly property real viewHeight: Math.max(Kirigami.Units.gridUnit * 16, root.height - Kirigami.Units.gridUnit * 14)
+                spacing: Kirigami.Units.smallSpacing
+                QQC2.Label {
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+                    wrapMode: Text.WordWrap
+                    text: i18n("Fly the test object with the puck, as a CAD program would: push to move it, tilt and twist to turn it. If something moves the wrong way, flip it with Invert on the Motion tab.")
+                }
+                RowLayout {
+                    Layout.fillWidth: true
+                    spacing: Kirigami.Units.largeSpacing
+                    Loader {
+                        id: sceneLoader
+                        objectName: "sceneLoader"
+                        Layout.fillWidth: true
+                        Layout.preferredHeight: view3dPage.viewHeight
+                        Layout.preferredWidth: Kirigami.Units.gridUnit * 14
+                        active: tabs.currentIndex === 1
+                        source: "Scene3D.qml"
+                        onLoaded: item.navigator = navigator
+                        QQC2.Label {
+                            objectName: "scene3dFallback"
+                            anchors.centerIn: parent
+                            visible: sceneLoader.status === Loader.Error
+                            horizontalAlignment: Text.AlignHCenter
+                            text: i18n("The 3D view needs Qt Quick 3D, which is not available.\nThe other tabs work without it.")
+                        }
+                    }
+                    Loader {
+                        id: miniDevice
+                        Layout.preferredWidth: Kirigami.Units.gridUnit * 9
+                        Layout.preferredHeight: view3dPage.viewHeight
+                        active: tabs.currentIndex === 1
+                        source: "Device3D.qml"
+                        onLoaded: bindDevice(item)
+                    }
+                }
+                RowLayout {
+                    QQC2.Button {
+                        objectName: "resetViewButton"
+                        icon.name: "view-restore"
+                        text: i18n("Reset View")
+                        onClicked: navigator.reset()
+                    }
+                    QQC2.Label {
+                        opacity: 0.7
+                        text: i18n("Position %1, %2, %3", navigator.position.x.toFixed(1), navigator.position.y.toFixed(1), navigator.position.z.toFixed(1))
                     }
                 }
             }
@@ -436,12 +519,21 @@ KCM.SimpleKCM {
 
                 RowLayout {
                     spacing: Kirigami.Units.gridUnit
-                    DeviceImage {
-                        Layout.preferredWidth: Kirigami.Units.gridUnit * 9
-                        Layout.preferredHeight: Kirigami.Units.gridUnit * 7
-                        ledOn: root.model.hasDevice && root.model.led !== 0
-                        buttons: root.model.numButtons
-                        pressed: root.model.pressedButtons
+                    Loader {
+                        id: deviceLoader
+                        objectName: "deviceLoader"
+                        Layout.preferredWidth: Kirigami.Units.gridUnit * 12
+                        Layout.preferredHeight: Kirigami.Units.gridUnit * 9
+                        active: tabs.currentIndex === 4
+                        source: "Device3D.qml"
+                        onLoaded: bindDevice(item)
+                        DeviceImage { // no Qt Quick 3D: fall back to the flat drawing
+                            anchors.fill: parent
+                            visible: deviceLoader.status === Loader.Error
+                            ledOn: root.model.hasDevice && root.model.led !== 0
+                            buttons: root.model.numButtons
+                            pressed: root.model.pressedButtons
+                        }
                     }
                     GridLayout {
                         columns: 2
