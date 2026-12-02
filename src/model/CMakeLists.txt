@@ -1,4 +1,7 @@
+find_package(PkgConfig REQUIRED)
+pkg_check_modules(XKBCOMMON REQUIRED IMPORTED_TARGET xkbcommon)
+
 add_library(kspacemouse_model STATIC settingsmodel.h settingsmodel.cpp)
 target_include_directories(kspacemouse_model PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(kspacemouse_model PUBLIC kspacemouse_daemoncore)
+target_link_libraries(kspacemouse_model PUBLIC kspacemouse_daemoncore PkgConfig::XKBCOMMON)
 set_target_properties(kspacemouse_model PROPERTIES POSITION_INDEPENDENT_CODE ON)

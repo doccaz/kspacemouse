@@ -1,0 +1,150 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "profilestore.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QSaveFile>
+#include <QSet>
+
+namespace ProfileStore {
+
+static QJsonArray strings(const QStringList &l)
+{
+    QJsonArray a;
+    for (const QString &s : l) a << s;
+    return a;
+}
+
+QByteArray toJson(const ProfileSet &set)
+{
+    QJsonArray profiles;
+    for (const Profile &p : set.profiles) {
+        QJsonObject o{{QStringLiteral("id"), p.id}, {QStringLiteral("name"), p.name}};
+        o[QStringLiteral("match")] = QJsonObject{{QStringLiteral("appIds"), strings(p.appIds)},
+                                                 {QStringLiteral("classes"), strings(p.classes)},
+                                                 {QStringLiteral("titleRegex"), p.titleRegex}};
+        QJsonObject m;
+        if (p.motion.sensitivity) m[QStringLiteral("sensitivity")] = *p.motion.sensitivity;
+        if (p.motion.axisSensitivity) {
+            QJsonArray a;
+            for (double v : *p.motion.axisSensitivity) a << v;
+            m[QStringLiteral("axisSensitivity")] = a;
+        }
+        if (p.motion.invert) {
+            QJsonArray a;
+            for (bool v : *p.motion.invert) a << v;
+            m[QStringLiteral("invert")] = a;
+        }
+        if (p.motion.swapYZ) m[QStringLiteral("swapYZ")] = *p.motion.swapYZ;
+        if (!m.isEmpty()) o[QStringLiteral("motion")] = m;
+        profiles << o;
+    }
+    QJsonObject root{{QStringLiteral("version"), FormatVersion}, {QStringLiteral("profiles"), profiles}};
+    if (!set.defaultId.isEmpty()) root[QStringLiteral("default")] = set.defaultId;
+    return QJsonDocument(root).toJson(QJsonDocument::Indented);
+}
+
+bool validate(const ProfileSet &set, QString *error)
+{
+    QSet<QString> seen;
+    for (const Profile &p : set.profiles) {
+        if (p.id.isEmpty()) {
+            if (error) *error = QStringLiteral("a profile has no id");
+            return false;
+        }
+        if (seen.contains(p.id)) {
+            if (error) *error = QStringLiteral("duplicate profile id '%1'").arg(p.id);
+            return false;
+        }
+        seen.insert(p.id);
+    }
+    return true;
+}
+
+static QStringList toStrings(const QJsonValue &v)
+{
+    QStringList l;
+    for (const QJsonValue &e : v.toArray()) l << e.toString();
+    return l;
+}
+
+bool fromJson(const QByteArray &json, ProfileSet *out, QString *error)
+{
+    *out = {};
+    auto fail = [&](const QString &msg) { if (error) *error = msg; *out = {}; return false; };
+
+    QJsonParseError pe;
+    const QJsonDocument doc = QJsonDocument::fromJson(json, &pe);
+    if (doc.isNull() || !doc.isObject()) return fail(QStringLiteral("invalid JSON: %1").arg(pe.errorString()));
+    const QJsonObject root = doc.object();
+    const int version = root.value(QStringLiteral("version")).toInt(-1);
+    if (version != FormatVersion) return fail(QStringLiteral("unsupported profiles version %1").arg(version));
+
+    ProfileSet set;
+    set.defaultId = root.value(QStringLiteral("default")).toString();
+    for (const QJsonValue &pv : root.value(QStringLiteral("profiles")).toArray()) {
+        const QJsonObject o = pv.toObject();
+        Profile p;
+        p.id = o.value(QStringLiteral("id")).toString();
+        p.name = o.value(QStringLiteral("name")).toString();
+        const QJsonObject match = o.value(QStringLiteral("match")).toObject();
+        p.appIds = toStrings(match.value(QStringLiteral("appIds")));
+        p.classes = toStrings(match.value(QStringLiteral("classes")));
+        p.titleRegex = match.value(QStringLiteral("titleRegex")).toString();
+        const QJsonObject m = o.value(QStringLiteral("motion")).toObject();
+        if (m.contains(QStringLiteral("sensitivity"))) p.motion.sensitivity = m.value(QStringLiteral("sensitivity")).toDouble();
+        if (m.contains(QStringLiteral("axisSensitivity"))) {
+            const QJsonArray a = m.value(QStringLiteral("axisSensitivity")).toArray();
+            if (a.size() != 6) return fail(QStringLiteral("profile '%1': axisSensitivity needs 6 values").arg(p.id));
+            std::array<double, 6> arr;
+            for (int i = 0; i < 6; ++i) arr[i] = a[i].toDouble();
+            p.motion.axisSensitivity = arr;
+        }
+        if (m.contains(QStringLiteral("invert"))) {
+            const QJsonArray a = m.value(QStringLiteral("invert")).toArray();
+            if (a.size() != 6) return fail(QStringLiteral("profile '%1': invert needs 6 values").arg(p.id));
+            std::array<bool, 6> arr;
+            for (int i = 0; i < 6; ++i) arr[i] = a[i].toBool();
+            p.motion.invert = arr;
+        }
+        if (m.contains(QStringLiteral("swapYZ"))) p.motion.swapYZ = m.value(QStringLiteral("swapYZ")).toBool();
+        set.profiles << p;
+    }
+    QString verr;
+    if (!validate(set, &verr)) return fail(verr);
+    *out = set;
+    return true;
+}
+
+bool load(const QString &path, ProfileSet *out, QString *error)
+{
+    *out = {};
+    QFile f(path);
+    if (!f.exists()) return true;
+    if (!f.open(QIODevice::ReadOnly)) {
+        if (error) *error = QStringLiteral("cannot read %1: %2").arg(path, f.errorString());
+        return false;
+    }
+    return fromJson(f.readAll(), out, error);
+}
+
+bool save(const QString &path, const ProfileSet &set, QString *error)
+{
+    const QString dir = QFileInfo(path).absolutePath();
+    if (!QDir().mkpath(dir)) {
+        if (error) *error = QStringLiteral("cannot create %1").arg(dir);
+        return false;
+    }
+    QSaveFile f(path);
+    if (!f.open(QIODevice::WriteOnly) || f.write(toJson(set)) < 0 || !f.commit()) {
+        if (error) *error = QStringLiteral("cannot write %1: %2").arg(path, f.errorString());
+        return false;
+    }
+    return true;
+}
+
+} // namespace ProfileStore

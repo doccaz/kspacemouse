@@ -2,6 +2,7 @@
 #include "settingsmodel.h"
 
 #include <QTimer>
+#include <xkbcommon/xkbcommon.h>
 #include <algorithm>
 #include <memory>
 
@@ -33,7 +34,8 @@ SettingsModel::SettingsModel(DaemonCore *core, QObject *parent) : QObject(parent
 static bool sameSettings(const SpnavConfig::Snapshot &a, const SpnavConfig::Snapshot &b)
 {
     return a.sensitivity == b.sensitivity && a.axisSensitivity == b.axisSensitivity && a.deadzone == b.deadzone
-        && a.invert == b.invert && a.swapYZ == b.swapYZ && a.led == b.led && a.grab == b.grab;
+        && a.invert == b.invert && a.swapYZ == b.swapYZ && a.led == b.led && a.grab == b.grab
+        && a.buttonMap == b.buttonMap && a.buttonAction == b.buttonAction && a.keyMap == b.keyMap;
 }
 
 bool SettingsModel::isDirty() const { return !sameSettings(m_orig, m_cur); }
@@ -69,6 +71,16 @@ QVariantList SettingsModel::inverted() const
     for (int i = 0; i < 6; ++i) l << bool((m_cur.invert >> i) & 1);
     return l;
 }
+static QVariantList toVariantList(const QList<int> &l)
+{
+    QVariantList out;
+    for (int v : l) out << v;
+    return out;
+}
+QVariantList SettingsModel::buttonMap() const { return toVariantList(m_cur.buttonMap); }
+QVariantList SettingsModel::buttonAction() const { return toVariantList(m_cur.buttonAction); }
+QVariantList SettingsModel::keyMap() const { return toVariantList(m_cur.keyMap); }
+
 QVariantList SettingsModel::motion() const
 {
     QVariantList l;
@@ -113,6 +125,42 @@ void SettingsModel::setInvertedAt(int axis, bool v)
     if (axis < 0 || axis > 5 || bool((m_cur.invert >> axis) & 1) == v) return;
     m_cur.invert = v ? (m_cur.invert | (1 << axis)) : (m_cur.invert & ~(1 << axis));
     touch();
+}
+
+void SettingsModel::setButtonMapAt(int button, int mapTo)
+{
+    const int n = m_cur.buttonMap.size();
+    if (button < 0 || button >= n || mapTo < 0 || mapTo >= n || m_cur.buttonMap[button] == mapTo) return;
+    m_cur.buttonMap[button] = mapTo;
+    touch();
+}
+void SettingsModel::setButtonActionAt(int button, int action)
+{
+    if (button < 0 || button >= m_cur.buttonAction.size() || action < SpnavConfig::ActionNone
+        || action > SpnavConfig::ActionDisableTrans || m_cur.buttonAction[button] == action) return;
+    m_cur.buttonAction[button] = action;
+    touch();
+}
+void SettingsModel::setKeyMapAt(int button, int keysym)
+{
+    if (button < 0 || button >= m_cur.keyMap.size() || keysym < 0 || m_cur.keyMap[button] == keysym) return;
+    m_cur.keyMap[button] = keysym;
+    touch();
+}
+
+QString SettingsModel::keysymName(int keysym) const
+{
+    if (keysym <= 0) return {};
+    char buf[64];
+    if (xkb_keysym_get_name(xkb_keysym_t(keysym), buf, sizeof buf) <= 0) return {};
+    return QString::fromLatin1(buf);
+}
+
+int SettingsModel::keysymFromName(const QString &name) const
+{
+    if (name.isEmpty()) return 0;
+    const xkb_keysym_t sym = xkb_keysym_from_name(name.toLatin1().constData(), XKB_KEYSYM_NO_FLAGS);
+    return sym == XKB_KEY_NoSymbol ? 0 : int(sym);
 }
 
 void SettingsModel::reload(bool overwriteEdits, std::function<void(bool)> done)
@@ -169,6 +217,12 @@ void SettingsModel::runApply(std::function<void(bool, const QString &)> done)
     if (c.swapYZ != o.swapYZ) op([&] { cfg->setSwapYZ(c.swapYZ, this, track); });
     if (c.led != o.led) op([&] { cfg->setLed(c.led, this, track); });
     if (c.grab != o.grab) op([&] { cfg->setGrab(c.grab, this, track); });
+    for (int b = 0; b < c.buttonMap.size() && b < o.buttonMap.size(); ++b) {
+        if (c.buttonMap[b] != o.buttonMap[b]) op([&] { cfg->setButtonMap(b, c.buttonMap[b], this, track); });
+        if (c.buttonAction[b] != o.buttonAction[b])
+            op([&] { cfg->setButtonAction(b, SpnavConfig::ButtonAction(c.buttonAction[b]), this, track); });
+        if (c.keyMap[b] != o.keyMap[b]) op([&] { cfg->setKeyMap(b, c.keyMap[b], this, track); });
+    }
     // Drop the initial "arming" count; if nothing was queued this completes immediately.
     QTimer::singleShot(0, this, [finish] { finish(); });
 }

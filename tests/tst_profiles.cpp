@@ -1,0 +1,219 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "profileengine.h"
+#include "profilematcher.h"
+#include "profilestore.h"
+
+#include <QFile>
+#include <QSignalSpy>
+#include <QTemporaryDir>
+#include <QTest>
+
+static Profile prof(const QString &id, const QStringList &apps = {}, const QStringList &classes = {}, const QString &title = {})
+{
+    Profile p;
+    p.id = id; p.name = id.toUpper(); p.appIds = apps; p.classes = classes; p.titleRegex = title;
+    return p;
+}
+
+class TstProfiles : public QObject
+{
+    Q_OBJECT
+private Q_SLOTS:
+    // ---- matcher ----
+    void matchesAppIdCaseInsensitively()
+    {
+        ProfileSet s{{prof("blender", {"org.blender.Blender"})}, {}};
+        QCOMPARE(matchProfile(s, {"ORG.BLENDER.BLENDER", "", ""}), QStringLiteral("blender"));
+    }
+    void desktopSuffixIsIgnoredOnBothSides()
+    {
+        ProfileSet s{{prof("freecad", {"org.freecad.FreeCAD.desktop"})}, {}};
+        QCOMPARE(matchProfile(s, {"org.freecad.FreeCAD", "", ""}), QStringLiteral("freecad"));
+        ProfileSet t{{prof("freecad", {"org.freecad.FreeCAD"})}, {}};
+        QCOMPARE(matchProfile(t, {"org.freecad.FreeCAD.desktop", "", ""}), QStringLiteral("freecad"));
+    }
+    void matchesWindowClass()
+    {
+        ProfileSet s{{prof("blender", {}, {"blender"})}, {}};
+        QCOMPARE(matchProfile(s, {"", "Blender", ""}), QStringLiteral("blender"));
+    }
+    void matchesTitleRegex()
+    {
+        ProfileSet s{{prof("onshape", {}, {}, "Onshape$")}, {}};
+        QCOMPARE(matchProfile(s, {"firefox", "firefox", "Part Studio 1 - Onshape"}), QStringLiteral("onshape"));
+        QCOMPARE(matchProfile(s, {"firefox", "firefox", "Something else"}), QString());
+    }
+    void firstMatchInListOrderWins()
+    {
+        ProfileSet s{{prof("a", {"x"}), prof("b", {"x"})}, {}};
+        QCOMPARE(matchProfile(s, {"x", "", ""}), QStringLiteral("a"));
+    }
+    void profileWithoutRulesNeverMatches()
+    {
+        ProfileSet s{{prof("empty")}, {}};
+        QCOMPARE(matchProfile(s, {"", "", ""}), QString());
+        QCOMPARE(matchProfile(s, {"anything", "any", "t"}), QString());
+    }
+    void emptyWindowFieldsNeverMatchEmptyRuleEntries()
+    {
+        ProfileSet s{{prof("p", {""}, {""})}, {}};
+        QCOMPARE(matchProfile(s, {"", "", ""}), QString());
+    }
+    void fallsBackToDefaultWhenNothingMatches()
+    {
+        ProfileSet s{{prof("blender", {"b"}), prof("base")}, QStringLiteral("base")};
+        QCOMPARE(matchProfile(s, {"other", "", ""}), QStringLiteral("base"));
+        QCOMPARE(matchProfile(s, {"b", "", ""}), QStringLiteral("blender"));
+    }
+    void unknownDefaultIsTreatedAsNone()
+    {
+        ProfileSet s{{prof("a", {"x"})}, QStringLiteral("ghost")};
+        QCOMPARE(matchProfile(s, {"y", "", ""}), QString());
+    }
+    void invalidRegexIsIgnoredNotFatal()
+    {
+        ProfileSet s{{prof("bad", {}, {}, "([unclosed"), prof("good", {"g"})}, {}};
+        QCOMPARE(matchProfile(s, {"g", "", "title"}), QStringLiteral("good"));
+    }
+
+    // ---- store ----
+    static ProfileSet sample()
+    {
+        Profile b = prof("blender", {"org.blender.Blender"}, {"blender"}, "^Blender");
+        b.motion.sensitivity = 1.75;
+        b.motion.axisSensitivity = std::array<double, 6>{1, 2, 3, 4, 5, 6};
+        b.motion.invert = std::array<bool, 6>{true, false, true, false, false, true};
+        b.motion.swapYZ = true;
+        return ProfileSet{{b, prof("plain", {"x"})}, QStringLiteral("plain")};
+    }
+    void jsonRoundTripPreservesEverything()
+    {
+        ProfileSet out;
+        QString err;
+        QVERIFY2(ProfileStore::fromJson(ProfileStore::toJson(sample()), &out, &err), qPrintable(err));
+        QCOMPARE(out == sample(), true);
+        QVERIFY(!out.profiles[1].motion.sensitivity.has_value()); // absent stays absent
+    }
+    void rejectsUnknownFutureVersion()
+    {
+        ProfileSet out;
+        QString err;
+        QVERIFY(!ProfileStore::fromJson(R"({"version": 99, "profiles": []})", &out, &err));
+        QVERIFY(err.contains(QStringLiteral("version")));
+    }
+    void rejectsMalformedJsonAndLeavesOutputEmpty()
+    {
+        ProfileSet out = sample();
+        QString err;
+        QVERIFY(!ProfileStore::fromJson("{not json", &out, &err));
+        QVERIFY(!err.isEmpty());
+        QVERIFY(out.profiles.isEmpty());
+    }
+    void rejectsProfilesWithoutIdOrWithDuplicateIds()
+    {
+        ProfileSet out;
+        QString err;
+        QVERIFY(!ProfileStore::fromJson(R"({"version":1,"profiles":[{"name":"x"}]})", &out, &err));
+        QVERIFY(!ProfileStore::fromJson(R"({"version":1,"profiles":[{"id":"a"},{"id":"a"}]})", &out, &err));
+        QVERIFY(err.contains(QStringLiteral("duplicate")));
+    }
+    void rejectsWrongSizedAxisArrays()
+    {
+        ProfileSet out;
+        QString err;
+        QVERIFY(!ProfileStore::fromJson(
+            R"({"version":1,"profiles":[{"id":"a","motion":{"axisSensitivity":[1,2,3]}}]})", &out, &err));
+    }
+    void missingFileIsAnEmptySetNotAnError()
+    {
+        ProfileSet out = sample();
+        QString err;
+        QVERIFY(ProfileStore::load(QStringLiteral("/nonexistent/dir/profiles.json"), &out, &err));
+        QVERIFY(out.profiles.isEmpty());
+    }
+    void saveThenLoadViaFile()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("sub/profiles.json")); // parent dir is created
+        QString err;
+        QVERIFY2(ProfileStore::save(path, sample(), &err), qPrintable(err));
+        ProfileSet out;
+        QVERIFY2(ProfileStore::load(path, &out, &err), qPrintable(err));
+        QVERIFY(out == sample());
+        QCOMPARE(QDir(dir.filePath(QStringLiteral("sub"))).entryList(QDir::Files).size(), 1); // no temp leftovers
+    }
+
+    // ---- engine ----
+    void engineSelectsProfileForActiveWindowAndSignalsOnlyOnChange()
+    {
+        QTemporaryDir dir;
+        ProfileEngine e;
+        e.setStorePath(dir.filePath(QStringLiteral("p.json")));
+        QVERIFY(e.setProfiles(ProfileSet{{prof("blender", {"b"}), prof("fc", {"f"})}, {}}));
+        QSignalSpy spy(&e, &ProfileEngine::activeProfileChanged);
+        e.setActiveWindow({"b", "", ""});
+        QCOMPARE(e.activeProfileId(), QStringLiteral("blender"));
+        QCOMPARE(spy.count(), 1);
+        e.setActiveWindow({"b", "", "different title"}); // same profile
+        QCOMPARE(spy.count(), 1);
+        e.setActiveWindow({"f", "", ""});
+        QCOMPARE(spy.count(), 2);
+        e.setActiveWindow({"zzz", "", ""});
+        QCOMPARE(e.activeProfileId(), QString());
+        QCOMPARE(spy.count(), 3);
+    }
+    void engineSignalsWindowChangesOnlyWhenTheWindowActuallyChanged()
+    {
+        ProfileEngine e;
+        QSignalSpy spy(&e, &ProfileEngine::activeWindowChanged);
+        e.setActiveWindow({"a", "b", "c"});
+        QCOMPARE(spy.count(), 1);
+        e.setActiveWindow({"a", "b", "c"}); // identical report (e.g. repeated focus event)
+        QCOMPARE(spy.count(), 1);
+        e.setActiveWindow({"a", "b", "d"}); // title changed, same app
+        QCOMPARE(spy.count(), 2);
+        QCOMPARE(e.activeWindow().title, QStringLiteral("d"));
+    }
+    void engineReevaluatesWhenProfilesChange()
+    {
+        QTemporaryDir dir;
+        ProfileEngine e;
+        e.setStorePath(dir.filePath(QStringLiteral("p.json")));
+        e.setActiveWindow({"b", "", ""});
+        QCOMPARE(e.activeProfileId(), QString());
+        QSignalSpy spy(&e, &ProfileEngine::activeProfileChanged);
+        QVERIFY(e.setProfiles(ProfileSet{{prof("blender", {"b"})}, {}}));
+        QCOMPARE(e.activeProfileId(), QStringLiteral("blender"));
+        QCOMPARE(spy.count(), 1);
+    }
+    void engineLoadsFromDiskAndReportsErrors()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("p.json"));
+        QString err;
+        QVERIFY(ProfileStore::save(path, sample(), &err));
+        ProfileEngine e;
+        e.setStorePath(path);
+        QVERIFY(e.reload());
+        QCOMPARE(e.profiles().profiles.size(), 2);
+
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("garbage");
+        f.close();
+        QVERIFY(!e.reload());
+        QVERIFY(!e.lastError().isEmpty());
+        QCOMPARE(e.profiles().profiles.size(), 2); // a bad file does not wipe the working set
+    }
+    void engineKeepsWorkingSetWhenSaveFails()
+    {
+        ProfileEngine e;
+        e.setStorePath(QStringLiteral("/proc/definitely/not/writable/p.json"));
+        QVERIFY(!e.setProfiles(sample()));
+        QVERIFY(!e.lastError().isEmpty());
+        QCOMPARE(e.profiles().profiles.size(), 0);
+    }
+};
+
+QTEST_GUILESS_MAIN(TstProfiles)
+#include "tst_profiles.moc"

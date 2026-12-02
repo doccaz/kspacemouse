@@ -26,6 +26,10 @@ class SettingsModel : public QObject
     Q_PROPERTY(bool swapYZ READ swapYZ WRITE setSwapYZ NOTIFY settingsChanged)
     Q_PROPERTY(int led READ led WRITE setLed NOTIFY settingsChanged) // 0 off, 1 on, 2 auto
     Q_PROPERTY(bool grab READ grab WRITE setGrab NOTIFY settingsChanged)
+    Q_PROPERTY(int buttonCount READ buttonCount NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantList buttonMap READ buttonMap NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantList buttonAction READ buttonAction NOTIFY settingsChanged) // see SpnavConfig::ButtonAction
+    Q_PROPERTY(QVariantList keyMap READ keyMap NOTIFY settingsChanged)             // X11 keysym per button, 0 = none
     Q_PROPERTY(QVariantList motion READ motion NOTIFY motionChanged)               // 6 values in [-1, 1]
     Q_PROPERTY(QVariantList pressedButtons READ pressedButtons NOTIFY buttonsChanged)
 public:
@@ -46,6 +50,10 @@ public:
     bool swapYZ() const { return m_cur.swapYZ; }
     int led() const { return m_cur.led; }
     bool grab() const { return m_cur.grab; }
+    int buttonCount() const { return m_cur.buttonMap.size(); }
+    QVariantList buttonMap() const;
+    QVariantList buttonAction() const;
+    QVariantList keyMap() const;
     QVariantList motion() const;
     QVariantList pressedButtons() const;
 
@@ -56,6 +64,11 @@ public:
     Q_INVOKABLE void setAxisSensitivityAt(int axis, double v);
     Q_INVOKABLE void setDeadzoneAt(int axis, int v);
     Q_INVOKABLE void setInvertedAt(int axis, bool v);
+    Q_INVOKABLE void setButtonMapAt(int button, int mapTo);
+    Q_INVOKABLE void setButtonActionAt(int button, int action);
+    Q_INVOKABLE void setKeyMapAt(int button, int keysym);
+    Q_INVOKABLE QString keysymName(int keysym) const;     ///< "" for 0 / unknown
+    Q_INVOKABLE int keysymFromName(const QString &name) const; ///< 0 if not a valid key name
 
     Q_INVOKABLE void apply();           ///< push edits live; emits finished()
     Q_INVOKABLE void save();            ///< apply, then persist in spacenavd's config file; emits finished()

@@ -1,0 +1,13 @@
+{
+    "KPlugin": {
+        "Authors": [ { "Name": "KSpaceMouse contributors" } ],
+        "Description": "Configure your SpaceMouse / 3Dconnexion device",
+        "Icon": "input-mouse",
+        "Name": "3D Mouse",
+        "Name[pt_BR]": "Mouse 3D"
+    },
+    "X-KDE-Keywords": "spacemouse,3dconnexion,spacenav,space navigator,3d mouse,cad",
+    "X-KDE-ServiceTypes": [ "KCModule" ],
+    "X-KDE-System-Settings-Parent-Category": "pointing-devices",
+    "X-KDE-Weight": 60
+}

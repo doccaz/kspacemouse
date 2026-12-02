@@ -1,13 +1,14 @@
-add_library(kspacemouse_daemoncore STATIC daemoncore.h daemoncore.cpp daemondbus.h daemondbus.cpp)
+add_library(kspacemouse_daemoncore STATIC daemoncore.h daemoncore.cpp daemondbus.h daemondbus.cpp kwintracker.h kwintracker.cpp)
 target_include_directories(kspacemouse_daemoncore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(kspacemouse_daemoncore PUBLIC kspacemouse_core Qt6::DBus)
+target_link_libraries(kspacemouse_daemoncore PUBLIC kspacemouse_core kspacemouse_profiles Qt6::DBus)
 set_target_properties(kspacemouse_daemoncore PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Widgets)
 find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS CoreAddons DBusAddons I18n Notifications StatusNotifierItem)
 
 add_executable(kspacemouse-daemon main.cpp)
-target_compile_definitions(kspacemouse-daemon PRIVATE KSPACEMOUSE_VERSION="${PROJECT_VERSION}")
+target_compile_definitions(kspacemouse-daemon PRIVATE KSPACEMOUSE_VERSION="${PROJECT_VERSION}"
+    KSPACEMOUSE_DEV_SCRIPT="${CMAKE_SOURCE_DIR}/data/kspacemouse-tracker.js")
 target_link_libraries(kspacemouse-daemon PRIVATE kspacemouse_daemoncore Qt6::Widgets
     KF6::CoreAddons KF6::DBusAddons KF6::I18n KF6::Notifications KF6::StatusNotifierItem)
 
@@ -16,3 +17,4 @@ install(FILES ${CMAKE_SOURCE_DIR}/data/kspacemouse.notifyrc DESTINATION ${KDE_IN
 install(FILES ${CMAKE_SOURCE_DIR}/data/org.kde.kspacemouse.desktop DESTINATION ${KDE_INSTALL_APPDIR})
 configure_file(${CMAKE_SOURCE_DIR}/data/kspacemouse-daemon.service.in ${CMAKE_BINARY_DIR}/kspacemouse-daemon.service @ONLY)
 install(FILES ${CMAKE_BINARY_DIR}/kspacemouse-daemon.service DESTINATION ${KDE_INSTALL_SYSTEMDUSERUNITDIR})
+install(FILES ${CMAKE_SOURCE_DIR}/data/kspacemouse-tracker.js DESTINATION ${KDE_INSTALL_DATADIR}/kspacemouse)

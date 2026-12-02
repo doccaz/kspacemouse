@@ -1,0 +1,35 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// KWin script loaded by kspacemouse-daemon: reports the focused window (and its title, which
+// matters for web apps such as Onshape in a browser) to the daemon over D-Bus.
+// Read-only: it never changes windows, only observes them.
+
+var SERVICE = "org.kde.kspacemouse";
+var PATH = "/KSpaceMouse";
+var IFACE = "org.kde.kspacemouse.Daemon";
+
+var current = null;
+
+function report(w) {
+    callDBus(SERVICE, PATH, IFACE, "ActiveWindowChanged",
+             (w && w.desktopFileName) || "",
+             (w && w.resourceClass) || "",
+             (w && w.caption) || "");
+}
+
+function onCaptionChanged() {
+    report(current);
+}
+
+function onActivated(w) {
+    if (current && current.captionChanged) {
+        current.captionChanged.disconnect(onCaptionChanged);
+    }
+    current = w || null;
+    if (current && current.captionChanged) {
+        current.captionChanged.connect(onCaptionChanged);
+    }
+    report(current);
+}
+
+workspace.windowActivated.connect(onActivated);
+onActivated(workspace.activeWindow);

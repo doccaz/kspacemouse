@@ -43,3 +43,25 @@ void DaemonDBus::notify(const QVariantMap &changed)
     sig << QString::fromLatin1(Iface) << changed << QStringList();
     m_bus.send(sig);
 }
+
+void DaemonDBus::setProfileEngine(ProfileEngine *engine)
+{
+    m_engine = engine;
+    if (!engine) return;
+    connect(engine, &ProfileEngine::activeProfileChanged, this,
+            [this](const QString &id) { notify({{QStringLiteral("ActiveProfile"), id}}); });
+    connect(engine, &ProfileEngine::activeWindowChanged, this,
+            [this] { notify({{QStringLiteral("ActiveWindow"), activeWindow()}}); });
+}
+
+QStringList DaemonDBus::activeWindow() const
+{
+    if (!m_engine) return {};
+    const WindowInfo w = m_engine->activeWindow();
+    return {w.appId, w.windowClass, w.title};
+}
+
+void DaemonDBus::ActiveWindowChanged(const QString &appId, const QString &windowClass, const QString &title)
+{
+    if (m_engine) m_engine->setActiveWindow({appId, windowClass, title});
+}

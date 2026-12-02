@@ -1,19 +1,26 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "daemoncore.h"
 #include "daemondbus.h"
+#include "kwintracker.h"
+#include "profileengine.h"
 
 #include <KAboutData>
 #include <KDBusService>
 #include <KLocalizedString>
+#include <KSignalHandler>
 #include <KNotification>
 #include <KStatusNotifierItem>
 
 #include <QAction>
 #include <QApplication>
 #include <QCommandLineParser>
+#include <QFile>
+#include <QStandardPaths>
 #include <QMenu>
+#include <csignal>
 
-static void updateTray(KStatusNotifierItem *tray, QAction *status, const DaemonCore &core)
+static void updateTray(KStatusNotifierItem *tray, QAction *status, QAction *profile, const DaemonCore &core,
+                       const ProfileEngine &engine)
 {
     QString text;
     if (!core.isConnected())
@@ -25,6 +32,9 @@ static void updateTray(KStatusNotifierItem *tray, QAction *status, const DaemonC
     if (core.isPaused()) text += i18n(" (paused)");
 
     status->setText(text);
+    const Profile *p = engine.activeProfile();
+    profile->setVisible(p != nullptr);
+    if (p) profile->setText(i18n("Profile: %1", p->name.isEmpty() ? p->id : p->name));
     tray->setToolTip(QStringLiteral("input-mouse"), i18n("KSpaceMouse"), text);
     const bool active = core.isConnected() && core.hasDevice() && !core.isPaused();
     tray->setStatus(active ? KStatusNotifierItem::Active : KStatusNotifierItem::Passive);
@@ -46,6 +56,12 @@ int main(int argc, char **argv)
     QCommandLineOption socketOpt(QStringLiteral("socket"), i18n("spacenavd socket path (default: auto-detect)"),
                                  QStringLiteral("path"));
     parser.addOption(socketOpt);
+    QCommandLineOption profilesOpt(QStringLiteral("profiles"), i18n("profiles file (default: ~/.config/kspacemouse/profiles.json)"),
+                                   QStringLiteral("file"));
+    QCommandLineOption scriptOpt(QStringLiteral("tracker-script"), i18n("KWin tracker script to load (default: installed copy)"),
+                                 QStringLiteral("file"));
+    parser.addOption(profilesOpt);
+    parser.addOption(scriptOpt);
     about.setupCommandLine(&parser);
     parser.addHelpOption();
     parser.process(app);
@@ -56,7 +72,12 @@ int main(int argc, char **argv)
     DaemonCore core;
     if (parser.isSet(socketOpt)) core.setSocketPath(parser.value(socketOpt));
 
+    ProfileEngine engine;
+    engine.setStorePath(parser.isSet(profilesOpt) ? parser.value(profilesOpt) : ProfileEngine::defaultStorePath());
+    if (!engine.reload()) qWarning("profiles: %s (continuing without profiles)", qPrintable(engine.lastError()));
+
     DaemonDBus dbus(&core);
+    dbus.setProfileEngine(&engine);
     if (!dbus.exportObject(QDBusConnection::sessionBus())) {
         qWarning("could not export /KSpaceMouse on the session bus");
     }
@@ -70,6 +91,9 @@ int main(int argc, char **argv)
     auto *menu = new QMenu;
     QAction *statusAction = menu->addAction(QString());
     statusAction->setEnabled(false);
+    QAction *profileAction = menu->addAction(QString());
+    profileAction->setEnabled(false);
+    profileAction->setVisible(false);
     menu->addSeparator();
     QAction *pauseAction = menu->addAction(QIcon::fromTheme(QStringLiteral("media-playback-pause")), i18n("Pause 3D mouse"));
     pauseAction->setCheckable(true);
@@ -87,7 +111,7 @@ int main(int argc, char **argv)
 
     bool hadDevice = false;
     auto refresh = [&] {
-        updateTray(&tray, statusAction, core);
+        updateTray(&tray, statusAction, profileAction, core, engine);
         if (core.hasDevice() != hadDevice) {
             hadDevice = core.hasDevice();
             auto *n = new KNotification(hadDevice ? QStringLiteral("deviceconnected") : QStringLiteral("devicedisconnected"));
@@ -102,7 +126,26 @@ int main(int argc, char **argv)
     QObject::connect(&core, &DaemonCore::deviceInfoChanged, &app, refresh);
     QObject::connect(&core, &DaemonCore::pausedChanged, &app, refresh);
 
-    updateTray(&tray, statusAction, core);
+    QObject::connect(&engine, &ProfileEngine::activeProfileChanged, &app, refresh);
+    QObject::connect(&engine, &ProfileEngine::profilesChanged, &app, refresh);
+
+    // Per-application profiles: let a small KWin script tell us which window has focus.
+    KWinTracker tracker(QDBusConnection::sessionBus());
+    QObject::connect(&tracker, &KWinTracker::failed, &app, [](const QString &m) { qWarning("kwin tracker: %s", qPrintable(m)); });
+    QString script = parser.value(scriptOpt);
+    if (script.isEmpty())
+        script = QStandardPaths::locate(QStandardPaths::GenericDataLocation, QStringLiteral("kspacemouse/kspacemouse-tracker.js"));
+    if (script.isEmpty() && QFile::exists(QStringLiteral(KSPACEMOUSE_DEV_SCRIPT))) script = QStringLiteral(KSPACEMOUSE_DEV_SCRIPT);
+    if (script.isEmpty()) qWarning("kwin tracker script not found; per-application profiles are disabled");
+    else tracker.start(script);
+
+    // Quit cleanly on SIGTERM/SIGINT (systemd stop, Ctrl+C) and take our script out of KWin on the way.
+    KSignalHandler::self()->watchSignal(SIGTERM);
+    KSignalHandler::self()->watchSignal(SIGINT);
+    QObject::connect(KSignalHandler::self(), &KSignalHandler::signalReceived, &app, &QApplication::quit);
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &tracker, &KWinTracker::stop);
+
+    updateTray(&tray, statusAction, profileAction, core, engine);
     core.start();
     return app.exec();
 }

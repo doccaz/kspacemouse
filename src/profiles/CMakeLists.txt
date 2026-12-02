@@ -1,0 +1,5 @@
+add_library(kspacemouse_profiles STATIC
+    profile.h profilematcher.h profilematcher.cpp profilestore.h profilestore.cpp profileengine.h profileengine.cpp)
+target_include_directories(kspacemouse_profiles PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(kspacemouse_profiles PUBLIC Qt6::Core)
+set_target_properties(kspacemouse_profiles PROPERTIES POSITION_INDEPENDENT_CODE ON)

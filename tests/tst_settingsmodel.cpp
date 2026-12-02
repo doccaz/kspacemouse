@@ -203,6 +203,84 @@ private Q_SLOTS:
         QCOMPARE(model->sensitivity(), 2.0);
     }
 
+    void loadsButtonSettings()
+    {
+        server.config.bnMap = {};
+        server.config.bnMap[0] = 3; server.config.bnMap[3] = 0;
+        server.config.bnAction[1] = 2;
+        server.config.kbMap[2] = 0xffbe; // F1
+        QSignalSpy spy(model, &SettingsModel::finished);
+        model->revert();
+        QTRY_COMPARE(spy.count(), 1);
+        QCOMPARE(model->buttonCount(), 4);
+        QCOMPARE(model->buttonMap().value(0).toInt(), 3);
+        QCOMPARE(model->buttonAction().value(1).toInt(), 2);
+        QCOMPARE(model->keyMap().value(2).toInt(), 0xffbe);
+        QCOMPARE(model->buttonMap().size(), 4);
+    }
+
+    void buttonEditsApplyOnlyWhatChanged()
+    {
+        model->setButtonActionAt(1, 3);
+        model->setButtonMapAt(2, 1);
+        model->setKeyMapAt(0, 0x61);
+        QVERIFY(model->isDirty());
+        QVERIFY(applyAndWait());
+        QCOMPARE(server.config.bnAction[1], 3);
+        QCOMPARE(server.config.bnMap[2], 1);
+        QCOMPARE(server.config.kbMap[0], 0x61);
+        int actionReqs = 0, mapReqs = 0, keyReqs = 0;
+        for (const auto &r : server.requests) {
+            actionReqs += r.req == ScfgBnAction; mapReqs += r.req == ScfgBnMap; keyReqs += r.req == ScfgKbMap;
+        }
+        QCOMPARE(actionReqs, 1);
+        QCOMPARE(mapReqs, 1);
+        QCOMPARE(keyReqs, 1);
+        QVERIFY(!model->isDirty());
+    }
+
+    void invalidButtonEditsAreIgnored()
+    {
+        model->setButtonActionAt(1, 99);   // no such action
+        model->setButtonActionAt(9, 1);    // no such button
+        model->setButtonMapAt(0, 9);       // maps to a non-existent button
+        model->setKeyMapAt(-1, 1);
+        QVERIFY(!model->isDirty());
+    }
+
+    void buttonEditsCanBeReverted()
+    {
+        model->setButtonActionAt(0, 1);
+        QVERIFY(model->isDirty());
+        QSignalSpy spy(model, &SettingsModel::finished);
+        model->revert();
+        QTRY_COMPARE(spy.count(), 1);
+        QCOMPARE(model->buttonAction().value(0).toInt(), 0);
+        QVERIFY(!model->isDirty());
+    }
+
+    void keyMapRejectedByDaemonStaysDirty()
+    {
+        server.config.failReq = ScfgKbMap; // e.g. spacenavd built without X11 support
+        model->setKeyMapAt(1, 0x62);
+        QSignalSpy spy(model, &SettingsModel::finished);
+        model->apply();
+        QTRY_COMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(0).toBool(), false);
+        QVERIFY(model->isDirty());
+    }
+
+    void keysymNamesRoundTrip()
+    {
+        QCOMPARE(model->keysymName(0x61), QStringLiteral("a"));
+        QCOMPARE(model->keysymName(0xffbe), QStringLiteral("F1"));
+        QCOMPARE(model->keysymName(0), QString());
+        QCOMPARE(model->keysymFromName(QStringLiteral("F1")), 0xffbe);
+        QCOMPARE(model->keysymFromName(QStringLiteral("space")), 0x20);
+        QCOMPARE(model->keysymFromName(QStringLiteral("definitely-not-a-key")), 0);
+        QCOMPARE(model->keysymFromName(QString()), 0);
+    }
+
     void motionIsNormalizedAndClamped()
     {
         QSignalSpy spy(model, &SettingsModel::motionChanged);

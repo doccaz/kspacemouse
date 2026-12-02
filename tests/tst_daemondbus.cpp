@@ -2,8 +2,11 @@
 #include "daemoncore.h"
 #include "daemondbus.h"
 #include "fakespnavserver.h"
+#include "profileengine.h"
 
 #include <QDBusConnection>
+#include <QDir>
+#include <QFile>
 #include <QDBusInterface>
 #include <QDBusReply>
 #include <QSignalSpy>
@@ -85,6 +88,45 @@ private Q_SLOTS:
         core->start();
         QTRY_VERIFY(l.names.contains(QStringLiteral("Connected")));
         QTRY_VERIFY(l.names.contains(QStringLiteral("DeviceName")));
+    }
+
+    void activeWindowReportsDriveTheProfileEngine()
+    {
+        ProfileEngine engine;
+        engine.setStorePath(QDir(QDir::tempPath()).filePath(QStringLiteral("ksm-test-%1.json").arg(QCoreApplication::applicationPid())));
+        Profile p; p.id = QStringLiteral("blender"); p.name = QStringLiteral("Blender");
+        p.appIds = {QStringLiteral("org.blender.Blender")};
+        QVERIFY(engine.setProfiles(ProfileSet{{p}, {}}));
+        dbus->setProfileEngine(&engine);
+
+        PropertiesListener l;
+        QVERIFY(QDBusConnection::sessionBus().connect(service, QStringLiteral("/KSpaceMouse"),
+                QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("PropertiesChanged"),
+                &l, SLOT(onChanged(QString, QVariantMap, QStringList))));
+
+        QDBusInterface i(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.kde.kspacemouse.Daemon"));
+        QCOMPARE(i.property("ActiveProfile").toString(), QString());
+        QDBusReply<void> r = i.call(QStringLiteral("ActiveWindowChanged"), QStringLiteral("org.blender.Blender"),
+                                    QStringLiteral("blender"), QStringLiteral("Blender"));
+        QVERIFY(r.isValid());
+        QCOMPARE(engine.activeProfileId(), QStringLiteral("blender"));
+        QCOMPARE(i.property("ActiveWindow").toStringList(),
+                 (QStringList{QStringLiteral("org.blender.Blender"), QStringLiteral("blender"), QStringLiteral("Blender")}));
+        QTRY_VERIFY(l.names.contains(QStringLiteral("ActiveWindow")));
+        QCOMPARE(i.property("ActiveProfile").toString(), QStringLiteral("blender"));
+        QTRY_VERIFY(l.names.contains(QStringLiteral("ActiveProfile")));
+
+        i.call(QStringLiteral("ActiveWindowChanged"), QStringLiteral("other"), QString(), QString());
+        QCOMPARE(i.property("ActiveProfile").toString(), QString());
+        QFile::remove(QDir(QDir::tempPath()).filePath(QStringLiteral("ksm-test-%1.json").arg(QCoreApplication::applicationPid())));
+    }
+
+    void activeWindowCallWithoutEngineIsHarmless()
+    {
+        QDBusInterface i(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.kde.kspacemouse.Daemon"));
+        QDBusReply<void> r = i.call(QStringLiteral("ActiveWindowChanged"), QStringLiteral("x"), QString(), QString());
+        QVERIFY(r.isValid());
+        QCOMPARE(i.property("ActiveProfile").toString(), QString());
     }
 
     void reconnectMethodIsCallable()
