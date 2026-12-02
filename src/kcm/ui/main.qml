@@ -450,8 +450,8 @@ KCM.SimpleKCM {
                     visible: root.model.buttonCount > 0
                     spacing: Kirigami.Units.smallSpacing
                     readonly property int wButton: Kirigami.Units.gridUnit * 5
-                    readonly property int wMap: Kirigami.Units.gridUnit * 6
-                    readonly property int wAction: Kirigami.Units.gridUnit * 10
+                    readonly property int wMap: Kirigami.Units.gridUnit * 5.5
+                    readonly property int wAction: Kirigami.Units.gridUnit * 9
                     RowLayout {
                         spacing: Kirigami.Units.largeSpacing
                         QQC2.Label { Layout.preferredWidth: parent.parent.wButton; text: i18n("Button"); font.bold: true }
@@ -509,6 +509,7 @@ KCM.SimpleKCM {
                 }
                 QQC2.Label {
                     Layout.fillWidth: true
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 10 // wraps; must not widen the page
                     Layout.maximumWidth: Kirigami.Units.gridUnit * 35
                     wrapMode: Text.WordWrap
                     opacity: 0.7

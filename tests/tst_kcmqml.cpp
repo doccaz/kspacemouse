@@ -20,6 +20,7 @@
 #include <QQuickItem>
 #include <QQuickView>
 #include <QFile>
+#include <QFontDatabase>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QQuaternion>
@@ -60,6 +61,25 @@ class TstKcmQml : public QObject
 
 private Q_SLOTS:
     void initTestCase() { KLocalizedString::setApplicationDomain("kspacemouse"); }
+    /// A shown view of the real main.qml over the fixtures, as the KCM host would create it.
+    QQuickView *makeView()
+    {
+        auto *v = new QQuickView;
+        v->setResizeMode(QQuickView::SizeRootObjectToView);
+        v->engine()->rootContext()->setContextObject(new KLocalizedContext(v->engine())); // as the KCM host does
+        v->rootContext()->setContextProperty(QStringLiteral("kcm"), kcm);
+        v->resize(900, 700);
+        v->setSource(QUrl::fromLocalFile(QStringLiteral(KCM_QML_MAIN)));
+        if (v->status() != QQuickView::Ready) {
+            qWarning() << v->errors();
+            delete v;
+            return nullptr;
+        }
+        v->show();
+        if (!QTest::qWaitForWindowExposed(v)) { delete v; return nullptr; }
+        return v;
+    }
+
     void init()
     {
         QVERIFY(server.listen());
@@ -91,15 +111,8 @@ private Q_SLOTS:
         QTRY_VERIFY(model->isLoaded());
         QTRY_VERIFY(core->hasDevice());
 
-        view = new QQuickView;
-        view->setResizeMode(QQuickView::SizeRootObjectToView);
-        view->engine()->rootContext()->setContextObject(new KLocalizedContext(view->engine())); // as the KCM host does
-        view->rootContext()->setContextProperty(QStringLiteral("kcm"), kcm);
-        view->resize(900, 700);
-        view->setSource(QUrl::fromLocalFile(QStringLiteral(KCM_QML_MAIN)));
-        QVERIFY2(view->status() == QQuickView::Ready, qPrintable(view->errors().value(0).toString()));
-        view->show();
-        QVERIFY(QTest::qWaitForWindowExposed(view));
+        view = makeView();
+        QVERIFY(view);
     }
     void cleanup() { delete view; delete kcm; delete daemonLink; delete profilesModel; delete model; delete core; server.stopListening(); }
 
@@ -207,13 +220,25 @@ private Q_SLOTS:
 
     void everyTabFitsTheDefaultSystemSettingsWidth()
     {
-        // System Settings opens a KCM at about 36 grid units (~650 px) and ignores the page's
-        // requested width, so no tab may need more than that.
+        // System Settings opens a KCM about 36 grid units wide and ignores the width a page asks for, so
+        // no tab may need more. Widths depend on the font, so measure with a pinned, fairly wide one.
+        if (!QFontDatabase::hasFamily(QStringLiteral("DejaVu Sans"))) QSKIP("DejaVu Sans is not installed");
+        const QFont saved = QGuiApplication::font();
+        QGuiApplication::setFont(QFont(QStringLiteral("DejaVu Sans"), 9));
+        std::unique_ptr<QQuickView> v(makeView()); // built after the font change, so it lays out with it
+        QGuiApplication::setFont(saved);
+        QVERIFY(v);
+        QQmlComponent guComp(v->engine());
+        guComp.setData("import QtQuick\nimport org.kde.kirigami as K\nQtObject { property int gu: K.Units.gridUnit }", QUrl());
+        std::unique_ptr<QObject> guObj(guComp.create());
+        QVERIFY(guObj);
+        const int limit = guObj->property("gu").toInt() * 34; // the window is 36 grid units; leave room for scrollbar and margins
         const char *tabs[] = {"motionPage", "devicePage", "buttonsPage", "profilesPage"};
         for (const char *name : tabs) {
-            auto *page = byName(name);
-            QVERIFY(page);
-            QVERIFY2(page->implicitWidth() <= 640, qPrintable(QStringLiteral("%1 needs %2 px").arg(QString::fromLatin1(name)).arg(page->implicitWidth())));
+            auto *page = v->rootObject()->findChild<QQuickItem *>(QString::fromLatin1(name));
+            QVERIFY2(page, name);
+            qInfo() << "page width" << name << page->implicitWidth() << "limit" << limit;
+            QVERIFY2(page->implicitWidth() <= limit, qPrintable(QStringLiteral("%1 needs %2 px, the limit is %3").arg(QString::fromLatin1(name)).arg(page->implicitWidth()).arg(limit)));
         }
     }
 
