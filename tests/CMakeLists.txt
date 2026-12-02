@@ -22,3 +22,7 @@ if(DBUS_RUN_SESSION)
 else()
     add_test(NAME tst_daemondbus COMMAND tst_daemondbus)
 endif()
+
+add_executable(tst_settingsmodel tst_settingsmodel.cpp)
+target_link_libraries(tst_settingsmodel PRIVATE fakespnavserver kspacemouse_model Qt6::Test)
+add_test(NAME tst_settingsmodel COMMAND tst_settingsmodel)

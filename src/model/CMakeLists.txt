@@ -1,0 +1,4 @@
+add_library(kspacemouse_model STATIC settingsmodel.h settingsmodel.cpp)
+target_include_directories(kspacemouse_model PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
+target_link_libraries(kspacemouse_model PUBLIC kspacemouse_daemoncore)
+set_target_properties(kspacemouse_model PROPERTIES POSITION_INDEPENDENT_CODE ON)

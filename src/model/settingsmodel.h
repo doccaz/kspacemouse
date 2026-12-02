@@ -1,0 +1,92 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+#include "daemoncore.h"
+
+#include <QObject>
+#include <QVariantList>
+#include <functional>
+
+/// QML-facing model of the spacenavd device settings. Holds a local copy that the user edits
+/// freely; apply() pushes the differences live, save() additionally persists them in spacenavd's
+/// config file (the root daemon writes it, so no privileged helper is needed).
+class SettingsModel : public QObject
+{
+    Q_OBJECT
+    Q_PROPERTY(bool available READ isAvailable NOTIFY availableChanged)
+    Q_PROPERTY(bool loaded READ isLoaded NOTIFY loadedChanged)
+    Q_PROPERTY(bool dirty READ isDirty NOTIFY dirtyChanged)
+    Q_PROPERTY(bool needsSave READ needsSave NOTIFY needsSaveChanged)
+    Q_PROPERTY(QString deviceName READ deviceName NOTIFY deviceChanged)
+    Q_PROPERTY(bool hasDevice READ hasDevice NOTIFY deviceChanged)
+    Q_PROPERTY(int numButtons READ numButtons NOTIFY deviceChanged)
+    Q_PROPERTY(double sensitivity READ sensitivity WRITE setSensitivity NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantList axisSensitivity READ axisSensitivity NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantList deadzone READ deadzone NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantList inverted READ inverted NOTIFY settingsChanged)
+    Q_PROPERTY(bool swapYZ READ swapYZ WRITE setSwapYZ NOTIFY settingsChanged)
+    Q_PROPERTY(int led READ led WRITE setLed NOTIFY settingsChanged) // 0 off, 1 on, 2 auto
+    Q_PROPERTY(bool grab READ grab WRITE setGrab NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantList motion READ motion NOTIFY motionChanged)               // 6 values in [-1, 1]
+    Q_PROPERTY(QVariantList pressedButtons READ pressedButtons NOTIFY buttonsChanged)
+public:
+    explicit SettingsModel(DaemonCore *core, QObject *parent = nullptr);
+
+    bool isAvailable() const { return m_core->isConnected(); }
+    bool isLoaded() const { return m_loaded; }
+    bool isDirty() const;
+    bool needsSave() const { return isDirty() || m_unsaved; }
+    QString deviceName() const { return m_core->deviceName(); }
+    bool hasDevice() const { return m_core->hasDevice(); }
+    int numButtons() const { return m_core->numButtons(); }
+
+    double sensitivity() const { return m_cur.sensitivity; }
+    QVariantList axisSensitivity() const;
+    QVariantList deadzone() const;
+    QVariantList inverted() const;
+    bool swapYZ() const { return m_cur.swapYZ; }
+    int led() const { return m_cur.led; }
+    bool grab() const { return m_cur.grab; }
+    QVariantList motion() const;
+    QVariantList pressedButtons() const;
+
+    void setSensitivity(double v);
+    void setSwapYZ(bool v);
+    void setLed(int v);
+    void setGrab(bool v);
+    Q_INVOKABLE void setAxisSensitivityAt(int axis, double v);
+    Q_INVOKABLE void setDeadzoneAt(int axis, int v);
+    Q_INVOKABLE void setInvertedAt(int axis, bool v);
+
+    Q_INVOKABLE void apply();           ///< push edits live; emits finished()
+    Q_INVOKABLE void save();            ///< apply, then persist in spacenavd's config file; emits finished()
+    Q_INVOKABLE void revert();          ///< drop local edits, re-read the daemon; emits finished()
+    Q_INVOKABLE void resetToDefaults(); ///< reset the daemon to defaults (live); emits finished()
+
+Q_SIGNALS:
+    void availableChanged();
+    void loadedChanged();
+    void dirtyChanged();
+    void needsSaveChanged();
+    void deviceChanged();
+    void settingsChanged();
+    void motionChanged();
+    void buttonsChanged();
+    void finished(bool ok, const QString &message);
+
+private:
+    using Snapshot = SpnavConfig::Snapshot;
+    void reload(bool overwriteEdits, std::function<void(bool)> done = {});
+    void runApply(std::function<void(bool ok, const QString &msg)> done);
+    void failLater(const QString &msg);
+    void touch(); ///< emit settingsChanged and refresh dirty/needsSave
+    void updateFlags();
+
+    DaemonCore *m_core;
+    Snapshot m_orig, m_cur;
+    bool m_loaded = false;
+    bool m_unsaved = false;
+    bool m_lastDirty = false, m_lastNeedsSave = false;
+    bool m_busy = false;
+    std::array<double, 6> m_motion{};
+    QList<int> m_pressed;
+};
