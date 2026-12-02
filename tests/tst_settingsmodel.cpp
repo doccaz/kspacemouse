@@ -239,6 +239,40 @@ private Q_SLOTS:
         QVERIFY(!model->isDirty());
     }
 
+    void axisRemapSwapsWithTheAxisThatHeldTheTarget()
+    {
+        QCOMPARE(model->axisMap(), (QVariantList{0, 1, 2, 3, 4, 5}));
+        model->setAxisMapAt(0, 3); // device axis 0 now drives output 3; whoever drove 3 takes over 0
+        QCOMPARE(model->axisMap(), (QVariantList{3, 1, 2, 0, 4, 5}));
+        QVERIFY(model->isDirty());
+        QVERIFY(applyAndWait());
+        QCOMPARE(server.config.axisMap, (std::array<int, 6>{3, 1, 2, 0, 4, 5}));
+        int reqs = 0;
+        for (const auto &r : server.requests) reqs += r.req == ScfgAxisMap;
+        QCOMPARE(reqs, 2);
+        QVERIFY(!model->isDirty());
+    }
+
+    void invalidAxisRemapIsIgnored()
+    {
+        model->setAxisMapAt(6, 1);
+        model->setAxisMapAt(-1, 1);
+        model->setAxisMapAt(0, 6);
+        model->setAxisMapAt(0, -1);
+        model->setAxisMapAt(2, 2); // already there
+        QVERIFY(!model->isDirty());
+    }
+
+    void globalDeadzoneSetsEveryAxis()
+    {
+        model->setAllDeadzones(9);
+        QCOMPARE(model->deadzone(), (QVariantList{9, 9, 9, 9, 9, 9}));
+        QVERIFY(applyAndWait());
+        for (int v : server.config.deadzone) QCOMPARE(v, 9);
+        model->setAllDeadzones(-3); // rejected
+        QCOMPARE(model->deadzone().value(0).toInt(), 9);
+    }
+
     void invalidButtonEditsAreIgnored()
     {
         model->setButtonActionAt(1, 99);   // no such action

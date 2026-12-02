@@ -133,6 +133,82 @@ private Q_SLOTS:
         QTRY_COMPARE(combo->property("currentIndex").toInt(), 5);
     }
 
+    QQuickItem *byName(const char *name)
+    {
+        auto *it = view->rootObject()->findChild<QQuickItem *>(QString::fromLatin1(name));
+        return it;
+    }
+    /// Delegate items are not QObject-children of the root, so reach them through their Repeater.
+    QQuickItem *axisItem(const char *prefix, int axis)
+    {
+        QQuickItem *row = nullptr;
+        QMetaObject::invokeMethod(byName("axisRows"), "itemAt", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, axis));
+        if (!row) return nullptr;
+        return row->findChild<QQuickItem *>(QString::fromLatin1(prefix) + QString::number(axis));
+    }
+    void selectMotionTab()
+    {
+        auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
+        QVERIFY(tabs->setProperty("currentIndex", 1));
+        QTest::qWait(100);
+    }
+    void clickCentre(QQuickItem *item)
+    {
+        QVERIFY(item);
+        QTest::mouseClick(view, Qt::LeftButton, {}, item->mapToScene(QPointF(item->width() / 2, item->height() / 2)).toPoint());
+    }
+
+    void motionTabHasOneRowPerAxis()
+    {
+        selectMotionTab();
+        auto *r = byName("axisRows");
+        QVERIFY(r);
+        QTRY_COMPARE(r->property("count").toInt(), 6);
+    }
+
+    void axisRemapComboReachesTheModelAndFollowsIt()
+    {
+        selectMotionTab();
+        auto *combo = axisItem("axisMap", 0);
+        QVERIFY(combo);
+        QCOMPARE(combo->property("currentIndex").toInt(), 0);
+        QCOMPARE(axisItem("axisMap", 3)->property("currentIndex").toInt(), 3);
+        model->setAxisMapAt(1, 4); // a change made elsewhere shows up in both combos
+        QTRY_COMPARE(axisItem("axisMap", 1)->property("currentIndex").toInt(), 4);
+        QTRY_COMPARE(axisItem("axisMap", 4)->property("currentIndex").toInt(), 1);
+        QVERIFY(combo->setProperty("currentIndex", 3));
+        QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, 3));
+        QTRY_COMPARE(model->axisMap().value(0).toInt(), 3);
+        // the swapped partner's combo follows the model
+        QTRY_COMPARE(axisItem("axisMap", 3)->property("currentIndex").toInt(), 0);
+    }
+
+    void invertCheckboxReachesTheModel()
+    {
+        selectMotionTab();
+        clickCentre(axisItem("invert", 2));
+        QTRY_VERIFY(model->inverted().value(2).toBool());
+        QVERIFY(!model->inverted().value(1).toBool());
+    }
+
+    void globalDeadzoneLocksTheAxisSpinBoxes()
+    {
+        selectMotionTab();
+        // all axes start at the same dead zone => global mode, per-axis boxes disabled
+        QVERIFY(byName("globalDeadzone")->property("checked").toBool());
+        QVERIFY(!axisItem("deadzone", 1)->property("enabled").toBool());
+        clickCentre(byName("globalDeadzone"));
+        QTRY_VERIFY(axisItem("deadzone", 1)->property("enabled").toBool());
+        QVERIFY(!byName("globalDeadzoneValue")->property("enabled").toBool());
+    }
+
+    void liveBarsMoveOnTheMotionTabToo()
+    {
+        selectMotionTab();
+        server.sendMotion(350, 0, 0, 0, 0, 0);
+        QTRY_COMPARE(model->motion().value(0).toDouble(), 1.0);
+    }
+
     void rendersScreenshotWhenAsked()
     {
         const QString out = qEnvironmentVariable("KSM_SCREENSHOT_DIR");

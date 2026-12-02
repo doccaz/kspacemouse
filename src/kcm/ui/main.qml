@@ -9,6 +9,35 @@ KCM.SimpleKCM {
     id: root
 
     readonly property var model: kcm.settings
+
+    /// Bar that grows from the centre towards either side for a value in [-1, 1].
+    component AxisBar: Rectangle {
+        id: track
+        property real value: 0
+        implicitHeight: Kirigami.Units.gridUnit
+        color: Kirigami.Theme.alternateBackgroundColor
+        border.color: Kirigami.Theme.disabledTextColor
+        radius: height / 2
+        Rectangle {
+            height: parent.height
+            radius: height / 2
+            color: Kirigami.Theme.highlightColor
+            x: track.value >= 0 ? track.width / 2 : track.width / 2 + track.value * track.width / 2
+            width: Math.abs(track.value) * track.width / 2
+        }
+        Rectangle { width: 1; height: parent.height; x: parent.width / 2; color: Kirigami.Theme.disabledTextColor }
+    }
+
+    /// Spin box showing a real number with two decimals (SpinBox itself is integer-only).
+    component RealSpinBox: QQC2.SpinBox {
+        property real realValue: 1
+        signal realModified(real v)
+        from: 10; to: 400; stepSize: 5; editable: true
+        value: Math.round(realValue * 100)
+        textFromValue: function (v) { return (v / 100).toFixed(2) }
+        valueFromText: function (t) { return Math.round(parseFloat(t.replace(",", ".")) * 100) || 100 }
+        onValueModified: realModified(value / 100)
+    }
     readonly property var axisNames: [
         i18n("Move left / right"), i18n("Move up / down"), i18n("Push / pull"),
         i18n("Tilt forward / back"), i18n("Twist"), i18n("Tilt left / right")
@@ -98,26 +127,9 @@ KCM.SimpleKCM {
                             Layout.preferredWidth: Kirigami.Units.gridUnit * 10
                             text: root.axisNames[index]
                         }
-                        Rectangle {
-                            id: track
+                        AxisBar {
                             Layout.fillWidth: true
-                            Layout.preferredHeight: Kirigami.Units.gridUnit
-                            color: Kirigami.Theme.alternateBackgroundColor
-                            border.color: Kirigami.Theme.disabledTextColor
-                            radius: height / 2
-                            readonly property real value: root.model.motion[index]
-                            Rectangle {
-                                // grows from the centre towards either side
-                                height: parent.height
-                                radius: height / 2
-                                color: Kirigami.Theme.highlightColor
-                                x: track.value >= 0 ? track.width / 2 : track.width / 2 + track.value * track.width / 2
-                                width: Math.abs(track.value) * track.width / 2
-                            }
-                            Rectangle {
-                                width: 1; height: parent.height; x: parent.width / 2
-                                color: Kirigami.Theme.disabledTextColor
-                            }
+                            value: root.model.motion[index]
                         }
                     }
                 }
@@ -145,52 +157,128 @@ KCM.SimpleKCM {
             }
 
             // ---- Motion page ----------------------------------------------------------
-            Kirigami.FormLayout {
-                QQC2.Slider {
-                    id: sensSlider
-                    Kirigami.FormData.label: i18n("Overall sensitivity:")
-                    from: 0.1; to: 4.0; stepSize: 0.05
-                    value: root.model.sensitivity
-                    onMoved: root.model.sensitivity = value
+            ColumnLayout {
+                id: motionPage
+                spacing: Kirigami.Units.smallSpacing
+                readonly property int wName: Kirigami.Units.gridUnit * 8
+                readonly property int wBar: Kirigami.Units.gridUnit * 6
+                readonly property int wInvert: Kirigami.Units.gridUnit * 4
+                readonly property int wSens: Kirigami.Units.gridUnit * 12
+                readonly property int wMap: Kirigami.Units.gridUnit * 8
+                readonly property int wDead: Kirigami.Units.gridUnit * 7
+                function allDeadzonesEqual() {
+                    const d = root.model.deadzone
+                    return d.every(v => v === d[0])
                 }
-                QQC2.Label {
-                    text: i18n("%1×", root.model.sensitivity.toFixed(2))
+                property bool globalDz: allDeadzonesEqual()
+                Connections {
+                    target: root.model
+                    function onLoadedChanged() { motionPage.globalDz = motionPage.allDeadzonesEqual() }
                 }
-                Kirigami.Separator { Kirigami.FormData.isSection: true; Kirigami.FormData.label: i18n("Per-axis") }
+
+                RowLayout {
+                    spacing: Kirigami.Units.largeSpacing
+                    QQC2.Label { text: i18n("Sensitivity:") }
+                    QQC2.Slider {
+                        Layout.preferredWidth: Kirigami.Units.gridUnit * 12
+                        from: 0.1; to: 4.0; stepSize: 0.05
+                        value: root.model.sensitivity
+                        onMoved: root.model.sensitivity = value
+                    }
+                    RealSpinBox {
+                        objectName: "overallSensitivity"
+                        realValue: root.model.sensitivity
+                        onRealModified: v => root.model.sensitivity = v
+                    }
+                    Item { Layout.fillWidth: true }
+                    QQC2.CheckBox {
+                        objectName: "swapYZ"
+                        text: i18n("Swap Y and Z")
+                        checked: root.model.swapYZ
+                        onToggled: root.model.swapYZ = checked
+                    }
+                    QQC2.CheckBox {
+                        objectName: "globalDeadzone"
+                        text: i18n("Global dead zone")
+                        checked: motionPage.globalDz
+                        onToggled: {
+                            motionPage.globalDz = checked
+                            if (checked) root.model.setAllDeadzones(root.model.deadzone[0])
+                        }
+                    }
+                    QQC2.SpinBox {
+                        objectName: "globalDeadzoneValue"
+                        enabled: motionPage.globalDz
+                        from: 0; to: 100
+                        value: root.model.deadzone[0]
+                        onValueModified: root.model.setAllDeadzones(value)
+                    }
+                }
+
+                RowLayout {
+                    spacing: Kirigami.Units.largeSpacing
+                    QQC2.Label { Layout.preferredWidth: motionPage.wName; text: i18n("Axis"); font.bold: true }
+                    QQC2.Label { Layout.preferredWidth: motionPage.wBar; text: i18n("Live"); font.bold: true }
+                    QQC2.Label { Layout.preferredWidth: motionPage.wInvert; text: i18n("Invert"); font.bold: true }
+                    QQC2.Label { Layout.preferredWidth: motionPage.wSens; text: i18n("Sensitivity"); font.bold: true }
+                    QQC2.Label { Layout.preferredWidth: motionPage.wMap; text: i18n("Device axis"); font.bold: true }
+                    QQC2.Label { Layout.preferredWidth: motionPage.wDead; text: i18n("Dead zone"); font.bold: true }
+                }
                 Repeater {
+                    objectName: "axisRows"
                     model: 6
                     delegate: ColumnLayout {
-                        Kirigami.FormData.label: root.axisNames[index] + ":"
-                        Kirigami.FormData.buddyFor: axisSlider
-                        RowLayout {
-                            QQC2.Slider {
-                                id: axisSlider
-                                from: 0.1; to: 4.0; stepSize: 0.05
-                                value: root.model.axisSensitivity[index]
-                                onMoved: root.model.setAxisSensitivityAt(index, value)
-                            }
-                            QQC2.Label { text: i18n("%1×", root.model.axisSensitivity[index].toFixed(2)) }
+                        id: axisRow
+                        spacing: Kirigami.Units.smallSpacing
+                        Kirigami.Heading {
+                            visible: index === 0 || index === 3
+                            level: 4
+                            text: index === 0 ? i18n("Translation") : i18n("Rotation")
                         }
                         RowLayout {
-                            QQC2.Label { text: i18n("Dead zone:") }
+                            spacing: Kirigami.Units.largeSpacing
+                            QQC2.Label { Layout.preferredWidth: motionPage.wName; text: root.axisNames[index] }
+                            AxisBar {
+                                Layout.preferredWidth: motionPage.wBar
+                                value: root.model.motion[index]
+                            }
+                            QQC2.CheckBox {
+                                objectName: "invert" + index
+                                Layout.preferredWidth: motionPage.wInvert
+                                checked: root.model.inverted[index]
+                                onToggled: root.model.setInvertedAt(index, checked)
+                            }
+                            RowLayout {
+                                Layout.preferredWidth: motionPage.wSens
+                                QQC2.Slider {
+                                    Layout.fillWidth: true
+                                    from: 0.1; to: 4.0; stepSize: 0.05
+                                    value: root.model.axisSensitivity[index]
+                                    onMoved: root.model.setAxisSensitivityAt(index, value)
+                                }
+                                RealSpinBox {
+                                    objectName: "axisSens" + index
+                                    realValue: root.model.axisSensitivity[index]
+                                    onRealModified: v => root.model.setAxisSensitivityAt(index, v)
+                                }
+                            }
+                            QQC2.ComboBox {
+                                objectName: "axisMap" + index
+                                Layout.preferredWidth: motionPage.wMap
+                                model: root.axisNames
+                                currentIndex: root.model.axisMap[index]
+                                onActivated: i => root.model.setAxisMapAt(index, i)
+                            }
                             QQC2.SpinBox {
+                                objectName: "deadzone" + index
+                                Layout.preferredWidth: motionPage.wDead
+                                enabled: !motionPage.globalDz
                                 from: 0; to: 100
                                 value: root.model.deadzone[index]
                                 onValueModified: root.model.setDeadzoneAt(index, value)
                             }
-                            QQC2.CheckBox {
-                                text: i18n("Invert")
-                                checked: root.model.inverted[index]
-                                onToggled: root.model.setInvertedAt(index, checked)
-                            }
                         }
                     }
-                }
-                QQC2.CheckBox {
-                    Kirigami.FormData.label: i18n("Axes:")
-                    text: i18n("Swap Y and Z (push/pull becomes up/down)")
-                    checked: root.model.swapYZ
-                    onToggled: root.model.swapYZ = checked
                 }
             }
 

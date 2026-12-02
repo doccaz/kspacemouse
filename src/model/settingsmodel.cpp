@@ -34,7 +34,7 @@ SettingsModel::SettingsModel(DaemonCore *core, QObject *parent) : QObject(parent
 static bool sameSettings(const SpnavConfig::Snapshot &a, const SpnavConfig::Snapshot &b)
 {
     return a.sensitivity == b.sensitivity && a.axisSensitivity == b.axisSensitivity && a.deadzone == b.deadzone
-        && a.invert == b.invert && a.swapYZ == b.swapYZ && a.led == b.led && a.grab == b.grab
+        && a.invert == b.invert && a.axisMap == b.axisMap && a.swapYZ == b.swapYZ && a.led == b.led && a.grab == b.grab
         && a.buttonMap == b.buttonMap && a.buttonAction == b.buttonAction && a.keyMap == b.keyMap;
 }
 
@@ -69,6 +69,12 @@ QVariantList SettingsModel::inverted() const
 {
     QVariantList l;
     for (int i = 0; i < 6; ++i) l << bool((m_cur.invert >> i) & 1);
+    return l;
+}
+QVariantList SettingsModel::axisMap() const
+{
+    QVariantList l;
+    for (int v : m_cur.axisMap) l << v;
     return l;
 }
 static QVariantList toVariantList(const QList<int> &l)
@@ -118,6 +124,21 @@ void SettingsModel::setDeadzoneAt(int axis, int v)
 {
     if (axis < 0 || axis > 5 || m_cur.deadzone[axis] == v) return;
     m_cur.deadzone[axis] = v;
+    touch();
+}
+void SettingsModel::setAllDeadzones(int v)
+{
+    if (v < 0 || v > 100) return;
+    bool changed = false;
+    for (int &d : m_cur.deadzone) if (d != v) { d = v; changed = true; }
+    if (changed) touch();
+}
+void SettingsModel::setAxisMapAt(int devAxis, int mapTo)
+{
+    if (devAxis < 0 || devAxis > 5 || mapTo < 0 || mapTo > 5 || m_cur.axisMap[devAxis] == mapTo) return;
+    for (int b = 0; b < 6; ++b)
+        if (b != devAxis && m_cur.axisMap[b] == mapTo) m_cur.axisMap[b] = m_cur.axisMap[devAxis];
+    m_cur.axisMap[devAxis] = mapTo;
     touch();
 }
 void SettingsModel::setInvertedAt(int axis, bool v)
@@ -213,6 +234,8 @@ void SettingsModel::runApply(std::function<void(bool, const QString &)> done)
     if (c.axisSensitivity != o.axisSensitivity) op([&] { cfg->setAxisSensitivity(c.axisSensitivity, this, track); });
     for (int a = 0; a < 6; ++a)
         if (c.deadzone[a] != o.deadzone[a]) op([&] { cfg->setDeadzone(a, c.deadzone[a], this, track); });
+    for (int a = 0; a < 6; ++a)
+        if (c.axisMap[a] != o.axisMap[a]) op([&] { cfg->setAxisMap(a, c.axisMap[a], this, track); });
     if (c.invert != o.invert) op([&] { cfg->setInvert(c.invert, this, track); });
     if (c.swapYZ != o.swapYZ) op([&] { cfg->setSwapYZ(c.swapYZ, this, track); });
     if (c.led != o.led) op([&] { cfg->setLed(c.led, this, track); });

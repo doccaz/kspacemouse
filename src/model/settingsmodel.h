@@ -23,6 +23,7 @@ class SettingsModel : public QObject
     Q_PROPERTY(QVariantList axisSensitivity READ axisSensitivity NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList deadzone READ deadzone NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList inverted READ inverted NOTIFY settingsChanged)
+    Q_PROPERTY(QVariantList axisMap READ axisMap NOTIFY settingsChanged) // output axis driven by each device axis
     Q_PROPERTY(bool swapYZ READ swapYZ WRITE setSwapYZ NOTIFY settingsChanged)
     Q_PROPERTY(int led READ led WRITE setLed NOTIFY settingsChanged) // 0 off, 1 on, 2 auto
     Q_PROPERTY(bool grab READ grab WRITE setGrab NOTIFY settingsChanged)
@@ -47,6 +48,7 @@ public:
     QVariantList axisSensitivity() const;
     QVariantList deadzone() const;
     QVariantList inverted() const;
+    QVariantList axisMap() const;
     bool swapYZ() const { return m_cur.swapYZ; }
     int led() const { return m_cur.led; }
     bool grab() const { return m_cur.grab; }
@@ -64,6 +66,9 @@ public:
     Q_INVOKABLE void setAxisSensitivityAt(int axis, double v);
     Q_INVOKABLE void setDeadzoneAt(int axis, int v);
     Q_INVOKABLE void setInvertedAt(int axis, bool v);
+    Q_INVOKABLE void setAllDeadzones(int v);
+    /// Keeps the mapping a permutation: whichever device axis drove \a mapTo takes over the old target.
+    Q_INVOKABLE void setAxisMapAt(int devAxis, int mapTo);
     Q_INVOKABLE void setButtonMapAt(int button, int mapTo);
     Q_INVOKABLE void setButtonActionAt(int button, int action);
     Q_INVOKABLE void setKeyMapAt(int button, int keysym);
