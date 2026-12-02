@@ -16,6 +16,7 @@ path = [
     "SECURITY.md",
     "CHANGELOG.md",
     "docs/images/**",
+    ".github/**",
 ]
 precedence = "aggregate"
 SPDX-FileCopyrightText = "2026 KSpaceMouse contributors"
