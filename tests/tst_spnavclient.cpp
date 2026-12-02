@@ -193,6 +193,20 @@ private Q_SLOTS:
         QVERIFY(!got->ok);
     }
 
+    void destroyingClientWithPendingRequestsFailsThemWithoutCrashing()
+    {
+        connectClient();
+        server.setStringReply(GcfgSens, {}); // daemon stays silent, so the request stays pending
+        auto *ctx = new QObject(this);
+        std::optional<SpnavResponse> got;
+        client->request(GcfgSens, {}, ctx, [&](const SpnavResponse &r) { got = r; });
+        delete client;
+        client = nullptr;
+        QVERIFY(got.has_value());
+        QVERIFY(!got->ok);
+        delete ctx;
+    }
+
     void callbackIsSkippedWhenContextIsDestroyed()
     {
         connectClient();

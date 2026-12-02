@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Read-only diagnostic: connects to spacenavd and prints config/device info, then optionally events.
 #include "spnavclient.h"
+#include "spnavconfig.h"
 
 #include <QCoreApplication>
 #include <QTextStream>
@@ -16,6 +17,24 @@ int main(int argc, char **argv)
     QTextStream out(stdout);
     const bool events = app.arguments().contains(QStringLiteral("--events"));
     SpnavClient c;
+    SpnavConfig cfg(&c);
+    if (app.arguments().contains(QStringLiteral("--config"))) {
+        QObject::connect(&c, &SpnavClient::connected, &c, [&] {
+            cfg.load(&c, [&](std::optional<SpnavConfig::Snapshot> s) {
+                if (!s) { out << "load failed\n"; app.exit(1); return; }
+                out << "sens " << s->sensitivity << " swapYZ " << s->swapYZ << " led " << s->led << " grab " << s->grab
+                    << " repeat " << s->repeatMs << " axes " << s->numAxes << " buttons " << s->numButtons
+                    << " invert " << s->invert << "\ndeadzone";
+                for (int v : s->deadzone) out << ' ' << v;
+                out << "\naxisMap";
+                for (int v : s->axisMap) out << ' ' << v;
+                out << "\nbuttonMap " << s->buttonMap.value(0) << ' ' << s->buttonMap.value(1)
+                    << " action " << s->buttonAction.value(0) << ' ' << s->buttonAction.value(1) << "\n";
+                app.quit(); });
+        });
+        c.connectToDaemon();
+        return app.exec();
+    }
     int outstanding = 0;
     auto done = [&] { if (--outstanding == 0 && !events) app.quit(); };
     QObject::connect(&c, &SpnavClient::connected, &c, [&] {

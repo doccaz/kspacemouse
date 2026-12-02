@@ -31,6 +31,7 @@ public:
     using StringCallback = std::function<void(const SpnavStringResponse &)>;
 
     explicit SpnavClient(QObject *parent = nullptr);
+    ~SpnavClient() override;
 
     /// Connect to \a path; if empty, try $XDG_RUNTIME_DIR/spnav.sock then /var/run/spnav.sock.
     void connectToDaemon(const QString &path = {});

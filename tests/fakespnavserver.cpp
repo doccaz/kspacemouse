@@ -96,3 +96,50 @@ void FakeSpnavServer::sendDevice(int op, int id, int devType, int vid, int pid)
 { sendRaw({UevDev, op, id, devType, vid, pid, 0, 0}); }
 void FakeSpnavServer::sendCfgEvent(int cfg) { sendRaw({UevCfg, cfg, 0, 0, 0, 0, 0, 0}); }
 void FakeSpnavServer::dropClient() { if (m_client) m_client->disconnectFromServer(); }
+
+static qint32 f2i(float f) { qint32 v; std::memcpy(&v, &f, 4); return v; }
+static float i2f(qint32 v) { float f; std::memcpy(&f, &v, 4); return f; }
+
+void FakeSpnavServer::useConfigModel()
+{
+    handler = [this](const Request &r) {
+        std::array<qint32, 7> o{};
+        const auto &d = r.data;
+        auto bad = [&] { o[6] = -1; return o; };
+        if (r.req == config.failReq) return bad();
+        auto inRange = [](int v, int n) { return v >= 0 && v < n; };
+        switch (r.req) {
+        case GcfgSens: o[0] = f2i(config.sens); break;
+        case ScfgSens: config.sens = i2f(d[0]); break;
+        case GcfgSensAxis: for (int i = 0; i < 6; ++i) o[i] = f2i(config.axisSens[i]); break;
+        case ScfgSensAxis: for (int i = 0; i < 6; ++i) config.axisSens[i] = i2f(d[i]); break;
+        case GcfgDeadzone: if (!inRange(d[0], 6)) return bad(); o[0] = d[0]; o[1] = config.deadzone[d[0]]; break;
+        case ScfgDeadzone: if (!inRange(d[0], 6)) return bad(); config.deadzone[d[0]] = d[1]; break;
+        case GcfgInvert: for (int i = 0; i < 6; ++i) o[i] = config.invert[i]; break;
+        case ScfgInvert: for (int i = 0; i < 6; ++i) config.invert[i] = d[i]; break;
+        case GcfgAxisMap: if (!inRange(d[0], 6)) return bad(); o[0] = d[0]; o[1] = config.axisMap[d[0]]; break;
+        case ScfgAxisMap: if (!inRange(d[0], 6)) return bad(); config.axisMap[d[0]] = d[1]; break;
+        case GcfgBnMap: if (!inRange(d[0], 64)) return bad(); o[0] = d[0]; o[1] = config.bnMap[d[0]]; break;
+        case ScfgBnMap: if (!inRange(d[0], 64)) return bad(); config.bnMap[d[0]] = d[1]; break;
+        case GcfgBnAction: if (!inRange(d[0], 64)) return bad(); o[0] = d[0]; o[1] = config.bnAction[d[0]]; break;
+        case ScfgBnAction: if (!inRange(d[0], 64)) return bad(); config.bnAction[d[0]] = d[1]; break;
+        case GcfgKbMap: if (!inRange(d[0], 64)) return bad(); o[0] = d[0]; o[1] = config.kbMap[d[0]]; break;
+        case ScfgKbMap: if (!inRange(d[0], 64)) return bad(); config.kbMap[d[0]] = d[1]; break;
+        case GcfgSwapYZ: o[0] = config.swapYZ; break;
+        case ScfgSwapYZ: config.swapYZ = d[0]; break;
+        case GcfgLed: o[0] = config.led; break;
+        case ScfgLed: config.led = d[0]; break;
+        case GcfgGrab: o[0] = config.grab; break;
+        case ScfgGrab: config.grab = d[0]; break;
+        case GcfgRepeat: o[0] = config.repeat; break;
+        case ScfgRepeat: config.repeat = d[0]; break;
+        case DevNAxes: o[0] = config.nAxes; break;
+        case DevNButtons: o[0] = config.nButtons; break;
+        case CfgSave: ++config.saves; break;
+        case CfgRestore: ++config.restores; break;
+        case CfgReset: ++config.resets; config = ConfigModel{.saves = config.saves, .resets = config.resets, .restores = config.restores}; break;
+        default: return bad();
+        }
+        return o;
+    };
+}

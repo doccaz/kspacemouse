@@ -42,6 +42,16 @@ SpnavClient::SpnavClient(QObject *parent) : QObject(parent)
     });
 }
 
+SpnavClient::~SpnavClient()
+{
+    // m_pending is destroyed before m_sock; stop the socket's signals reaching us first.
+    m_sock.disconnect(this);
+    m_handshakeTimer.stop();
+    m_timeoutTimer.stop();
+    m_ready = false;
+    failAllPending();
+}
+
 void SpnavClient::connectToDaemon(const QString &path)
 {
     if (m_sock.state() != QLocalSocket::UnconnectedState) return;
@@ -147,8 +157,8 @@ void SpnavClient::finish(Pending &p, const SpnavResponse &r)
 
 void SpnavClient::failAllPending()
 {
-    auto pend = std::move(m_pending);
-    m_pending.clear();
+    std::deque<Pending> pend;
+    pend.swap(m_pending); // callbacks may issue new requests, so leave m_pending valid and empty
     m_timeoutTimer.stop();
     for (auto &p : pend) finish(p, {});
 }

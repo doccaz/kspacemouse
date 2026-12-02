@@ -25,6 +25,24 @@ public:
     Handler handler;               // default: echo data, status 0
     std::vector<Request> requests; // everything received after the handshake
 
+    /// In-memory emulation of spacenavd's config requests (G*/S*CFG_*, save/reset, device queries).
+    struct ConfigModel {
+        float sens = 1.0f;
+        std::array<float, 6> axisSens{1, 1, 1, 1, 1, 1};
+        std::array<int, 6> deadzone{2, 2, 2, 2, 2, 2};
+        std::array<int, 6> invert{};
+        std::array<int, 6> axisMap{0, 1, 2, 3, 4, 5};
+        std::array<int, 64> bnMap{};
+        std::array<int, 64> bnAction{};
+        std::array<int, 64> kbMap{};
+        int swapYZ = 0, led = 1, grab = 1, repeat = 250;
+        int nAxes = 6, nButtons = 2;
+        int saves = 0, resets = 0, restores = 0;
+        quint32 failReq = 0; // answer this request with status -1
+    };
+    ConfigModel config;
+    void useConfigModel();
+
     void sendMotion(int x, int y, int z, int rx, int ry, int rz, int period = 16);
     void sendButton(int bnum, bool press);
     void sendDevice(int op, int id, int devType, int vid, int pid);
