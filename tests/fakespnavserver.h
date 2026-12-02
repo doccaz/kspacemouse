@@ -22,6 +22,7 @@ public:
     void stopListening(); // close the socket and drop the client (daemon "goes away")
     QString path() const { return m_server.fullServerName(); }
 
+    int handshakeDelayMs = 0;      // delay before answering the handshake
     int protocolVersion = 1;       // value echoed in handshake; 0 => never answer (old daemon)
     Handler handler;               // default: echo data, status 0
     std::vector<Request> requests; // everything received after the handshake
@@ -46,6 +47,7 @@ public:
 
     void sendMotion(int x, int y, int z, int rx, int ry, int rz, int period = 16);
     void sendButton(int bnum, bool press);
+    void sendRawButton(int bnum, bool press); // physical press, reported even when spacenavd consumes it
     void sendDevice(int op, int id, int devType, int vid, int pid);
     void sendCfgEvent(int cfg);
     void sendRaw(const Spnav::Packet &p);

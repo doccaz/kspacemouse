@@ -20,8 +20,10 @@ private Q_SLOTS:
     void init()
     {
         server.requests.clear();
+        evMaskRequest = {};
         server.handler = nullptr;
         server.protocolVersion = 1;
+        server.handshakeDelayMs = 0;
         client = new SpnavClient(this);
     }
     void cleanup() { delete client; client = nullptr; }
@@ -41,6 +43,18 @@ private Q_SLOTS:
         client->connectToDaemon(QStringLiteral("/nonexistent/spnav.sock"));
         QVERIFY(!spy.wait(300));
         QVERIFY(!client->isConnected());
+    }
+
+    void blockedEventLoopDoesNotCauseProtocolFallback()
+    {
+        // The KCM loads QML on the GUI thread and can stall the loop for longer than the
+        // handshake timeout; a reply that has already arrived must still win over the timer.
+        server.handshakeDelayMs = 100;
+        QTimer::singleShot(20, this, [] { QTest::qSleep(450); });
+        QSignalSpy spy(client, &SpnavClient::connected);
+        client->connectToDaemon(server.path());
+        QVERIFY(spy.wait(3000));
+        QCOMPARE(client->protocolVersion(), 1);
     }
 
     void oldDaemonFallsBackToProtocol0()
@@ -75,6 +89,33 @@ private Q_SLOTS:
         QCOMPARE(spy.at(0).at(0).toInt(), 3);
         QCOMPARE(spy.at(0).at(1).toBool(), true);
         QCOMPARE(spy.at(1).at(1).toBool(), false);
+    }
+
+    void rawButtonEventsAreDecoded()
+    {
+        connectClient();
+        QSignalSpy spy(client, &SpnavClient::rawButton);
+        server.sendRawButton(1, true);
+        server.sendRawButton(1, false);
+        QTRY_COMPARE(spy.count(), 2);
+        QCOMPARE(spy.at(0).at(0).toInt(), 1);
+        QCOMPARE(spy.at(0).at(1).toBool(), true);
+        QCOMPARE(spy.at(1).at(1).toBool(), false);
+    }
+
+    void connectRequestsRawButtonAndConfigEvents()
+    {
+        // spacenavd's default mask omits both; without them mapped buttons are invisible to
+        // clients and external config changes are never announced.
+        connectClient();
+        const auto &r = evMaskRequest;
+        QCOMPARE(r.req, quint32(SetEvMask));
+        const qint32 mask = r.data[0];
+        QVERIFY(mask & 0x01); // motion
+        QVERIFY(mask & 0x02); // processed buttons
+        QVERIFY(mask & 0x04); // device events
+        QVERIFY(mask & 0x08); // config changes
+        QVERIFY(mask & 0x20); // raw buttons
     }
 
     void deviceAndConfigEventsAreDecoded()
@@ -225,7 +266,13 @@ private:
         QSignalSpy spy(client, &SpnavClient::connected);
         client->connectToDaemon(server.path());
         QVERIFY(spy.wait(2000));
+        // The client's own SetEvMask goes out right after connecting; settle it so tests see only theirs.
+        QTRY_VERIFY(!server.requests.empty());
+        QTest::qWait(30);
+        evMaskRequest = server.requests.front();
+        server.requests.clear();
     }
+    FakeSpnavServer::Request evMaskRequest;
 };
 
 QTEST_GUILESS_MAIN(TstSpnavClient)

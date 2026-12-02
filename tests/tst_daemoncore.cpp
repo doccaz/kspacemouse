@@ -105,6 +105,7 @@ private Q_SLOTS:
         QTRY_VERIFY(core->isConnected());
         QSignalSpy motion(core, &DaemonCore::motion);
         QSignalSpy button(core, &DaemonCore::button);
+        QSignalSpy rawButton(core, &DaemonCore::rawButton);
         QSignalSpy paused(core, &DaemonCore::pausedChanged);
         core->setPaused(true);
         QCOMPARE(paused.count(), 1);
@@ -112,15 +113,19 @@ private Q_SLOTS:
         QCOMPARE(paused.count(), 1);
         server.sendMotion(1, 2, 3, 4, 5, 6);
         server.sendButton(0, true);
+        server.sendRawButton(0, true);
         QTest::qWait(150);
         QCOMPARE(motion.count(), 0);
         QCOMPARE(button.count(), 0);
+        QCOMPARE(rawButton.count(), 0);
         QVERIFY(core->isConnected());
         core->setPaused(false);
         server.sendMotion(1, 2, 3, 4, 5, 6);
         server.sendButton(0, true);
+        server.sendRawButton(0, true);
         QTRY_COMPARE(motion.count(), 1);
         QTRY_COMPARE(button.count(), 1);
+        QTRY_COMPARE(rawButton.count(), 1);
     }
 
     void stopDisconnectsAndStopsRetrying()

@@ -70,6 +70,17 @@ private Q_SLOTS:
 
     QQuickItem *rows() { return view->rootObject()->findChild<QQuickItem *>(QStringLiteral("buttonRows")); }
 
+    void failedLoadWhileDaemonIsDownShowsNoErrorBanner()
+    {
+        server.stopListening();
+        QTRY_VERIFY(!model->isAvailable());
+        model->revert(); // what the KCM host does at startup via load()
+        QTest::qWait(150);
+        auto *err = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("errorMessage"));
+        QVERIFY(err);
+        QVERIFY(!err->property("visible").toBool());
+    }
+
     void selectButtonsTab()
     {
         auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));

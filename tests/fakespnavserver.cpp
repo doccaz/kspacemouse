@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #include "fakespnavserver.h"
 
+#include <QTimer>
+
 #include <cstring>
 
 using namespace Spnav;
@@ -49,7 +51,10 @@ void FakeSpnavServer::onReadyRead()
         m_buf.remove(0, 4);
         if (protocolVersion > 0) {
             qint32 cmd = qint32(ReqTag | ChangeProto) | protocolVersion;
-            m_client->write(reinterpret_cast<const char *>(&cmd), 4);
+            QLocalSocket *sock = m_client;
+            auto reply = [sock, cmd] { sock->write(reinterpret_cast<const char *>(&cmd), 4); sock->flush(); };
+            if (handshakeDelayMs > 0) QTimer::singleShot(handshakeDelayMs, sock, reply);
+            else reply();
         }
     }
     while (m_buf.size() >= PacketSize) {
@@ -105,6 +110,8 @@ void FakeSpnavServer::sendMotion(int x, int y, int z, int rx, int ry, int rz, in
 { sendRaw({UevMotion, x, y, z, rx, ry, rz, period}); }
 void FakeSpnavServer::sendButton(int bnum, bool press)
 { sendRaw({press ? UevPress : UevRelease, bnum, 0, 0, 0, 0, 0, 0}); }
+void FakeSpnavServer::sendRawButton(int bnum, bool press)
+{ sendRaw({UevRawButton, bnum, press ? 1 : 0, 0, 0, 0, 0, 0}); }
 void FakeSpnavServer::sendDevice(int op, int id, int devType, int vid, int pid)
 { sendRaw({UevDev, op, id, devType, vid, pid, 0, 0}); }
 void FakeSpnavServer::sendCfgEvent(int cfg) { sendRaw({UevCfg, cfg, 0, 0, 0, 0, 0, 0}); }

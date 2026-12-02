@@ -25,6 +25,9 @@ enum Req : quint32 {
     ChangeProto = 0x5500,
 };
 
+/// Bits for SetEvMask (spacenavd's EVMASK_*).
+enum EvMask : qint32 { EvMotion = 0x01, EvButton = 0x02, EvDev = 0x04, EvCfg = 0x08, EvRawAxis = 0x10, EvRawButton = 0x20 };
+
 constexpr int StrChunkSize = 24;
 constexpr qint32 StrContBit = 0x10000;
 

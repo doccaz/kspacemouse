@@ -21,8 +21,14 @@ KCM.SimpleKCM {
 
     Connections {
         target: root.model
+        function onAvailableChanged() {
+            // A load attempted before spacenavd was reachable must not leave a stale error behind.
+            if (root.model.available) errorMessage.visible = false
+        }
         function onFinished(ok, message) {
-            if (!ok) {
+            if (!ok && !root.model.available) {
+                // The "spacenavd is not running" banner already says so.
+            } else if (!ok) {
                 errorMessage.text = message
                 errorMessage.visible = true
             } else {
@@ -48,6 +54,7 @@ KCM.SimpleKCM {
         }
         Kirigami.InlineMessage {
             id: errorMessage
+            objectName: "errorMessage"
             Layout.fillWidth: true
             visible: false
             type: Kirigami.MessageType.Error

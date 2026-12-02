@@ -22,6 +22,9 @@ DaemonCore::DaemonCore(QObject *parent) : QObject(parent)
     connect(&m_client, &SpnavClient::button, this, [this](int b, bool pressed) {
         if (!m_paused) Q_EMIT button(b, pressed);
     });
+    connect(&m_client, &SpnavClient::rawButton, this, [this](int b, bool pressed) {
+        if (!m_paused) Q_EMIT rawButton(b, pressed);
+    });
 }
 
 void DaemonCore::start()

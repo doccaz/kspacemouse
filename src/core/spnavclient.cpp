@@ -21,6 +21,11 @@ SpnavClient::SpnavClient(QObject *parent) : QObject(parent)
     });
     connect(&m_handshakeTimer, &QTimer::timeout, this, [this] {
         if (!m_handshaking) return;
+        // A stalled event loop can fire this timer before the reply is read: prefer real data.
+        // waitForReadyRead(0) polls the fd, which bytesAvailable() would not do.
+        if (m_sock.bytesAvailable() < 4) m_sock.waitForReadyRead(0);
+        if (!m_handshaking) return; // the reply was handled through readyRead
+        if (m_sock.bytesAvailable() >= 4) { onReadyRead(); return; }
         // Old daemon: it never answers the protocol-change packet. Continue with v0 (events only).
         m_handshaking = false;
         m_proto = 0;
@@ -95,6 +100,8 @@ void SpnavClient::onReadyRead()
         m_handshaking = false;
         m_proto = cmd & 0xff;
         m_ready = true;
+        // The default mask omits raw buttons and config-change notifications.
+        request(SetEvMask, {EvMotion | EvButton | EvDev | EvCfg | EvRawButton, 0, 0, 0, 0, 0, 0}, this, [](const SpnavResponse &) {});
         Q_EMIT connected();
     }
     while (m_buf.size() >= PacketSize) {
@@ -142,6 +149,7 @@ void SpnavClient::handlePacket(const Packet &p)
     case UevMotion: Q_EMIT motion(p[1], p[2], p[3], p[4], p[5], p[6], p[7]); break;
     case UevPress: Q_EMIT button(p[1], true); break;
     case UevRelease: Q_EMIT button(p[1], false); break;
+    case UevRawButton: Q_EMIT rawButton(p[1], p[2] != 0); break;
     case UevDev: Q_EMIT deviceChanged(p[1], p[3], p[4], p[5]); break;
     case UevCfg: Q_EMIT configChanged(p[1]); break;
     default: break;

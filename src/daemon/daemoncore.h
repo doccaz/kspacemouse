@@ -38,6 +38,7 @@ Q_SIGNALS:
     void pausedChanged(bool paused);
     void motion(int x, int y, int z, int rx, int ry, int rz, int period);
     void button(int bnum, bool pressed);
+    void rawButton(int bnum, bool pressed);
 
 private:
     void tryConnect();

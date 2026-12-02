@@ -23,7 +23,7 @@ SettingsModel::SettingsModel(DaemonCore *core, QObject *parent) : QObject(parent
         for (int i = 0; i < 6; ++i) m_motion[i] = std::clamp(raw[i] / MotionFullScale, -1.0, 1.0);
         Q_EMIT motionChanged();
     });
-    connect(core, &DaemonCore::button, this, [this](int b, bool pressed) {
+    connect(core, &DaemonCore::rawButton, this, [this](int b, bool pressed) {
         if (pressed && !m_pressed.contains(b)) { m_pressed.append(b); std::sort(m_pressed.begin(), m_pressed.end()); }
         else if (!pressed) m_pressed.removeAll(b);
         Q_EMIT buttonsChanged();

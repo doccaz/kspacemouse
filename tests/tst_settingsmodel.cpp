@@ -296,12 +296,22 @@ private Q_SLOTS:
         QCOMPARE(m[5].toDouble(), 0.0);
     }
 
+    void mappedButtonsStillLightTheirLamp()
+    {
+        // spacenavd sends no processed event for a button bound to an action or key, only the raw one.
+        server.sendRawButton(0, true);
+        QTRY_COMPARE(model->pressedButtons().size(), 1);
+        server.sendButton(2, true); // a processed event alone must not light anything extra
+        QTest::qWait(100);
+        QCOMPARE(model->pressedButtons().size(), 1);
+    }
+
     void pressedButtonsAreTracked()
     {
-        server.sendButton(1, true);
-        server.sendButton(3, true);
+        server.sendRawButton(1, true);
+        server.sendRawButton(3, true);
         QTRY_COMPARE(model->pressedButtons().size(), 2);
-        server.sendButton(1, false);
+        server.sendRawButton(1, false);
         QTRY_COMPARE(model->pressedButtons().size(), 1);
         QCOMPARE(model->pressedButtons().value(0).toInt(), 3);
     }

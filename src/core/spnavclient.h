@@ -51,6 +51,8 @@ Q_SIGNALS:
     void disconnected();
     void motion(int x, int y, int z, int rx, int ry, int rz, int period);
     void button(int bnum, bool pressed);
+    /// Physical button state, sent even when spacenavd consumes the press for an action or key.
+    void rawButton(int bnum, bool pressed);
     void deviceChanged(int op, int devType, int vendorId, int productId); // op: 0 add, 1 remove
     void configChanged(int cfg);
 
