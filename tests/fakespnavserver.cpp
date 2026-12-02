@@ -12,7 +12,16 @@ FakeSpnavServer::FakeSpnavServer(QObject *parent) : QObject(parent)
 
 bool FakeSpnavServer::listen()
 {
-    return m_dir.isValid() && m_server.listen(m_dir.filePath(QStringLiteral("spnav.sock")));
+    if (!m_dir.isValid()) return false;
+    const QString p = m_dir.filePath(QStringLiteral("spnav.sock"));
+    QLocalServer::removeServer(p);
+    return m_server.listen(p);
+}
+
+void FakeSpnavServer::stopListening()
+{
+    m_server.close();
+    dropClient();
 }
 
 void FakeSpnavServer::onNewConnection()
@@ -58,7 +67,7 @@ void FakeSpnavServer::onReadyRead()
 void FakeSpnavServer::reply(quint32 req, const std::array<qint32, 7> &d)
 {
     for (const auto &s : m_strings) {
-        if (s.first != req) continue;
+        if (s.first != req || d[6] < 0) continue; // a failing handler status wins over a string reply
         QByteArray text = s.second;
         if (text.isEmpty()) return; // test hook: stay silent
         int remaining = text.size();
@@ -82,7 +91,11 @@ void FakeSpnavServer::reply(quint32 req, const std::array<qint32, 7> &d)
     m_client->write(reinterpret_cast<const char *>(raw), PacketSize);
 }
 
-void FakeSpnavServer::setStringReply(quint32 req, const QByteArray &text) { m_strings.push_back({req, text}); }
+void FakeSpnavServer::setStringReply(quint32 req, const QByteArray &text)
+{
+    for (auto &s : m_strings) if (s.first == req) { s.second = text; return; }
+    m_strings.push_back({req, text});
+}
 
 void FakeSpnavServer::sendRaw(const Packet &p)
 {
@@ -133,6 +146,7 @@ void FakeSpnavServer::useConfigModel()
         case ScfgGrab: config.grab = d[0]; break;
         case GcfgRepeat: o[0] = config.repeat; break;
         case ScfgRepeat: config.repeat = d[0]; break;
+        case DevName: case DevPath: break; // payload comes from setStringReply()
         case DevNAxes: o[0] = config.nAxes; break;
         case DevNButtons: o[0] = config.nButtons; break;
         case CfgSave: ++config.saves; break;

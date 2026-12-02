@@ -1,0 +1,13 @@
+[Unit]
+Description=KSpaceMouse daemon (tray, profiles, actions for 3Dconnexion devices)
+Documentation=https://github.com/doccaz/kspacemouse
+After=graphical-session.target spacenavd.service
+PartOf=graphical-session.target
+
+[Service]
+ExecStart=@KDE_INSTALL_FULL_BINDIR@/kspacemouse-daemon
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=graphical-session.target

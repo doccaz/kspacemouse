@@ -19,6 +19,7 @@ public:
 
     explicit FakeSpnavServer(QObject *parent = nullptr);
     bool listen();
+    void stopListening(); // close the socket and drop the client (daemon "goes away")
     QString path() const { return m_server.fullServerName(); }
 
     int protocolVersion = 1;       // value echoed in handshake; 0 => never answer (old daemon)

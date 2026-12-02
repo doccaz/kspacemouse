@@ -1,0 +1,56 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#pragma once
+#include "spnavclient.h"
+#include "spnavconfig.h"
+
+#include <QObject>
+#include <QString>
+#include <QTimer>
+
+/// Headless heart of kspacemouse-daemon: keeps a connection to spacenavd alive, tracks the
+/// attached device, and forwards input events unless paused. No KDE/GUI dependencies.
+class DaemonCore : public QObject
+{
+    Q_OBJECT
+public:
+    explicit DaemonCore(QObject *parent = nullptr);
+
+    void setSocketPath(const QString &path) { m_path = path; }
+    void setReconnectInterval(int ms) { m_retry.setInterval(ms); }
+    void start();
+    void stop();
+    void reconnect(); // drop the current connection and dial again immediately
+
+    bool isConnected() const { return m_connected; }
+    bool hasDevice() const { return m_hasDevice; }
+    QString deviceName() const { return m_name; }
+    int numAxes() const { return m_axes; }
+    int numButtons() const { return m_buttons; }
+    bool isPaused() const { return m_paused; }
+    void setPaused(bool paused);
+
+    SpnavClient *client() { return &m_client; }
+    SpnavConfig *config() { return &m_config; }
+
+Q_SIGNALS:
+    void connectedChanged(bool connected);
+    void deviceInfoChanged();
+    void pausedChanged(bool paused);
+    void motion(int x, int y, int z, int rx, int ry, int rz, int period);
+    void button(int bnum, bool pressed);
+
+private:
+    void tryConnect();
+    void refreshDevice();
+    void setConnected(bool c);
+    void clearDevice();
+
+    SpnavClient m_client;
+    SpnavConfig m_config{&m_client};
+    QTimer m_retry;
+    QString m_path;
+    QString m_name;
+    int m_axes = 0, m_buttons = 0;
+    int m_refreshGen = 0;
+    bool m_started = false, m_connected = false, m_hasDevice = false, m_paused = false;
+};

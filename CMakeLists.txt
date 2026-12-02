@@ -11,7 +11,7 @@ include(KDECMakeSettings)
 include(KDECompilerSettings NO_POLICY_SCOPE)
 include(ECMSetupVersion)
 
-find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Core Network Test)
+find_package(Qt6 ${QT_MIN_VERSION} REQUIRED COMPONENTS Core Network DBus Test)
 
 enable_testing()
 add_subdirectory(src)

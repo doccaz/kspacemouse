@@ -1,0 +1,14 @@
+[Global]
+IconName=input-mouse
+Name=3D Mouse
+Comment=SpaceMouse / 3Dconnexion device
+
+[Event/deviceconnected]
+Name=Device connected
+Comment=A 3D mouse was detected
+Action=Popup
+
+[Event/devicedisconnected]
+Name=Device disconnected
+Comment=The 3D mouse was removed or lost connection
+Action=Popup

@@ -1,0 +1,12 @@
+[Desktop Entry]
+Type=Application
+Name=KSpaceMouse
+GenericName=3D Mouse Daemon
+Comment=Tray icon and background service for 3Dconnexion SpaceMouse devices
+Exec=kspacemouse-daemon
+Icon=input-mouse
+Terminal=false
+Categories=Qt;KDE;Settings;HardwareSettings;
+X-KDE-StartupNotify=false
+X-DBUS-StartupType=Unique
+NoDisplay=true
