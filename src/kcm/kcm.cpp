@@ -21,7 +21,8 @@ KSpaceMouseKCM::KSpaceMouseKCM(QObject *parent, const KPluginMetaData &metaData)
         if (!ok && !message.isEmpty()) qWarning("kspacemouse: could not save: %s", qPrintable(message));
     });
     // The host window is never a valid "pick this window" answer.
-    m_link.setOwnIds({QStringLiteral("org.kde.kcmshell6"), QStringLiteral("kcmshell6"), QStringLiteral("org.kde.systemsettings"),
+    // kcmshell6 names its window after the module (observed: app id "kcm_kspacemouse").
+    m_link.setOwnIds({metaData.pluginId(), QStringLiteral("org.kde.kcmshell6"), QStringLiteral("kcmshell6"), QStringLiteral("org.kde.systemsettings"),
                       QStringLiteral("systemsettings"), QGuiApplication::desktopFileName(), QCoreApplication::applicationName()});
     m_profiles.load();
     m_link.start();

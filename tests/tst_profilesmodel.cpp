@@ -226,6 +226,24 @@ private Q_SLOTS:
         QVERIFY(s.profiles[0].motion.invert); // untouched
     }
 
+    void sensitivitiesAreStoredAsTidyTwoDecimalNumbers()
+    {
+        // A spin box divides an integer by 100: 30 / 100 is fine, but 0.1 + 0.2 style noise must not reach the file.
+        seed({prof(QStringLiteral("a"), QStringLiteral("A"))});
+        QVERIFY(m->load());
+        m->setOverrideSensitivity(true);
+        m->setSensitivity(0.1 + 0.2);
+        QCOMPARE(m->sensitivity(), 0.3);
+        m->setOverrideAxisSensitivity(true);
+        m->setAxisSensitivityAt(2, 0.7 + 0.1);
+        QCOMPARE(m->axisSensitivity().value(2).toDouble(), 0.8);
+        QVERIFY(m->save());
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const QByteArray json = f.readAll();
+        QVERIFY2(!json.contains("0000000000"), json.constData());
+    }
+
     void turningAnOverrideBackOnRemembersItsValue()
     {
         seed({prof(QStringLiteral("a"), QStringLiteral("A"))});

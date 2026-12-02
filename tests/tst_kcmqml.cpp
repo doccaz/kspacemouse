@@ -647,6 +647,19 @@ private Q_SLOTS:
         QVERIFY(!byName("pickWindowButton")->property("enabled").toBool());
     }
 
+    void aPickedWindowIsAddedToTheSelectedProfile()
+    {
+        selectProfilesTab();
+        profilesModel->setCurrent(1); // FreeCAD: matches class "FreeCAD" only
+        QVERIFY(profilesModel->currentAppIds().isEmpty());
+        // The daemon link announces the window the user switched to.
+        QMetaObject::invokeMethod(daemonLink, "windowPicked", Q_ARG(QString, QStringLiteral("org.kde.konsole")),
+                                  Q_ARG(QString, QStringLiteral("konsole")), Q_ARG(QString, QStringLiteral("~")));
+        QTRY_COMPARE(profilesModel->currentAppIds(), QStringList{QStringLiteral("org.kde.konsole")});
+        QVERIFY(profilesModel->currentClasses().contains(QStringLiteral("konsole")));
+        QVERIFY(profilesModel->isDirty());
+    }
+
     void aFailedProfileSaveIsShownOnTheTab()
     {
         selectProfilesTab();

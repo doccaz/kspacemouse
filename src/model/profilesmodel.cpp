@@ -6,6 +6,7 @@
 
 #include <QRegularExpression>
 #include <algorithm>
+#include <cmath>
 
 ProfilesModel::ProfilesModel(QObject *parent) : QAbstractListModel(parent), m_path(defaultStorePath()) {}
 
@@ -297,8 +298,11 @@ void ProfilesModel::setOverrideSensitivity(bool on)
     touch();
 }
 double ProfilesModel::sensitivity() const { return cur() ? cur()->motion.sensitivity.value_or(1.0) : 1.0; }
+static double tidy(double v) { return std::round(v * 100.0) / 100.0; } // two decimals, no floating-point noise
+
 void ProfilesModel::setSensitivity(double v)
 {
+    v = tidy(v);
     Profile *p = cur();
     if (!p || !p->motion.sensitivity || *p->motion.sensitivity == v) return;
     p->motion.sensitivity = v;
@@ -323,6 +327,7 @@ QVariantList ProfilesModel::axisSensitivity() const
 }
 void ProfilesModel::setAxisSensitivityAt(int axis, double v)
 {
+    v = tidy(v);
     Profile *p = cur();
     if (!p || !p->motion.axisSensitivity || axis < 0 || axis > 5 || (*p->motion.axisSensitivity)[axis] == v) return;
     (*p->motion.axisSensitivity)[axis] = v;

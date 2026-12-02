@@ -17,6 +17,12 @@ ColumnLayout {
 
     spacing: Kirigami.Units.smallSpacing
 
+    Connections {
+        target: page.daemon
+        // "Use the Window I'm In": the daemon link reports the next application that gets focus.
+        function onWindowPicked(appId, windowClass, title) { page.profiles.useWindow(appId, windowClass) }
+    }
+
     Kirigami.InlineMessage {
         objectName: "daemonMissingMessage"
         Layout.fillWidth: true
