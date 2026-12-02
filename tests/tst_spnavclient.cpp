@@ -1,0 +1,218 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+#include "fakespnavserver.h"
+#include "spnavclient.h"
+
+#include <QSignalSpy>
+#include <QTest>
+#include <cstring>
+#include <optional>
+
+using namespace Spnav;
+
+class TstSpnavClient : public QObject
+{
+    Q_OBJECT
+    FakeSpnavServer server;
+    SpnavClient *client = nullptr;
+
+private Q_SLOTS:
+    void initTestCase() { QVERIFY(server.listen()); }
+    void init()
+    {
+        server.requests.clear();
+        server.handler = nullptr;
+        server.protocolVersion = 1;
+        client = new SpnavClient(this);
+    }
+    void cleanup() { delete client; client = nullptr; }
+
+    void connectsAndNegotiatesProtocol()
+    {
+        QSignalSpy spy(client, &SpnavClient::connected);
+        client->connectToDaemon(server.path());
+        QVERIFY(spy.wait(2000));
+        QCOMPARE(client->protocolVersion(), 1);
+        QVERIFY(client->isConnected());
+    }
+
+    void connectFailureEmitsNothingAndStaysDisconnected()
+    {
+        QSignalSpy spy(client, &SpnavClient::connected);
+        client->connectToDaemon(QStringLiteral("/nonexistent/spnav.sock"));
+        QVERIFY(!spy.wait(300));
+        QVERIFY(!client->isConnected());
+    }
+
+    void oldDaemonFallsBackToProtocol0()
+    {
+        server.protocolVersion = 0; // never answers the handshake
+        QSignalSpy spy(client, &SpnavClient::connected);
+        client->connectToDaemon(server.path());
+        QVERIFY(spy.wait(2000));
+        QCOMPARE(client->protocolVersion(), 0);
+    }
+
+    void motionEventsAreDecoded()
+    {
+        connectClient();
+        QSignalSpy spy(client, &SpnavClient::motion);
+        server.sendMotion(1, -2, 3, -4, 5, -6, 16);
+        QVERIFY(spy.wait(1000));
+        const auto a = spy.takeFirst();
+        QCOMPARE(a.at(0).toInt(), 1);  QCOMPARE(a.at(1).toInt(), -2);
+        QCOMPARE(a.at(2).toInt(), 3);  QCOMPARE(a.at(3).toInt(), -4);
+        QCOMPARE(a.at(4).toInt(), 5);  QCOMPARE(a.at(5).toInt(), -6);
+        QCOMPARE(a.at(6).toInt(), 16);
+    }
+
+    void buttonPressAndReleaseAreDecoded()
+    {
+        connectClient();
+        QSignalSpy spy(client, &SpnavClient::button);
+        server.sendButton(3, true);
+        server.sendButton(3, false);
+        QTRY_COMPARE(spy.count(), 2);
+        QCOMPARE(spy.at(0).at(0).toInt(), 3);
+        QCOMPARE(spy.at(0).at(1).toBool(), true);
+        QCOMPARE(spy.at(1).at(1).toBool(), false);
+    }
+
+    void deviceAndConfigEventsAreDecoded()
+    {
+        connectClient();
+        QSignalSpy dev(client, &SpnavClient::deviceChanged);
+        QSignalSpy cfg(client, &SpnavClient::configChanged);
+        server.sendDevice(0, 7, 0x20a, 0x256f, 0xc62e);
+        server.sendCfgEvent(0x3001);
+        QTRY_COMPARE(dev.count(), 1);
+        QTRY_COMPARE(cfg.count(), 1);
+        QCOMPARE(dev.at(0).at(0).toInt(), 0);
+        QCOMPARE(dev.at(0).at(1).toInt(), 0x20a);
+        QCOMPARE(dev.at(0).at(2).toInt(), 0x256f);
+        QCOMPARE(dev.at(0).at(3).toInt(), 0xc62e);
+        QCOMPARE(cfg.at(0).at(0).toInt(), 0x3001);
+    }
+
+    void eventsSplitAcrossReadsAreReassembled()
+    {
+        connectClient();
+        QSignalSpy spy(client, &SpnavClient::motion);
+        server.sendMotion(9, 0, 0, 0, 0, 0, 1);
+        server.sendMotion(8, 0, 0, 0, 0, 0, 1);
+        QTRY_COMPARE(spy.count(), 2);
+        QCOMPARE(spy.at(1).at(0).toInt(), 8);
+    }
+
+    void requestRoundTrip()
+    {
+        connectClient();
+        server.handler = [](const FakeSpnavServer::Request &) {
+            std::array<qint32, 7> d{}; d[0] = 42; return d; };
+        std::optional<SpnavResponse> got;
+        client->request(GcfgDeadzone, {5, 0, 0, 0, 0, 0, 0}, this, [&](const SpnavResponse &r) { got = r; });
+        QTRY_VERIFY(got.has_value());
+        QVERIFY(got->ok);
+        QCOMPARE(got->data[0], 42);
+        QCOMPARE(server.requests.size(), size_t(1));
+        QCOMPARE(server.requests[0].req, quint32(GcfgDeadzone));
+        QCOMPARE(server.requests[0].data[0], 5);
+    }
+
+    void negativeStatusIsReportedAsFailure()
+    {
+        connectClient();
+        server.handler = [](const FakeSpnavServer::Request &) {
+            std::array<qint32, 7> d{}; d[6] = -1; return d; };
+        std::optional<SpnavResponse> got;
+        client->request(GcfgLed, {}, this, [&](const SpnavResponse &r) { got = r; });
+        QTRY_VERIFY(got.has_value());
+        QVERIFY(!got->ok);
+    }
+
+    void interleavedEventsDoNotBreakResponseMatching()
+    {
+        connectClient();
+        server.handler = [this](const FakeSpnavServer::Request &) {
+            server.sendMotion(1, 1, 1, 1, 1, 1, 1); // event arrives before the response
+            std::array<qint32, 7> d{}; d[0] = 7; return d; };
+        QSignalSpy spy(client, &SpnavClient::motion);
+        std::optional<SpnavResponse> got;
+        client->request(GcfgSens, {}, this, [&](const SpnavResponse &r) { got = r; });
+        QTRY_VERIFY(got.has_value());
+        QCOMPARE(got->data[0], 7);
+        QTRY_COMPARE(spy.count(), 1);
+    }
+
+    void pipelinedRequestsAnswerInOrder()
+    {
+        connectClient();
+        server.handler = [](const FakeSpnavServer::Request &r) { return r.data; };
+        QList<int> order;
+        for (int i = 0; i < 3; ++i)
+            client->request(ScfgDeadzone, {i, 0, 0, 0, 0, 0, 0}, this,
+                            [&order, i](const SpnavResponse &r) { order << r.data[0] * 10 + i; });
+        QTRY_COMPARE(order.size(), 3);
+        QCOMPARE(order, (QList<int>{0, 11, 22}));
+    }
+
+    void stringRequestReassemblesChunks()
+    {
+        connectClient();
+        const QByteArray name = "SpaceMouse Wireless Receiver - a fairly long name!";
+        server.setStringReply(DevName, name);
+        std::optional<SpnavStringResponse> got;
+        client->requestString(DevName, this, [&](const SpnavStringResponse &r) { got = r; });
+        QTRY_VERIFY(got.has_value());
+        QVERIFY(got->ok);
+        QCOMPARE(got->text, QString::fromLatin1(name));
+    }
+
+    void pendingRequestsFailOnDisconnect()
+    {
+        connectClient();
+        server.handler = [](const FakeSpnavServer::Request &r) { return r.data; };
+        QSignalSpy dis(client, &SpnavClient::disconnected);
+        server.dropClient();
+        QVERIFY(dis.wait(1000));
+        std::optional<SpnavResponse> got;
+        client->request(GcfgLed, {}, this, [&](const SpnavResponse &r) { got = r; });
+        QTRY_VERIFY(got.has_value()); // immediate failure when not connected
+        QVERIFY(!got->ok);
+    }
+
+    void requestTimesOutWhenDaemonStaysSilent()
+    {
+        connectClient();
+        client->setRequestTimeout(150);
+        server.handler = [](const FakeSpnavServer::Request &) { return std::array<qint32, 7>{}; };
+        // Swallow replies by using a request type with a reply the fake never produces:
+        server.setStringReply(GcfgSens, {}); // empty string => zero packets written
+        std::optional<SpnavResponse> got;
+        client->request(GcfgSens, {}, this, [&](const SpnavResponse &r) { got = r; });
+        QTRY_VERIFY_WITH_TIMEOUT(got.has_value(), 1500);
+        QVERIFY(!got->ok);
+    }
+
+    void callbackIsSkippedWhenContextIsDestroyed()
+    {
+        connectClient();
+        auto *ctx = new QObject;
+        bool called = false;
+        server.handler = [](const FakeSpnavServer::Request &r) { return r.data; };
+        client->request(GcfgLed, {}, ctx, [&](const SpnavResponse &) { called = true; });
+        delete ctx;
+        QTest::qWait(150);
+        QVERIFY(!called);
+    }
+
+private:
+    void connectClient()
+    {
+        QSignalSpy spy(client, &SpnavClient::connected);
+        client->connectToDaemon(server.path());
+        QVERIFY(spy.wait(2000));
+    }
+};
+
+QTEST_GUILESS_MAIN(TstSpnavClient)
+#include "tst_spnavclient.moc"

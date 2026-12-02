@@ -1,0 +1,2 @@
+add_executable(spnavprobe spnavprobe.cpp)
+target_link_libraries(spnavprobe PRIVATE kspacemouse_core)
