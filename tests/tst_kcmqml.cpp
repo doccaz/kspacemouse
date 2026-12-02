@@ -753,7 +753,7 @@ private Q_SLOTS:
         QTRY_COMPARE(daemonLink->activeProfile(), QStringLiteral("orca-slicer"));
 
         auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
-        auto shot = [&](const char *name, int tab, int height) {
+        auto shot = [&](const char *, int tab, int height) {
             view->resize(700, height);
             tabs->setProperty("currentIndex", tab);
             QTest::qWait(900);
