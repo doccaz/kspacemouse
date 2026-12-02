@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 #pragma once
 #include "daemoncore.h"
+#include "daemonlink.h"
+#include "profilesmodel.h"
+#include "savecoordinator.h"
 #include "settingsmodel.h"
 
 #include <KQuickConfigModule>
@@ -9,9 +12,13 @@ class KSpaceMouseKCM : public KQuickConfigModule
 {
     Q_OBJECT
     Q_PROPERTY(SettingsModel *settings READ settings CONSTANT)
+    Q_PROPERTY(ProfilesModel *profiles READ profiles CONSTANT)
+    Q_PROPERTY(DaemonLink *daemon READ daemon CONSTANT)
 public:
     KSpaceMouseKCM(QObject *parent, const KPluginMetaData &metaData);
     SettingsModel *settings() { return &m_model; }
+    ProfilesModel *profiles() { return &m_profiles; }
+    DaemonLink *daemon() { return &m_link; }
 
     void load() override;
     void save() override;
@@ -20,4 +27,7 @@ public:
 private:
     DaemonCore m_core;
     SettingsModel m_model;
+    ProfilesModel m_profiles;
+    DaemonLink m_link;
+    SaveCoordinator m_save;
 };

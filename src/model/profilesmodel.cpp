@@ -33,7 +33,8 @@ QVariant ProfilesModel::data(const QModelIndex &index, int role) const
         if (!p.titleRegex.isEmpty()) match << tr("title /%1/").arg(p.titleRegex);
         const QString what = match.isEmpty() ? tr("Matches nothing yet") : match.join(QStringLiteral(", "));
         const int n = overrideCount(p.motion);
-        return n == 0 ? what : tr("%1 — %n setting(s) changed", nullptr, n).arg(what);
+        if (n == 0) return what;
+        return n == 1 ? tr("%1 — 1 setting changed").arg(what) : tr("%1 — %2 settings changed").arg(what).arg(n);
     }
     }
     return {};
@@ -194,7 +195,21 @@ void ProfilesModel::moveCurrent(int delta)
     endMoveRows();
     m_current = target;
     Q_EMIT currentChanged();
+    Q_EMIT profileChanged(); // the order of names and ids changed
     updateDirty();
+}
+
+QStringList ProfilesModel::profileNames() const
+{
+    QStringList l;
+    for (const Profile &p : m_cur.profiles) l << p.name;
+    return l;
+}
+QStringList ProfilesModel::profileIds() const
+{
+    QStringList l;
+    for (const Profile &p : m_cur.profiles) l << p.id;
+    return l;
 }
 
 void ProfilesModel::setDefaultProfile(const QString &id)

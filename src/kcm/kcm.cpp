@@ -2,27 +2,39 @@
 #include "kcm.h"
 
 #include <KPluginFactory>
+#include <QCoreApplication>
+#include <QGuiApplication>
 
 K_PLUGIN_CLASS_WITH_JSON(KSpaceMouseKCM, "kcm_kspacemouse.json")
 
 KSpaceMouseKCM::KSpaceMouseKCM(QObject *parent, const KPluginMetaData &metaData)
     : KQuickConfigModule(parent, metaData)
     , m_model(&m_core)
+    , m_save(&m_model, &m_profiles, &m_link)
 {
     setButtons(Apply | Default);
     // Settings live in spacenavd, so a KCM never "represents defaults" in the KConfig sense.
     setRepresentsDefaults(false);
-    connect(&m_model, &SettingsModel::needsSaveChanged, this, [this] { setNeedsSave(m_model.needsSave()); });
+    connect(&m_save, &SaveCoordinator::needsSaveChanged, this, [this] { setNeedsSave(m_save.needsSave()); });
+    connect(&m_save, &SaveCoordinator::done, this, [this](bool ok, const QString &message) {
+        if (!ok && !message.isEmpty()) qWarning("kspacemouse: could not save: %s", qPrintable(message));
+    });
+    // The host window is never a valid "pick this window" answer.
+    m_link.setOwnIds({QStringLiteral("org.kde.kcmshell6"), QStringLiteral("kcmshell6"), QStringLiteral("org.kde.systemsettings"),
+                      QStringLiteral("systemsettings"), QGuiApplication::desktopFileName(), QCoreApplication::applicationName()});
+    m_profiles.load();
+    m_link.start();
     m_core.start();
 }
 
 void KSpaceMouseKCM::load()
 {
+    m_profiles.revert();
     // Before the daemon connection is up there is nothing to read; the model loads by itself once
     // it connects, so asking now would only produce a spurious "not running" error.
     if (m_core.isConnected()) m_model.revert();
 }
-void KSpaceMouseKCM::save() { m_model.save(); }
+void KSpaceMouseKCM::save() { m_save.save(); }
 void KSpaceMouseKCM::defaults() { m_model.resetToDefaults(); }
 
 #include "kcm.moc"

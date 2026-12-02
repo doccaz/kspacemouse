@@ -15,7 +15,7 @@ Decisions (confirmed with user): keep `spacenavd` as the device/HID layer (libsp
 | 1 Core lib | done | `SpnavClient`, `SpnavConfig`, `FakeSpnavServer`; verified live against spacenavd 1.4 |
 | 2 Daemon + tray | done | `DaemonCore`, `DaemonDBus`, tray (`KStatusNotifierItem`), notifications, unit/desktop/notifyrc data. Install target not yet exercised |
 | 3 KCM | mostly done | Test / Motion / Buttons / Device tabs. **Open:** visual check in real System Settings (offscreen renders look right), real Save to `/etc/spnavrc` not yet tried, Overview/Profiles/Bridge/About pages, 3D test tab (see backlog) |
-| 4 Profiles + window tracking | half done | Selection works end to end (matcher, JSON store, engine, KWin script, D-Bus, tray label); verified live on KWin 6.8.2 (screen locked, so only the empty-window report). Motion overrides are now applied live and restored (ProfileApplier, verified against the real spacenavd). **Open:** profile editor UI, button actions per profile, spnavrc `[app]` import |
+| 4 Profiles + window tracking | half done | Selection works end to end (matcher, JSON store, engine, KWin script, D-Bus, tray label); verified live on KWin 6.8.2 (screen locked, so only the empty-window report). Motion overrides are now applied live and restored (ProfileApplier, verified against the real spacenavd). Profiles tab in the KCM (edit, reorder, pick a window, overrides) and the Save fix are done. **Open:** button actions per profile, spnavrc `[app]` import |
 | 5 Action engine + macros | not started | |
 | 6 Radial menu | not started | |
 | 7 Onshape bridge | not started | |
@@ -30,7 +30,7 @@ Decisions (confirmed with user): keep `spacenavd` as the device/HID layer (libsp
 
 **Immediate next steps:**
 1. Commit the staged batch (user at the machine, or split into KCM / Buttons / Profiles commits).
-2. ~~Profile applier~~ done (live-only; KCM edits change the base). Next: a profile editor in the KCM, including a "use the window I'm in" picker fed by the `ActiveWindow` D-Bus property, and have the KCM's Save restore the base first so a profile's values are never written to /etc/spnavrc.
+2. ~~Profile applier~~ done (live-only; KCM edits change the base). Profile editor and the Save fix are done too. Next: action engine and macros (Phase 5), then radial menu, Onshape bridge, packaging.
 3. With the user present: view the KCM in System Settings, try one Save on the real daemon (then revert), HW checkpoint 1 (live motion test on the device).
 4. Phase 5 design decision: uinput vs. libei/EIS portal for sending input on Plasma 6.
 

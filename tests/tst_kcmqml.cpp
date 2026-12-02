@@ -1,6 +1,9 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Loads the real KCM QML offscreen against the fake spacenavd and exercises the Buttons tab.
 #include "daemoncore.h"
+#include "daemonlink.h"
+#include "profilesmodel.h"
+#include "profilestore.h"
 #include "fakespnavserver.h"
 #include "settingsmodel.h"
 
@@ -27,10 +30,16 @@ struct FakeKcm : QObject
 {
     Q_OBJECT
     Q_PROPERTY(SettingsModel *settings READ settings CONSTANT)
+    Q_PROPERTY(ProfilesModel *profiles READ profiles CONSTANT)
+    Q_PROPERTY(DaemonLink *daemon READ daemon CONSTANT)
 public:
-    explicit FakeKcm(SettingsModel *m) : m_model(m) {}
+    FakeKcm(SettingsModel *m, ProfilesModel *p, DaemonLink *d) : m_model(m), m_profiles(p), m_daemon(d) {}
     SettingsModel *settings() { return m_model; }
+    ProfilesModel *profiles() { return m_profiles; }
+    DaemonLink *daemon() { return m_daemon; }
     SettingsModel *m_model;
+    ProfilesModel *m_profiles;
+    DaemonLink *m_daemon;
 };
 
 class TstKcmQml : public QObject
@@ -39,6 +48,9 @@ class TstKcmQml : public QObject
     FakeSpnavServer server;
     DaemonCore *core = nullptr;
     SettingsModel *model = nullptr;
+    ProfilesModel *profilesModel = nullptr;
+    DaemonLink *daemonLink = nullptr;
+    QTemporaryDir profDir;
     FakeKcm *kcm = nullptr;
     QQuickView *view = nullptr;
 
@@ -58,7 +70,19 @@ private Q_SLOTS:
         core->setSocketPath(server.path());
         core->setReconnectInterval(50);
         model = new SettingsModel(core, this);
-        kcm = new FakeKcm(model);
+        {
+            Profile a, b;
+            a.id = QStringLiteral("blender"); a.name = QStringLiteral("Blender"); a.appIds = {QStringLiteral("org.blender.Blender")};
+            a.motion.sensitivity = 2.0;
+            b.id = QStringLiteral("freecad"); b.name = QStringLiteral("FreeCAD"); b.classes = {QStringLiteral("FreeCAD")};
+            QString err;
+            QVERIFY(ProfileStore::save(profDir.filePath(QStringLiteral("p.json")), ProfileSet{{a, b}, {}}, &err));
+        }
+        profilesModel = new ProfilesModel(this);
+        profilesModel->setStorePath(profDir.filePath(QStringLiteral("p.json")));
+        QVERIFY(profilesModel->load());
+        daemonLink = new DaemonLink(this); // never started: there is no daemon in these tests
+        kcm = new FakeKcm(model, profilesModel, daemonLink);
         core->start();
         QTRY_VERIFY(model->isLoaded());
         QTRY_VERIFY(core->hasDevice());
@@ -73,7 +97,7 @@ private Q_SLOTS:
         view->show();
         QVERIFY(QTest::qWaitForWindowExposed(view));
     }
-    void cleanup() { delete view; delete kcm; delete model; delete core; server.stopListening(); }
+    void cleanup() { delete view; delete kcm; delete daemonLink; delete profilesModel; delete model; delete core; server.stopListening(); }
 
     QQuickItem *rows() { return view->rootObject()->findChild<QQuickItem *>(QStringLiteral("buttonRows")); }
 
@@ -181,7 +205,7 @@ private Q_SLOTS:
     {
         // System Settings opens a KCM at about 36 grid units (~650 px) and ignores the page's
         // requested width, so no tab may need more than that.
-        const char *tabs[] = {"motionPage", "devicePage", "buttonsPage"};
+        const char *tabs[] = {"motionPage", "devicePage", "buttonsPage", "profilesPage"};
         for (const char *name : tabs) {
             auto *page = byName(name);
             QVERIFY(page);
@@ -243,7 +267,7 @@ private Q_SLOTS:
     void selectDeviceTab()
     {
         auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
-        QVERIFY(tabs->setProperty("currentIndex", 4));
+        QVERIFY(tabs->setProperty("currentIndex", 5));
         QTest::qWait(100);
     }
 
@@ -504,13 +528,140 @@ private Q_SLOTS:
             QVERIFY2(!key.startsWith(QLatin1String("Name[")), qPrintable(key + QStringLiteral(" renames the module")));
     }
 
+    void selectProfilesTab()
+    {
+        auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
+        QVERIFY(tabs->setProperty("currentIndex", 4));
+        QTest::qWait(100);
+    }
+    /// The page scrolls in the real window and the offscreen screen is small, so controls far down the page
+    /// are toggled the way the user would: the checkbox flips and announces it.
+    void toggleCheck(QQuickItem *box)
+    {
+        QVERIFY(box);
+        QVERIFY(box->setProperty("checked", !box->property("checked").toBool()));
+        QMetaObject::invokeMethod(box, "toggled");
+    }
+    QQuickItem *profileRow(int i)
+    {
+        QQuickItem *row = nullptr;
+        QMetaObject::invokeMethod(byName("profileList"), "itemAtIndex", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, i));
+        return row;
+    }
+
+    void profilesTabListsTheProfilesAndSelectsOneOnClick()
+    {
+        selectProfilesTab();
+        auto *list = byName("profileList");
+        QVERIFY(list);
+        QTRY_COMPARE(list->property("count").toInt(), 2);
+        QCOMPARE(profilesModel->current(), 0);
+        QTRY_VERIFY(profileRow(1));
+        clickCentre(profileRow(1));
+        QTRY_COMPARE(profilesModel->current(), 1);
+        QCOMPARE(byName("nameField")->property("text").toString(), QStringLiteral("FreeCAD"));
+    }
+
+    void profilesTabButtonsAddDuplicateMoveAndRemove()
+    {
+        selectProfilesTab();
+        clickCentre(byName("addProfileButton"));
+        QTRY_COMPARE(profilesModel->rowCount(), 3);
+        QCOMPARE(profilesModel->current(), 2);
+        clickCentre(byName("duplicateProfileButton"));
+        QTRY_COMPARE(profilesModel->rowCount(), 4);
+        QCOMPARE(profilesModel->current(), 3);
+        const QString moved = profilesModel->currentId();
+        clickCentre(byName("moveUpButton"));
+        QTRY_COMPARE(profilesModel->current(), 2);
+        QCOMPARE(profilesModel->currentId(), moved);
+        clickCentre(byName("removeProfileButton"));
+        QTRY_COMPARE(profilesModel->rowCount(), 3);
+        QVERIFY(profilesModel->isDirty());
+    }
+
+    void profilesTabEditsNameAppsAndPattern()
+    {
+        selectProfilesTab();
+        auto *name = byName("nameField");
+        QVERIFY(name->setProperty("text", QStringLiteral("My Blender")));
+        QMetaObject::invokeMethod(name, "textEdited");
+        QTRY_COMPARE(profilesModel->currentName(), QStringLiteral("My Blender"));
+        auto *appField = byName("appIdField");
+        QVERIFY(appField->setProperty("text", QStringLiteral("org.other.App")));
+        QTRY_VERIFY(byName("addAppIdButton")->property("enabled").toBool());
+        clickCentre(byName("addAppIdButton"));
+        QTRY_COMPARE(profilesModel->currentAppIds().size(), 2);
+        QCOMPARE(appField->property("text").toString(), QString()); // cleared for the next one
+        auto *pattern = byName("titlePatternField");
+        QVERIFY(pattern->setProperty("text", QStringLiteral("(oops")));
+        QMetaObject::invokeMethod(pattern, "textEdited");
+        QTRY_VERIFY(byName("titlePatternError")->property("visible").toBool());
+        QVERIFY(pattern->setProperty("text", QStringLiteral("^ok")));
+        QMetaObject::invokeMethod(pattern, "textEdited");
+        QTRY_VERIFY(!byName("titlePatternError")->property("visible").toBool());
+    }
+
+    void profilesTabOverrideBoxesReachTheModelAndLockTheirControls()
+    {
+        selectProfilesTab();
+        profilesModel->setCurrent(1); // FreeCAD overrides nothing
+        QTRY_VERIFY(!byName("overrideSensitivityCheck")->property("checked").toBool());
+        QVERIFY(!byName("sensitivitySpin")->property("enabled").toBool());
+        toggleCheck(byName("overrideSensitivityCheck"));
+        QTRY_VERIFY(profilesModel->overrideSensitivity());
+        QTRY_VERIFY(byName("sensitivitySpin")->property("enabled").toBool());
+        toggleCheck(byName("overrideInvertCheck"));
+        QTRY_VERIFY(profilesModel->overrideInvert());
+        QQuickItem *inv1 = nullptr;
+        QMetaObject::invokeMethod(byName("invertChecks"), "itemAt", Q_RETURN_ARG(QQuickItem *, inv1), Q_ARG(int, 1));
+        toggleCheck(inv1);
+        QTRY_VERIFY(profilesModel->inverted().value(1).toBool());
+        toggleCheck(byName("overrideSwapCheck"));
+        QTRY_VERIFY(profilesModel->overrideSwapYZ());
+        toggleCheck(byName("swapCheck"));
+        QTRY_VERIFY(profilesModel->swapYZ());
+        profilesModel->setCurrent(0); // Blender overrides sensitivity already
+        QTRY_VERIFY(byName("overrideSensitivityCheck")->property("checked").toBool());
+        QCOMPARE(byName("sensitivitySpin")->property("value").toInt(), 200);
+    }
+
+    void profilesTabDefaultDropDownChoosesTheFallbackProfile()
+    {
+        selectProfilesTab();
+        auto *combo = byName("defaultCombo");
+        QVERIFY(combo);
+        QCOMPARE(combo->property("currentIndex").toInt(), 0); // none
+        QVERIFY(combo->setProperty("currentIndex", 2));
+        QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, 2));
+        QTRY_COMPARE(profilesModel->defaultProfile(), QStringLiteral("freecad"));
+        profilesModel->setDefaultProfile(QString());
+        QTRY_COMPARE(combo->property("currentIndex").toInt(), 0); // follows the model
+    }
+
+    void withoutTheDaemonTheTabSaysSoAndCannotPickWindows()
+    {
+        selectProfilesTab();
+        QVERIFY(byName("daemonMissingMessage")->property("visible").toBool());
+        QVERIFY(!byName("pickWindowButton")->property("enabled").toBool());
+    }
+
+    void aFailedProfileSaveIsShownOnTheTab()
+    {
+        selectProfilesTab();
+        QVERIFY(!byName("profilesErrorMessage")->property("visible").toBool());
+        profilesModel->setCurrentTitleRegex(QStringLiteral("(bad"));
+        profilesModel->save();
+        QTRY_VERIFY(byName("profilesErrorMessage")->property("visible").toBool());
+    }
+
     void rendersScreenshotWhenAsked()
     {
         const QString out = qEnvironmentVariable("KSM_SCREENSHOT_DIR");
         if (out.isEmpty()) QSKIP("set KSM_SCREENSHOT_DIR to render PNGs");
         auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
-        const char *names[] = {"test", "view3d", "motion", "buttons", "device"};
-        for (int i = 0; i < 5; ++i) {
+        const char *names[] = {"test", "view3d", "motion", "buttons", "profiles", "device"};
+        for (int i = 0; i < 6; ++i) {
             tabs->setProperty("currentIndex", i);
             if (i == 0) server.sendMotion(200, -100, 0, 0, 350, 0);
             QTest::qWait(300);

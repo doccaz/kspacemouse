@@ -16,6 +16,8 @@ class ProfilesModel : public QAbstractListModel
     Q_PROPERTY(int count READ rowCount NOTIFY countChanged)
     Q_PROPERTY(int current READ current WRITE setCurrent NOTIFY currentChanged)
     Q_PROPERTY(QString lastError READ lastError NOTIFY errorChanged)
+    Q_PROPERTY(QStringList profileNames READ profileNames NOTIFY profileChanged) // for drop-downs
+    Q_PROPERTY(QStringList profileIds READ profileIds NOTIFY profileChanged)
     Q_PROPERTY(QString defaultProfile READ defaultProfile WRITE setDefaultProfile NOTIFY profileChanged)
     Q_PROPERTY(QString currentId READ currentId NOTIFY currentChanged)
     Q_PROPERTY(QString currentName READ currentName WRITE setCurrentName NOTIFY profileChanged)
@@ -46,6 +48,8 @@ public:
     QString lastError() const { return m_error; }
     int current() const { return m_current; }
     void setCurrent(int row);
+    QStringList profileNames() const;
+    QStringList profileIds() const;
     QString defaultProfile() const { return m_cur.defaultId; }
     void setDefaultProfile(const QString &id);
 

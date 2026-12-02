@@ -323,6 +323,32 @@ private Q_SLOTS:
         QVERIFY(s0.contains(QStringLiteral("org.blender.Blender")));
         QVERIFY(s0.contains(QStringLiteral("2"))); // two settings changed
         QVERIFY(!m->data(m->index(1), ProfilesModel::SummaryRole).toString().isEmpty()); // never blank in a list
+        QVERIFY(s0.contains(QStringLiteral("2 settings changed")));
+        m->setCurrent(0);
+        m->setOverrideSwapYZ(false);
+        const QString s1 = m->data(m->index(0), ProfilesModel::SummaryRole).toString();
+        QVERIFY2(s1.contains(QStringLiteral("1 setting changed")), qPrintable(s1)); // singular, no "(s)"
+        QVERIFY(!s1.contains(QLatin1Char('(')));
+    }
+
+    void exposesNamesAndIdsForDropDowns()
+    {
+        seed({prof(QStringLiteral("a"), QStringLiteral("A")), prof(QStringLiteral("b"), QStringLiteral("B"))});
+        QVERIFY(m->load());
+        QCOMPARE(m->profileNames(), (QStringList{QStringLiteral("A"), QStringLiteral("B")}));
+        QCOMPARE(m->profileIds(), (QStringList{QStringLiteral("a"), QStringLiteral("b")}));
+        QSignalSpy changed(m, &ProfilesModel::profileChanged);
+        m->setCurrentName(QStringLiteral("Renamed"));
+        QCOMPARE(m->profileNames().value(0), QStringLiteral("Renamed"));
+        QVERIFY(changed.count() >= 1); // bindings in QML re-evaluate
+        changed.clear();
+        m->moveCurrent(1);
+        QCOMPARE(m->profileIds(), (QStringList{QStringLiteral("b"), QStringLiteral("a")}));
+        QVERIFY(changed.count() >= 1);
+        changed.clear();
+        m->addProfile();
+        QCOMPARE(m->profileNames().size(), 3);
+        QVERIFY(changed.count() >= 1);
     }
 
     void aWindowFillsAppIdAndClass()

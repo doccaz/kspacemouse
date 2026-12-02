@@ -187,6 +187,7 @@ KCM.SimpleKCM {
             QQC2.TabButton { text: i18n("3D View") }
             QQC2.TabButton { text: i18n("Motion") }
             QQC2.TabButton { text: i18n("Buttons") }
+            QQC2.TabButton { text: i18n("Profiles") }
             QQC2.TabButton { text: i18n("Device") }
         }
 
@@ -511,6 +512,13 @@ KCM.SimpleKCM {
                 }
             }
 
+            // ---- Profiles page --------------------------------------------------------
+            ProfilesPage {
+                objectName: "profilesPage"
+                profiles: kcm.profiles
+                daemon: kcm.daemon
+            }
+
             // ---- Device page ----------------------------------------------------------
             ColumnLayout {
                 id: devicePage
@@ -524,7 +532,7 @@ KCM.SimpleKCM {
                         objectName: "deviceLoader"
                         Layout.preferredWidth: Kirigami.Units.gridUnit * 12
                         Layout.preferredHeight: Kirigami.Units.gridUnit * 9
-                        active: tabs.currentIndex === 4
+                        active: tabs.currentIndex === 5
                         source: "Device3D.qml"
                         onLoaded: bindDevice(item)
                         DeviceImage { // no Qt Quick 3D: fall back to the flat drawing

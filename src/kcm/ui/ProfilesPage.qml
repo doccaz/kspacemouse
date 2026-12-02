@@ -1,0 +1,343 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Per-application profiles: which windows a profile applies to, and which motion settings it changes
+// while one of them has focus. Edits are written by the KCM's Apply, together with the other tabs.
+import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+
+ColumnLayout {
+    id: page
+
+    required property var profiles // ProfilesModel
+    required property var daemon   // DaemonLink
+    readonly property bool hasCurrent: profiles.current >= 0
+    readonly property var axisShort: [i18n("X"), i18n("Y"), i18n("Z"), i18n("Rx"), i18n("Ry"), i18n("Rz")]
+
+    spacing: Kirigami.Units.smallSpacing
+
+    Kirigami.InlineMessage {
+        objectName: "daemonMissingMessage"
+        Layout.fillWidth: true
+        visible: !page.daemon.running
+        type: Kirigami.MessageType.Warning
+        text: i18n("The kspacemouse daemon is not running. Profiles are saved, but only take effect while it runs.")
+    }
+    Kirigami.InlineMessage {
+        objectName: "profilesErrorMessage"
+        Layout.fillWidth: true
+        visible: page.profiles.lastError !== ""
+        type: Kirigami.MessageType.Error
+        text: page.profiles.lastError
+    }
+    QQC2.Label {
+        Layout.fillWidth: true
+        Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+        wrapMode: Text.WordWrap
+        text: i18n("A profile changes some motion settings while one of its applications has focus, and puts them back afterwards. The first matching profile in the list wins.")
+    }
+
+    // ---- the list ---------------------------------------------------------------------------
+    RowLayout {
+        Layout.fillWidth: true
+        spacing: Kirigami.Units.smallSpacing
+        QQC2.ScrollView {
+            Layout.fillWidth: true
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+            Layout.preferredHeight: Kirigami.Units.gridUnit * 9
+            ListView {
+                id: list
+                objectName: "profileList"
+                clip: true
+                model: page.profiles
+                currentIndex: page.profiles.current
+                delegate: QQC2.ItemDelegate {
+                    id: row
+                    required property int index
+                    required property string id
+                    required property string name
+                    required property string summary
+                    width: ListView.view.width
+                    highlighted: index === page.profiles.current
+                    onClicked: page.profiles.current = index
+                    contentItem: ColumnLayout {
+                        spacing: 0
+                        RowLayout {
+                            QQC2.Label { text: row.name; font.bold: true; elide: Text.ElideRight; Layout.fillWidth: true }
+                            QQC2.Label {
+                                visible: page.daemon.activeProfile === row.id
+                                text: i18n("● active now")
+                                color: Kirigami.Theme.positiveTextColor
+                            }
+                        }
+                        QQC2.Label { text: row.summary; opacity: 0.7; elide: Text.ElideRight; Layout.fillWidth: true }
+                    }
+                }
+                Kirigami.PlaceholderMessage {
+                    anchors.centerIn: parent
+                    width: parent.width - Kirigami.Units.gridUnit * 2
+                    visible: list.count === 0
+                    text: i18n("No profiles yet")
+                    explanation: i18n("Add one to give an application its own motion settings.")
+                }
+            }
+        }
+        ColumnLayout {
+            spacing: Kirigami.Units.smallSpacing
+            QQC2.Button { objectName: "addProfileButton"; icon.name: "list-add"; text: i18n("Add"); Layout.fillWidth: true; onClicked: page.profiles.addProfile() }
+            QQC2.Button { objectName: "duplicateProfileButton"; icon.name: "edit-copy"; text: i18n("Duplicate"); Layout.fillWidth: true; enabled: page.hasCurrent; onClicked: page.profiles.duplicateCurrent() }
+            QQC2.Button { objectName: "removeProfileButton"; icon.name: "list-remove"; text: i18n("Remove"); Layout.fillWidth: true; enabled: page.hasCurrent; onClicked: page.profiles.removeCurrent() }
+            QQC2.Button { objectName: "moveUpButton"; icon.name: "go-up"; text: i18n("Move Up"); Layout.fillWidth: true; enabled: page.profiles.current > 0; onClicked: page.profiles.moveCurrent(-1) }
+            QQC2.Button { objectName: "moveDownButton"; icon.name: "go-down"; text: i18n("Move Down"); Layout.fillWidth: true; enabled: page.hasCurrent && page.profiles.current < page.profiles.count - 1; onClicked: page.profiles.moveCurrent(1) }
+        }
+    }
+
+    RowLayout {
+        Layout.fillWidth: true
+        QQC2.Label { text: i18n("When no profile matches, use:") }
+        QQC2.ComboBox {
+            id: defaultCombo
+            objectName: "defaultCombo"
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 12
+            readonly property var names: [i18n("No profile")].concat(page.profiles.profileNames)
+            readonly property var ids: [""].concat(page.profiles.profileIds)
+            model: names
+            currentIndex: Math.max(0, ids.indexOf(page.profiles.defaultProfile))
+            onActivated: i => page.profiles.defaultProfile = ids[i]
+        }
+    }
+
+    // ---- the selected profile ---------------------------------------------------------------
+    Kirigami.Separator { Layout.fillWidth: true; visible: page.hasCurrent }
+
+    ColumnLayout {
+        Layout.fillWidth: true
+        visible: page.hasCurrent
+        spacing: Kirigami.Units.smallSpacing
+
+        RowLayout {
+            QQC2.Label { text: i18n("Name:") }
+            QQC2.TextField {
+                id: nameField
+                objectName: "nameField"
+                Layout.fillWidth: true
+                text: page.profiles.currentName
+                onTextEdited: page.profiles.currentName = text
+            }
+        }
+
+        Kirigami.Heading { level: 4; text: i18n("Applies to") }
+        QQC2.Label {
+            Layout.fillWidth: true
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+            wrapMode: Text.WordWrap
+            opacity: 0.7
+            text: i18n("A window matches if its application or window class is listed, or its title fits the pattern. Case does not matter.")
+        }
+
+        component Chips: Flow {
+            id: chips
+            property var items: []
+            signal removeAt(int i)
+            Layout.fillWidth: true
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+            spacing: Kirigami.Units.smallSpacing
+            Repeater {
+                model: chips.items
+                delegate: QQC2.Button {
+                    required property int index
+                    required property string modelData
+                    text: modelData
+                    icon.name: "edit-delete"
+                    LayoutMirroring.enabled: true // icon after the text
+                    onClicked: chips.removeAt(index)
+                }
+            }
+        }
+
+        RowLayout {
+            QQC2.Label { text: i18n("Applications:") }
+            QQC2.TextField {
+                id: appIdField
+                objectName: "appIdField"
+                Layout.fillWidth: true
+                placeholderText: i18n("e.g. org.blender.Blender")
+                onAccepted: addApp.clicked()
+            }
+            QQC2.Button {
+                id: addApp
+                objectName: "addAppIdButton"
+                icon.name: "list-add"
+                text: i18n("Add")
+                enabled: appIdField.text.trim() !== ""
+                onClicked: { page.profiles.addAppId(appIdField.text); appIdField.clear() }
+            }
+        }
+        Chips { objectName: "appIdChips"; items: page.profiles.currentAppIds; onRemoveAt: i => page.profiles.removeAppIdAt(i) }
+
+        RowLayout {
+            QQC2.Label { text: i18n("Window classes:") }
+            QQC2.TextField {
+                id: classField
+                objectName: "classField"
+                Layout.fillWidth: true
+                placeholderText: i18n("e.g. blender")
+                onAccepted: addClass.clicked()
+            }
+            QQC2.Button {
+                id: addClass
+                objectName: "addClassButton"
+                icon.name: "list-add"
+                text: i18n("Add")
+                enabled: classField.text.trim() !== ""
+                onClicked: { page.profiles.addClass(classField.text); classField.clear() }
+            }
+        }
+        Chips { objectName: "classChips"; items: page.profiles.currentClasses; onRemoveAt: i => page.profiles.removeClassAt(i) }
+
+        RowLayout {
+            QQC2.Label { text: i18n("Title pattern:") }
+            QQC2.TextField {
+                objectName: "titlePatternField"
+                Layout.fillWidth: true
+                placeholderText: i18n("optional regular expression")
+                text: page.profiles.currentTitleRegex
+                onTextEdited: page.profiles.currentTitleRegex = text
+            }
+        }
+        QQC2.Label {
+            objectName: "titlePatternError"
+            Layout.fillWidth: true
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+            wrapMode: Text.WordWrap
+            visible: page.profiles.titleRegexError !== ""
+            color: Kirigami.Theme.negativeTextColor
+            text: i18n("This pattern is not valid: %1", page.profiles.titleRegexError)
+        }
+
+        RowLayout {
+            QQC2.Button {
+                objectName: "pickWindowButton"
+                icon.name: "window"
+                text: page.daemon.picking ? i18n("Cancel — waiting for another window…") : i18n("Use the Window I'm In…")
+                enabled: page.daemon.running
+                onClicked: page.daemon.picking ? page.daemon.cancelPicking() : page.daemon.startPicking()
+            }
+            QQC2.Label {
+                Layout.fillWidth: true
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 4
+                wrapMode: Text.WordWrap
+                opacity: 0.7
+                text: page.daemon.picking ? i18n("Switch to the application you want; it is added when it gets focus.")
+                    : (page.daemon.running ? i18n("Then switch to the application.") : i18n("Needs the daemon."))
+            }
+        }
+
+        // ---- what the profile changes -------------------------------------------------------
+        Kirigami.Heading { level: 4; text: i18n("Changes while it applies") }
+        QQC2.Label {
+            Layout.fillWidth: true
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+            wrapMode: Text.WordWrap
+            opacity: 0.7
+            text: i18n("Only ticked settings are changed; everything else stays as set on the other tabs.")
+        }
+
+        RowLayout {
+            QQC2.CheckBox {
+                objectName: "overrideSensitivityCheck"
+                text: i18n("Overall sensitivity")
+                checked: page.profiles.overrideSensitivity
+                onToggled: page.profiles.overrideSensitivity = checked
+            }
+            QQC2.Slider {
+                Layout.fillWidth: true
+                Layout.minimumWidth: Kirigami.Units.gridUnit * 4
+                enabled: page.profiles.overrideSensitivity
+                from: 0.1; to: 4.0; stepSize: 0.05
+                value: page.profiles.sensitivity
+                onMoved: page.profiles.sensitivity = value
+            }
+            QQC2.SpinBox {
+                objectName: "sensitivitySpin"
+                enabled: page.profiles.overrideSensitivity
+                from: 10; to: 400; stepSize: 5; editable: true
+                value: Math.round(page.profiles.sensitivity * 100)
+                textFromValue: function (v) { return (v / 100).toFixed(2) }
+                valueFromText: function (t) { return Math.round(parseFloat(t.replace(",", ".")) * 100) || 100 }
+                onValueModified: page.profiles.sensitivity = value / 100
+            }
+        }
+
+        QQC2.CheckBox {
+            objectName: "overrideAxisCheck"
+            text: i18n("Sensitivity of each axis")
+            checked: page.profiles.overrideAxisSensitivity
+            onToggled: page.profiles.overrideAxisSensitivity = checked
+        }
+        Flow {
+            Layout.fillWidth: true
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+            Layout.leftMargin: Kirigami.Units.gridUnit
+            spacing: Kirigami.Units.largeSpacing
+            enabled: page.profiles.overrideAxisSensitivity
+            Repeater {
+                model: 6
+                delegate: RowLayout {
+                    required property int index
+                    spacing: Kirigami.Units.smallSpacing
+                    QQC2.Label { text: page.axisShort[index] }
+                    QQC2.SpinBox {
+                        objectName: "axisSensitivitySpin" + index
+                        from: 10; to: 400; stepSize: 5; editable: true
+                        value: Math.round(page.profiles.axisSensitivity[index] * 100)
+                        textFromValue: function (v) { return (v / 100).toFixed(2) }
+                        valueFromText: function (t) { return Math.round(parseFloat(t.replace(",", ".")) * 100) || 100 }
+                        onValueModified: page.profiles.setAxisSensitivityAt(index, value / 100)
+                    }
+                }
+            }
+        }
+
+        QQC2.CheckBox {
+            objectName: "overrideInvertCheck"
+            text: i18n("Which axes are inverted")
+            checked: page.profiles.overrideInvert
+            onToggled: page.profiles.overrideInvert = checked
+        }
+        Flow {
+            Layout.fillWidth: true
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+            Layout.leftMargin: Kirigami.Units.gridUnit
+            spacing: Kirigami.Units.largeSpacing
+            enabled: page.profiles.overrideInvert
+            Repeater {
+                objectName: "invertChecks"
+                model: 6
+                delegate: QQC2.CheckBox {
+                    required property int index
+                    objectName: "invertCheck" + index
+                    text: i18n("Invert %1", page.axisShort[index])
+                    checked: page.profiles.inverted[index]
+                    onToggled: page.profiles.setInvertedAt(index, checked)
+                }
+            }
+        }
+
+        RowLayout {
+            QQC2.CheckBox {
+                objectName: "overrideSwapCheck"
+                text: i18n("Swap Y and Z")
+                checked: page.profiles.overrideSwapYZ
+                onToggled: page.profiles.overrideSwapYZ = checked
+            }
+            QQC2.CheckBox {
+                objectName: "swapCheck"
+                enabled: page.profiles.overrideSwapYZ
+                text: i18n("on")
+                checked: page.profiles.swapYZ
+                onToggled: page.profiles.swapYZ = checked
+            }
+        }
+    }
+}
