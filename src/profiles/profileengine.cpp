@@ -4,9 +4,40 @@
 #include "profilestore.h"
 
 #include <QDir>
+#include <QFileInfo>
 #include <QStandardPaths>
 
-ProfileEngine::ProfileEngine(QObject *parent) : QObject(parent) {}
+ProfileEngine::ProfileEngine(QObject *parent) : QObject(parent)
+{
+    m_debounce.setSingleShot(true);
+    m_debounce.setInterval(100); // an atomic save fires several notifications
+    connect(&m_debounce, &QTimer::timeout, this, [this] {
+        reload();
+        armWatcher(); // the rename replaced the file: watch the new one
+    });
+    connect(&m_watcher, &QFileSystemWatcher::fileChanged, this, [this] { m_debounce.start(); });
+    connect(&m_watcher, &QFileSystemWatcher::directoryChanged, this, [this] { m_debounce.start(); });
+}
+
+void ProfileEngine::armWatcher()
+{
+    if (!m_watching) return;
+    const QString dir = QFileInfo(m_path).absolutePath();
+    QDir().mkpath(dir);
+    if (!m_watcher.directories().contains(dir)) m_watcher.addPath(dir);
+    if (QFileInfo::exists(m_path) && !m_watcher.files().contains(m_path)) m_watcher.addPath(m_path);
+}
+
+void ProfileEngine::setWatching(bool on)
+{
+    m_watching = on;
+    if (!on) {
+        if (!m_watcher.files().isEmpty()) m_watcher.removePaths(m_watcher.files());
+        if (!m_watcher.directories().isEmpty()) m_watcher.removePaths(m_watcher.directories());
+        return;
+    }
+    armWatcher();
+}
 
 QString ProfileEngine::defaultStorePath()
 {

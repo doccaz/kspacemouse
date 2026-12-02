@@ -23,6 +23,11 @@ public:
     /// Profile whose overrides are in effect right now, or empty.
     QString appliedProfileId() const { return m_applied; }
 
+    /// While suspended the base is live and profile changes are only remembered. Used around the KCM's
+    /// Save, so a profile's values are never written into spacenavd's config file. idle() follows.
+    void setSuspended(bool on);
+    bool isSuspended() const { return m_suspended; }
+
     /// Stop applying profiles and restore the base; idle() is emitted once that is done.
     /// Used when the daemon quits, so spacenavd is left as we found it.
     void release();
@@ -56,5 +61,5 @@ private:
     std::optional<Motion> m_expected; // what we believe spacenavd holds now; unknown after a failed write
     QString m_applied;
     int m_gen = 0;                    // bumped when the connection drops, so stale callbacks are ignored
-    bool m_busy = false, m_dirty = false, m_released = false, m_checkExternal = false;
+    bool m_busy = false, m_dirty = false, m_released = false, m_suspended = false, m_checkExternal = false;
 };

@@ -2,13 +2,19 @@
 #include "daemoncore.h"
 #include "daemondbus.h"
 #include "fakespnavserver.h"
+#include "profileapplier.h"
 #include "profileengine.h"
 
 #include <QDBusConnection>
 #include <QDir>
 #include <QFile>
 #include <QDBusInterface>
+#include <QDBusPendingCallWatcher>
+#include <QDBusPendingReply>
 #include <QDBusReply>
+#include <QProcess>
+#include <QStandardPaths>
+#include <QTemporaryDir>
 #include <QSignalSpy>
 #include <QTest>
 
@@ -20,6 +26,12 @@ public:
     QStringList names;
 public Q_SLOTS:
     void onChanged(const QString &, const QVariantMap &changed, const QStringList &) { names += changed.keys(); }
+};
+
+struct ProfileRig {
+    QTemporaryDir dir;
+    ProfileEngine engine;
+    std::unique_ptr<ProfileApplier> applier;
 };
 
 class TstDaemonDBus : public QObject
@@ -40,6 +52,7 @@ private Q_SLOTS:
     {
         QVERIFY(server.listen());
         server.config = {};
+        server.replyDelayMs = 0;
         server.config.nButtons = 15;
         server.useConfigModel();
         server.setStringReply(DevName, "SpaceMouse Test");
@@ -145,6 +158,78 @@ private Q_SLOTS:
         QVERIFY(!other.registerOn(QDBusConnection::sessionBus(), service));
     }
 
+
+    // ---- SuspendProfiles: lets the KCM save the user's own settings without a profile's values leaking in ----
+    void suspendProfilesReplyComesAfterTheBaseIsBack()
+    {
+        ProfileRig rig;
+        rig.engine.setStorePath(rig.dir.filePath(QStringLiteral("p.json")));
+        Profile p; p.id = QStringLiteral("p"); p.name = p.id; p.appIds = {QStringLiteral("app")};
+        p.motion.sensitivity = 2.5;
+        QVERIFY(rig.engine.setProfiles(ProfileSet{{p}, {}}));
+        rig.applier = std::make_unique<ProfileApplier>(core, &rig.engine);
+        dbus->setProfileEngine(&rig.engine);
+        dbus->setProfileApplier(rig.applier.get());
+        core->start();
+        QTRY_VERIFY(core->hasDevice());
+        rig.engine.setActiveWindow({QStringLiteral("app"), QStringLiteral("app"), QStringLiteral("t")});
+        QTRY_COMPARE(server.config.sens, 2.5f);
+        QTRY_VERIFY(rig.applier->isIdle());
+
+        server.replyDelayMs = 150; // spacenavd is slow: a reply sent too early would be seen
+        // Called from another process, as the KCM does (Qt short-cuts in-process calls, ignoring delayed replies).
+        const QString qdbus = QStandardPaths::findExecutable(QStringLiteral("qdbus6"));
+        if (qdbus.isEmpty()) QSKIP("qdbus6 not installed");
+        auto call = [&](const QString &arg) {
+            auto *proc = new QProcess(this);
+            proc->start(qdbus, {service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.kde.kspacemouse.Daemon.SuspendProfiles"), arg});
+            return proc;
+        };
+        QProcess *suspend = call(QStringLiteral("true"));
+        QSignalSpy done(suspend, &QProcess::finished);
+        QVERIFY(done.wait(5000));
+        QCOMPARE(suspend->readAllStandardOutput().trimmed(), QByteArray("true"));
+        QCOMPARE(server.config.sens, 1.0f); // by the time the caller hears back, the base is live...
+        QVERIFY(rig.applier->isIdle());     // ...and spacenavd has confirmed every write
+        delete suspend;
+
+        QProcess *resume = call(QStringLiteral("false"));
+        QSignalSpy done2(resume, &QProcess::finished);
+        QVERIFY(done2.wait(5000));
+        QTRY_COMPARE(server.config.sens, 2.5f);
+        delete resume;
+    }
+
+    void suspensionEndsByItselfIfTheCallerNeverResumes()
+    {
+        ProfileRig rig;
+        rig.engine.setStorePath(rig.dir.filePath(QStringLiteral("p.json")));
+        Profile p; p.id = QStringLiteral("p"); p.name = p.id; p.appIds = {QStringLiteral("app")};
+        p.motion.sensitivity = 2.5;
+        QVERIFY(rig.engine.setProfiles(ProfileSet{{p}, {}}));
+        rig.applier = std::make_unique<ProfileApplier>(core, &rig.engine);
+        dbus->setProfileApplier(rig.applier.get());
+        dbus->setSuspendTimeout(300); // the KCM may crash mid-save; profiles must come back
+        core->start();
+        QTRY_VERIFY(core->hasDevice());
+        rig.engine.setActiveWindow({QStringLiteral("app"), QStringLiteral("app"), QStringLiteral("t")});
+        QTRY_COMPARE(server.config.sens, 2.5f);
+        QDBusInterface i(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.kde.kspacemouse.Daemon"));
+        i.asyncCall(QStringLiteral("SuspendProfiles"), true);
+        QTRY_COMPARE(server.config.sens, 1.0f);
+        QTRY_COMPARE(server.config.sens, 2.5f); // timed out: the profile is back
+    }
+
+    void suspendProfilesWithoutAnApplierSaysSo()
+    {
+        QDBusInterface i(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.kde.kspacemouse.Daemon"));
+        QDBusPendingReply<bool> reply = i.asyncCall(QStringLiteral("SuspendProfiles"), true);
+        QDBusPendingCallWatcher w(reply);
+        QSignalSpy done(&w, &QDBusPendingCallWatcher::finished);
+        QVERIFY(done.wait(2000));
+        QVERIFY(!reply.isError());
+        QVERIFY(!reply.value()); // nothing to suspend
+    }
 };
 
 QTEST_GUILESS_MAIN(TstDaemonDBus)

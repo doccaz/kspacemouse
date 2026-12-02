@@ -205,6 +205,71 @@ private Q_SLOTS:
         QVERIFY(!e.lastError().isEmpty());
         QCOMPARE(e.profiles().profiles.size(), 2); // a bad file does not wipe the working set
     }
+    // ---- file watching (the KCM writes the file; the daemon follows) ----
+    void watchedEngineAdoptsAnExternalSave()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("p.json"));
+        ProfileEngine e;
+        e.setStorePath(path);
+        QVERIFY(e.reload());
+        e.setWatching(true);
+        QSignalSpy changed(&e, &ProfileEngine::profilesChanged);
+        QString err;
+        QVERIFY(ProfileStore::save(path, sample(), &err)); // another process (the KCM) writes the file
+        QTRY_COMPARE(e.profiles().profiles.size(), 2);
+        QCOMPARE(changed.count(), 1);
+        // atomic rename replaced the inode: the next save must be noticed too
+        ProfileSet more = sample();
+        more.profiles.append(prof("third", {"x"}));
+        QVERIFY(ProfileStore::save(path, more, &err));
+        QTRY_COMPARE(e.profiles().profiles.size(), 3);
+        // an in-place edit of the file that replaced the old one (not a rename) is noticed as well
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("garbage");
+        f.close();
+        QTRY_VERIFY(!e.lastError().isEmpty());
+    }
+    void watchedEngineKeepsItsSetWhenTheFileBecomesGarbage()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("p.json"));
+        QString err;
+        QVERIFY(ProfileStore::save(path, sample(), &err));
+        ProfileEngine e;
+        e.setStorePath(path);
+        QVERIFY(e.reload());
+        e.setWatching(true);
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Truncate));
+        f.write("garbage");
+        f.close();
+        QTRY_VERIFY(!e.lastError().isEmpty());
+        QCOMPARE(e.profiles().profiles.size(), 2);
+    }
+    void watchedEngineWorksBeforeTheFileOrItsFolderExists()
+    {
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("fresh/p.json"));
+        ProfileEngine e;
+        e.setStorePath(path);
+        e.setWatching(true);
+        QString err;
+        QVERIFY(ProfileStore::save(path, sample(), &err));
+        QTRY_COMPARE(e.profiles().profiles.size(), 2);
+    }
+    void watchedEngineDoesNotAnnounceItsOwnSaveTwice()
+    {
+        QTemporaryDir dir;
+        ProfileEngine e;
+        e.setStorePath(dir.filePath(QStringLiteral("p.json")));
+        e.setWatching(true);
+        QSignalSpy changed(&e, &ProfileEngine::profilesChanged);
+        QVERIFY(e.setProfiles(sample()));
+        QTest::qWait(400); // let the watcher notice the file we just wrote
+        QCOMPARE(changed.count(), 1);
+    }
     void engineKeepsWorkingSetWhenSaveFails()
     {
         ProfileEngine e;

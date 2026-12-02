@@ -61,6 +61,13 @@ void ProfileApplier::forgetDaemon()
     m_busy = m_dirty = m_checkExternal = false;
 }
 
+void ProfileApplier::setSuspended(bool on)
+{
+    if (m_suspended == on) { if (isIdle()) QTimer::singleShot(0, this, [this] { Q_EMIT idle(); }); return; }
+    m_suspended = on;
+    reconcile();
+}
+
 void ProfileApplier::release()
 {
     m_released = true;
@@ -79,7 +86,7 @@ void ProfileApplier::checkForExternalEdit()
     m_checkExternal = false;
     m_busy = true;
     const int gen = m_gen;
-    const Profile *p = m_released ? nullptr : m_engine->activeProfile();
+    const Profile *p = (m_released || m_suspended) ? nullptr : m_engine->activeProfile();
     m_core->config()->load(this, [this, gen, p](std::optional<SpnavConfig::Snapshot> snap) {
         if (gen != m_gen) return;
         if (snap && m_base && m_expected) {
@@ -111,7 +118,7 @@ void ProfileApplier::reconcile()
     if (m_checkExternal && m_base && m_expected) { checkForExternalEdit(); return; }
     m_checkExternal = false;
 
-    const Profile *p = m_released ? nullptr : m_engine->activeProfile();
+    const Profile *p = (m_released || m_suspended) ? nullptr : m_engine->activeProfile();
 
     if (!m_base) {
         if (!overrides(p)) { m_applied = p ? p->id : QString(); Q_EMIT idle(); return; } // nothing to change, so no base needed

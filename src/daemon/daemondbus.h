@@ -4,10 +4,15 @@
 #include "profileengine.h"
 
 #include <QDBusConnection>
+#include <QDBusContext>
+#include <QDBusMessage>
+#include <QTimer>
 #include <QObject>
 
 /// Exposes DaemonCore on the session bus as org.kde.kspacemouse.Daemon at /KSpaceMouse.
-class DaemonDBus : public QObject
+class ProfileApplier;
+
+class DaemonDBus : public QObject, public QDBusContext
 {
     Q_OBJECT
     Q_CLASSINFO("D-Bus Interface", "org.kde.kspacemouse.Daemon")
@@ -35,16 +40,24 @@ public:
     QString activeProfile() const { return m_engine ? m_engine->activeProfileId() : QString(); }
     QStringList activeWindow() const;
     void setProfileEngine(ProfileEngine *engine);
+    void setProfileApplier(ProfileApplier *applier) { m_applier = applier; }
+    void setSuspendTimeout(int ms) { m_suspendTimer.setInterval(ms); }
     void setPaused(bool p) { m_core->setPaused(p); }
 
 public Q_SLOTS:
     Q_SCRIPTABLE void Reconnect() { m_core->reconnect(); }
     /// Called by the KWin tracker script whenever the focused window (or its title) changes.
     Q_SCRIPTABLE void ActiveWindowChanged(const QString &appId, const QString &windowClass, const QString &title);
+    /// Put the user's own settings live (true) or let profiles apply again (false). The reply follows
+    /// once spacenavd really holds the base, so a caller can save right after. Suspension ends by itself
+    /// after a timeout in case the caller dies. Returns false if profiles are not available.
+    Q_SCRIPTABLE bool SuspendProfiles(bool suspend);
 
 private:
     void notify(const QVariantMap &changed);
     DaemonCore *m_core;
     ProfileEngine *m_engine = nullptr;
+    ProfileApplier *m_applier = nullptr;
+    QTimer m_suspendTimer;
     QDBusConnection m_bus;
 };

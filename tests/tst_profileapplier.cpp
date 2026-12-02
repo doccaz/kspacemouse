@@ -270,6 +270,53 @@ private Q_SLOTS:
         QCOMPARE(server.config.sens, 1.0f);
     }
 
+    void suspendingRestoresTheBaseAndResumingReappliesTheProfile()
+    {
+        connectCore();
+        Profile p = profile(QStringLiteral("p"), QStringLiteral("app"));
+        p.motion.sensitivity = 2.5;
+        setProfiles({p});
+        engine->setActiveWindow(win(QStringLiteral("app")));
+        QTRY_COMPARE(server.config.sens, 2.5f);
+        QTRY_VERIFY(settled());
+        QSignalSpy idle(applier, &ProfileApplier::idle);
+        applier->setSuspended(true); // e.g. the KCM is about to save the user's own settings
+        QTRY_VERIFY(idle.count() >= 1);
+        QCOMPARE(server.config.sens, 1.0f);
+        QVERIFY(applier->isSuspended());
+        applier->setSuspended(false);
+        QTRY_COMPARE(server.config.sens, 2.5f);
+        QTRY_VERIFY(settled());
+    }
+
+    void focusChangesWhileSuspendedAreRememberedNotApplied()
+    {
+        connectCore();
+        Profile p = profile(QStringLiteral("p"), QStringLiteral("app"));
+        p.motion.sensitivity = 2.5;
+        setProfiles({p});
+        applier->setSuspended(true);
+        engine->setActiveWindow(win(QStringLiteral("app")));
+        QTest::qWait(200);
+        QCOMPARE(server.config.sens, 1.0f);
+        applier->setSuspended(false); // the window is still focused: now it applies
+        QTRY_COMPARE(server.config.sens, 2.5f);
+    }
+
+    void suspendingTwiceOrWithNothingAppliedIsHarmless()
+    {
+        connectCore();
+        QSignalSpy idle(applier, &ProfileApplier::idle);
+        applier->setSuspended(true);
+        applier->setSuspended(true);
+        QTRY_VERIFY(idle.count() >= 1);
+        applier->setSuspended(false);
+        applier->setSuspended(false);
+        QTest::qWait(100);
+        QVERIFY(settled());
+        QCOMPARE(server.config.sens, 1.0f);
+    }
+
     void failedWritesDoNotWedgeTheApplier()
     {
         connectCore();

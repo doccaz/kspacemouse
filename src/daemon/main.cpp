@@ -80,9 +80,11 @@ int main(int argc, char **argv)
     engine.setStorePath(parser.isSet(profilesOpt) ? parser.value(profilesOpt) : ProfileEngine::defaultStorePath());
     if (!engine.reload()) qWarning("profiles: %s (continuing without profiles)", qPrintable(engine.lastError()));
 
+    engine.setWatching(true); // the KCM edits profiles.json; follow it
     ProfileApplier applier(&core, &engine);
     DaemonDBus dbus(&core);
     dbus.setProfileEngine(&engine);
+    dbus.setProfileApplier(&applier);
     if (!dbus.exportObject(QDBusConnection::sessionBus())) {
         qWarning("could not export /KSpaceMouse on the session bus");
     }
