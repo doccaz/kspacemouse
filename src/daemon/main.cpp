@@ -2,7 +2,11 @@
 #include "daemoncore.h"
 #include "daemondbus.h"
 #include "kwintracker.h"
+#include "profileapplier.h"
 #include "profileengine.h"
+
+#include <QEventLoop>
+#include <QTimer>
 
 #include <KAboutData>
 #include <KDBusService>
@@ -76,6 +80,7 @@ int main(int argc, char **argv)
     engine.setStorePath(parser.isSet(profilesOpt) ? parser.value(profilesOpt) : ProfileEngine::defaultStorePath());
     if (!engine.reload()) qWarning("profiles: %s (continuing without profiles)", qPrintable(engine.lastError()));
 
+    ProfileApplier applier(&core, &engine);
     DaemonDBus dbus(&core);
     dbus.setProfileEngine(&engine);
     if (!dbus.exportObject(QDBusConnection::sessionBus())) {
@@ -144,6 +149,17 @@ int main(int argc, char **argv)
     KSignalHandler::self()->watchSignal(SIGINT);
     QObject::connect(KSignalHandler::self(), &KSignalHandler::signalReceived, &app, &QApplication::quit);
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &tracker, &KWinTracker::stop);
+    // Leave spacenavd as we found it: put the user's own settings back before exiting (bounded wait).
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &app, [&applier] {
+        QEventLoop loop;
+        QTimer limit;
+        limit.setSingleShot(true);
+        QObject::connect(&limit, &QTimer::timeout, &loop, &QEventLoop::quit);
+        QObject::connect(&applier, &ProfileApplier::idle, &loop, &QEventLoop::quit);
+        applier.release();
+        limit.start(1000);
+        loop.exec();
+    });
 
     updateTray(&tray, statusAction, profileAction, core, engine);
     core.start();

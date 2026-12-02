@@ -43,6 +43,10 @@ add_test(NAME tst_profiles COMMAND tst_profiles)
 # The test tables use plain string literals for brevity; the library itself stays strict.
 target_compile_options(tst_profiles PRIVATE -UQT_NO_CAST_FROM_ASCII -UQT_NO_CAST_FROM_BYTEARRAY)
 
+add_executable(tst_profileapplier tst_profileapplier.cpp)
+target_link_libraries(tst_profileapplier PRIVATE fakespnavserver kspacemouse_daemoncore Qt6::Test)
+add_test(NAME tst_profileapplier COMMAND tst_profileapplier)
+
 add_executable(tst_kwintracker tst_kwintracker.cpp)
 target_link_libraries(tst_kwintracker PRIVATE kspacemouse_daemoncore Qt6::Test Qt6::DBus)
 if(DBUS_RUN_SESSION)
