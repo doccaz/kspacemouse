@@ -92,10 +92,24 @@ void SpnavClient::onReadyRead()
 {
     m_buf += m_sock.readAll();
     if (m_handshaking) {
-        if (m_buf.size() < 4) return;
-        qint32 cmd;
-        std::memcpy(&cmd, m_buf.constData(), 4);
-        m_buf.remove(0, 4);
+        // spacenavd starts streaming device events to a new client at once, so with the puck moving
+        // whole 32-byte packets can precede the 4-byte reply. Tell them apart by the reply's tag.
+        qint32 cmd = 0;
+        bool gotReply = false;
+        while (!gotReply) {
+            if (m_buf.size() < 4) return;
+            std::memcpy(&cmd, m_buf.constData(), 4);
+            if ((quint32(cmd) & ~0xffu) == (ReqTag | ChangeProto)) {
+                m_buf.remove(0, 4);
+                gotReply = true;
+            } else {
+                if (m_buf.size() < PacketSize) return; // wait for the rest of the event packet
+                Packet p;
+                std::memcpy(p.data(), m_buf.constData(), PacketSize);
+                m_buf.remove(0, PacketSize);
+                handlePacket(p);
+            }
+        }
         m_handshakeTimer.stop();
         m_handshaking = false;
         m_proto = cmd & 0xff;

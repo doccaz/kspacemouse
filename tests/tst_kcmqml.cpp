@@ -12,6 +12,9 @@
 #include <QQmlEngine>
 #include <QQuickItem>
 #include <QQuickView>
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QQuaternion>
 #include <QSignalSpy>
 #include <QVector3D>
@@ -489,6 +492,16 @@ private Q_SLOTS:
         auto *cam = view->rootObject()->findChild<QObject *>(QStringLiteral("deviceCamera"));
         QTRY_VERIFY(cam = view->rootObject()->findChild<QObject *>(QStringLiteral("deviceCamera")));
         QCOMPARE(cam->property("fieldOfViewOrientation").toInt(), 1); // PerspectiveCamera.Horizontal
+    }
+
+    void moduleIsCalled3DMouseInEveryLanguage()
+    {
+        QFile f(QStringLiteral(KCM_QML_DIR) + QStringLiteral("/../kcm_kspacemouse.json"));
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        const auto plugin = QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("KPlugin")).toObject();
+        QCOMPARE(plugin.value(QStringLiteral("Name")).toString(), QStringLiteral("3D Mouse"));
+        for (const QString &key : plugin.keys())
+            QVERIFY2(!key.startsWith(QLatin1String("Name[")), qPrintable(key + QStringLiteral(" renames the module")));
     }
 
     void rendersScreenshotWhenAsked()

@@ -22,6 +22,8 @@ public:
     void stopListening(); // close the socket and drop the client (daemon "goes away")
     QString path() const { return m_server.fullServerName(); }
 
+    int eventsBeforeHandshake = 0; // motion packets the daemon streams to a new client ahead of the reply
+    int replyDelayMs = 0;          // delay before answering any request
     int handshakeDelayMs = 0;      // delay before answering the handshake
     int protocolVersion = 1;       // value echoed in handshake; 0 => never answer (old daemon)
     Handler handler;               // default: echo data, status 0

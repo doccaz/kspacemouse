@@ -49,6 +49,7 @@ void FakeSpnavServer::onReadyRead()
         if (m_buf.size() < 4) return;
         m_handshakeDone = true; // first 4 bytes are the protocol-change cmd
         m_buf.remove(0, 4);
+        for (int i = 0; i < eventsBeforeHandshake; ++i) sendMotion(i + 1, 0, 0, 0, 0, 0, 16);
         if (protocolVersion > 0) {
             qint32 cmd = qint32(ReqTag | ChangeProto) | protocolVersion;
             QLocalSocket *sock = m_client;
@@ -93,7 +94,11 @@ void FakeSpnavServer::reply(quint32 req, const std::array<qint32, 7> &d)
     qint32 raw[8];
     raw[0] = qint32(ReqTag | req);
     for (int i = 0; i < 7; ++i) raw[i + 1] = d[i];
-    m_client->write(reinterpret_cast<const char *>(raw), PacketSize);
+    QLocalSocket *sock = m_client;
+    QByteArray bytes(reinterpret_cast<const char *>(raw), PacketSize);
+    auto send = [sock, bytes] { sock->write(bytes); sock->flush(); }; // on the wire now, as the real daemon does
+    if (replyDelayMs > 0) QTimer::singleShot(replyDelayMs, sock, send);
+    else send();
 }
 
 void FakeSpnavServer::setStringReply(quint32 req, const QByteArray &text)

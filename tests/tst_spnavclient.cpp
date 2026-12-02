@@ -24,6 +24,8 @@ private Q_SLOTS:
         server.handler = nullptr;
         server.protocolVersion = 1;
         server.handshakeDelayMs = 0;
+        server.replyDelayMs = 0;
+        server.eventsBeforeHandshake = 0;
         client = new SpnavClient(this);
     }
     void cleanup() { delete client; client = nullptr; }
@@ -55,6 +57,36 @@ private Q_SLOTS:
         client->connectToDaemon(server.path());
         QVERIFY(spy.wait(3000));
         QCOMPARE(client->protocolVersion(), 1);
+    }
+
+    void deviceEventsStreamedBeforeTheHandshakeReplyDoNotConfuseNegotiation()
+    {
+        // spacenavd starts sending events to a new client at once; with the puck moving, whole packets
+        // precede the 4-byte reply. They must be delivered as events, and the reply still found.
+        server.eventsBeforeHandshake = 5;
+        QSignalSpy motion(client, &SpnavClient::motion);
+        QSignalSpy spy(client, &SpnavClient::connected);
+        client->connectToDaemon(server.path());
+        QVERIFY(spy.wait(2000));
+        QCOMPARE(client->protocolVersion(), 1);
+        QTRY_COMPARE(motion.count(), 5);
+        QCOMPARE(motion.at(4).at(0).toInt(), 5);
+        // and requests work afterwards
+        std::optional<SpnavResponse> got;
+        client->request(GcfgSens, {3, 0, 0, 0, 0, 0, 0}, this, [&](const SpnavResponse &r) { got = r; });
+        QTRY_VERIFY(got.has_value());
+        QVERIFY(got->ok);
+    }
+
+    void requestsStillTimeOutWhenTheDaemonReallyIsSilent()
+    {
+        connectClient();
+        client->setRequestTimeout(100);
+        server.setStringReply(DevName, ""); // test hook: the fake stays silent
+        std::optional<SpnavStringResponse> got;
+        client->requestString(DevName, this, [&](const SpnavStringResponse &r) { got = r; });
+        QTRY_VERIFY(got.has_value());
+        QVERIFY(!got->ok);
     }
 
     void oldDaemonFallsBackToProtocol0()
