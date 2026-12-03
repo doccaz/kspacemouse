@@ -146,10 +146,14 @@ ColumnLayout {
     readonly property var setNames: tree ? tree.categories.map(c => c.name) : []
     property string chosenSet: ""
     readonly property string currentSet: setNames.indexOf(chosenSet) >= 0 ? chosenSet : (tree && setNames.indexOf(tree.activeSet) >= 0 ? tree.activeSet : (setNames.length > 0 ? setNames[0] : ""))
-    // Every command of the application, as "Category: Label", after the entry that means "no command".
+    // Every command of the application after the entry that means "no command": the current context's own first, with
+    // plain labels, then the other contexts' as "Category: Label".
     readonly property var commandEntries: {
         const out = [{text: i18n("Reset the view (default)"), category: "", id: ""}]
-        if (tree) for (const c of tree.categories) for (const cmd of c.commands) out.push({text: c.name + ": " + cmd.label, category: c.name, id: cmd.id})
+        if (tree) {
+            for (const c of tree.categories) if (c.name === currentSet) for (const cmd of c.commands) out.push({text: cmd.label, category: c.name, id: cmd.id})
+            for (const c of tree.categories) if (c.name !== currentSet) for (const cmd of c.commands) out.push({text: c.name + ": " + cmd.label, category: c.name, id: cmd.id})
+        }
         return out
     }
     function boundEntry(button) {

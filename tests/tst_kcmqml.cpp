@@ -565,14 +565,14 @@ private Q_SLOTS:
         teachTheBridgeOnshapesCommands(*rig);
         QTRY_VERIFY(commandCombo(1));
         QTRY_VERIFY(commandCombo(1)->property("count").toInt() == 4);
-        // entries are "Category: Label" in tree order: 1 Sketch: Line, 2 Part Studio: Extrude, 3 Part Studio: Fillet
-        choose(commandCombo(1), 3);
+        // the context's own commands come first: 1 Extrude, 2 Fillet, then the others as "Category: Label" (3 Sketch: Line)
+        choose(commandCombo(1), 2);
         QTRY_VERIFY(rig->bridge->buttonBindings().get(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 1).has_value());
         const auto b = *rig->bridge->buttonBindings().get(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 1);
         QCOMPARE(b.category, QStringLiteral("Part Studio"));
         QCOMPARE(b.baseId, QStringLiteral("fillet"));
         QVERIFY(!rig->bridge->buttonBindings().get(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 0)); // the other button is untouched
-        QTRY_COMPARE(commandCombo(1)->property("currentIndex").toInt(), 3); // and the page shows it from the daemon's answer
+        QTRY_COMPARE(commandCombo(1)->property("currentIndex").toInt(), 2); // and the page shows it from the daemon's answer
 
         choose(commandCombo(1), 0);
         QTRY_VERIFY(rig->bridge->buttonBindings().isEmpty());
@@ -587,7 +587,7 @@ private Q_SLOTS:
         selectBridgeTab();
         teachTheBridgeOnshapesCommands(*rig);
         QTRY_VERIFY(commandCombo(0) && commandCombo(0)->property("count").toInt() == 4);
-        choose(commandCombo(0), 2); // Part Studio context: Extrude
+        choose(commandCombo(0), 1); // Part Studio context: Extrude (its own commands are listed first)
         QTRY_VERIFY(rig->bridge->buttonBindings().get(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 0).has_value());
         auto *sets = byName("buttonSetCombo");
         QVERIFY(sets->setProperty("currentIndex", 0)); // Sketch
@@ -608,7 +608,36 @@ private Q_SLOTS:
         teachTheBridgeOnshapesCommands(*rig);
         QTRY_VERIFY(commandCombo(0) && commandCombo(0)->property("count").toInt() == 4);
         rig->bridge->setButton(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 0, CommandRef{QStringLiteral("Part Studio"), QStringLiteral("extrude")});
-        QTRY_COMPARE(commandCombo(0)->property("currentIndex").toInt(), 2);
+        QTRY_COMPARE(commandCombo(0)->property("currentIndex").toInt(), 1);
+    }
+
+    QString entryText(QQuickItem *combo, int i)
+    {
+        QString text;
+        QMetaObject::invokeMethod(combo, "textAt", Q_RETURN_ARG(QString, text), Q_ARG(int, i));
+        return text;
+    }
+
+    void bridgeTabListsTheContextsOwnCommandsFirstAndPlain()
+    {
+        NEED_BUS();
+        auto rig = startBridgeDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->bridgeAvailable());
+        selectBridgeTab();
+        teachTheBridgeOnshapesCommands(*rig);
+        QTRY_VERIFY(commandCombo(0) && commandCombo(0)->property("count").toInt() == 4);
+        // context Part Studio: its commands without a prefix, then the others with their category
+        QCOMPARE(entryText(commandCombo(0), 1), QStringLiteral("Extrude"));
+        QCOMPARE(entryText(commandCombo(0), 2), QStringLiteral("Fillet"));
+        QCOMPARE(entryText(commandCombo(0), 3), QStringLiteral("Sketch: Line"));
+        // switch to Sketch: now Line is first and plain, the Part Studio ones are prefixed
+        auto *sets = byName("buttonSetCombo");
+        QVERIFY(sets->setProperty("currentIndex", 0));
+        QMetaObject::invokeMethod(sets, "activated", Q_ARG(int, 0));
+        QTRY_COMPARE(entryText(commandCombo(0), 1), QStringLiteral("Line"));
+        QCOMPARE(entryText(commandCombo(0), 2), QStringLiteral("Part Studio: Extrude"));
+        QCOMPARE(entryText(commandCombo(0), 3), QStringLiteral("Part Studio: Fillet"));
     }
 
     void bridgeTabCanRestoreTheDefaults()
