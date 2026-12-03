@@ -21,23 +21,28 @@ View3D {
         antialiasingQuality: SceneEnvironment.High
     }
 
+    function syncView() {
+        if (navigator) navigator.viewRotation = camera.rotation // push/pull, left/right and up/down follow the camera
+    }
+    onNavigatorChanged: syncView()
+
     PerspectiveCamera {
         id: camera
-        position: Qt.vector3d(2.1, 2.0, 5.4) // off-axis, so all three arrows are visible at rest
-        clipNear: 1; clipFar: 50
-        Component.onCompleted: lookAt(Qt.vector3d(0, 0, 0))
+        position: view.navigator ? view.navigator.cameraPosition : Qt.vector3d(2.1, 2.0, 5.4) // off-axis, so all three arrows are visible at rest
+        clipNear: 1; clipFar: 80
+        Component.onCompleted: { lookAt(Qt.vector3d(0, 0, 0)); view.syncView() }
+
+        // A grid wall that always faces the camera and lies beyond anywhere the object can go, so the cube is
+        // never cut by it or drawn behind it (see ViewNavigator.backdropDistance).
+        Model {
+            objectName: "backdropGrid"
+            position: Qt.vector3d(0, 0, -(view.navigator ? view.navigator.backdropDistance : 24))
+            geometry: GridGeometry { horizontalLines: 25; verticalLines: 25; horizontalStep: 2.4; verticalStep: 2.4 }
+            materials: DefaultMaterial { lighting: DefaultMaterial.NoLighting; diffuseColor: "#454b52" }
+        }
     }
     DirectionalLight { eulerRotation: Qt.vector3d(-35, -35, 0); brightness: 1.1; ambientColor: "#303030" }
     DirectionalLight { eulerRotation: Qt.vector3d(20, 150, 0); brightness: 0.5 }
-
-    // Floor grid for a sense of orientation and depth. It lies below anywhere the object can sink to
-    // (see ViewNavigator.floorY), so the object never cuts through it, and it is large enough to fill the view.
-    Model {
-        objectName: "floorGrid"
-        position: Qt.vector3d(0, view.navigator ? view.navigator.floorY : -6.5, 0)
-        geometry: GridGeometry { horizontalLines: 41; verticalLines: 41; horizontalStep: 1.0; verticalStep: 1.0 }
-        materials: DefaultMaterial { lighting: DefaultMaterial.NoLighting; diffuseColor: "#4a5057" }
-    }
 
     component Arrow: Node {
         id: arrow

@@ -253,7 +253,7 @@ KCM.SimpleKCM {
                     Layout.fillWidth: true
                     Layout.preferredWidth: Kirigami.Units.gridUnit * 10
                     wrapMode: Text.WordWrap
-                    text: i18n("Fly the test object with the puck, as a CAD program would: push to move it, tilt and twist to turn it. If something moves the wrong way, flip it with Invert on the Motion tab.")
+                    text: i18n("Fly the test object with the puck, as a CAD program would: slide the puck to move it across the screen, push and pull to send it further away or bring it closer, tilt and twist to turn it. If something moves the wrong way, flip it with Invert on the Motion tab.")
                 }
                 RowLayout {
                     Layout.fillWidth: true
@@ -293,7 +293,7 @@ KCM.SimpleKCM {
                     }
                     QQC2.Label {
                         opacity: 0.7
-                        text: i18n("Position %1, %2, %3", navigator.position.x.toFixed(1), navigator.position.y.toFixed(1), navigator.position.z.toFixed(1))
+                        text: i18n("Right %1, up %2, closer %3", navigator.viewPosition.x.toFixed(1), navigator.viewPosition.y.toFixed(1), navigator.viewPosition.z.toFixed(1))
                     }
                 }
             }

@@ -363,7 +363,7 @@ private Q_SLOTS:
         const auto p = nav->property("position").value<QVector3D>();
         QCOMPARE(p.x(), float(speed * 0.1));
         QCOMPARE(p.y(), float(speed * 0.05));
-        QCOMPARE(p.z(), float(-speed * 0.1));
+        QCOMPARE(p.z(), float(-speed * nav->property("depthSpeedFactor").toDouble() * 0.1)); // depth moves faster
     }
 
     void navigatorRotatesAndResets()
@@ -403,18 +403,103 @@ private Q_SLOTS:
         }
     }
 
-    void theFloorIsBelowEverywhereTheObjectCanGo()
+    void theBackdropIsBehindEverywhereTheObjectCanGo()
     {
-        // The test object (arrows included) reaches `objectRadius` from its centre and its centre is kept within
-        // +-limit. The floor grid must lie below even the lowest the object can sink, or it would cut through it
-        // and draw over the part that went under.
+        // The grid is a wall that always faces the camera. Seen from the camera, the farthest the object (arrows
+        // included) can get is cameraDistance + depthFar + objectRadius; the wall must be beyond that.
         std::unique_ptr<QObject> nav(makeNavigator());
         QVERIFY(nav);
-        const double limit = nav->property("limit").toDouble();
-        const double radius = nav->property("objectRadius").toDouble();
-        const double floorY = nav->property("floorY").toDouble();
-        QVERIFY2(radius > 2.0, "the arrows reach about 2.9 units from the centre");
-        QVERIFY2(floorY < -(limit + radius), qPrintable(QStringLiteral("floor %1 vs lowest reach %2").arg(floorY).arg(-(limit + radius))));
+        const double reach = nav->property("cameraDistance").toDouble() + nav->property("depthFar").toDouble()
+                           + nav->property("objectRadius").toDouble();
+        const double wall = nav->property("backdropDistance").toDouble();
+        QVERIFY2(wall > reach, qPrintable(QStringLiteral("backdrop at %1, farthest object point at %2").arg(wall).arg(reach)));
+        QVERIFY(nav->property("depthFar").toDouble() >= 10.0); // pushing away has real range now
+    }
+
+    // ---- motion follows the view: push/pull is depth, left/right and up/down are the screen's ----
+    static QQuaternion yaw(float degrees) { return QQuaternion::fromAxisAndAngle(0, 1, 0, degrees); }
+
+    void pushAndPullMoveAlongTheViewAxisWhateverWayTheCameraLooks()
+    {
+        std::unique_ptr<QObject> nav(makeNavigator());
+        QVERIFY(nav);
+        nav->setProperty("viewRotation", yaw(90)); // the camera is turned a quarter: its +z (towards the viewer) is world +x
+        const double speed = nav->property("moveSpeed").toDouble() * nav->property("depthSpeedFactor").toDouble();
+        nav->setProperty("motion", motion(0, 0, 1, 0, 0, 0)); // pull: closer
+        QMetaObject::invokeMethod(nav.get(), "step", Q_ARG(QVariant, 0.1));
+        const auto p = nav->property("position").value<QVector3D>();
+        QVERIFY2(qAbs(p.x() - float(speed * 0.1)) < 1e-4f, qPrintable(QString::number(p.x())));
+        QVERIFY(qAbs(p.y()) < 1e-4f && qAbs(p.z()) < 1e-4f);
+    }
+
+    void sidewaysAndUpwardsMotionAreTheScreensToo()
+    {
+        std::unique_ptr<QObject> nav(makeNavigator());
+        QVERIFY(nav);
+        nav->setProperty("viewRotation", yaw(90)); // camera right = world -z
+        nav->setProperty("motion", motion(1, 0, 0, 0, 0, 0));
+        const double speed = nav->property("moveSpeed").toDouble();
+        QMetaObject::invokeMethod(nav.get(), "step", Q_ARG(QVariant, 0.1));
+        auto p = nav->property("position").value<QVector3D>();
+        QVERIFY2(qAbs(p.z() + float(speed * 0.1)) < 1e-4f && qAbs(p.x()) < 1e-4f, qPrintable(QString::number(p.z())));
+        nav->setProperty("viewRotation", QQuaternion::fromAxisAndAngle(1, 0, 0, -90)); // looking straight down: camera up = world -z
+        QMetaObject::invokeMethod(nav.get(), "reset");
+        nav->setProperty("motion", motion(0, 1, 0, 0, 0, 0));
+        QMetaObject::invokeMethod(nav.get(), "step", Q_ARG(QVariant, 0.1));
+        p = nav->property("position").value<QVector3D>();
+        QVERIFY2(qAbs(p.z() + float(speed * 0.1)) < 1e-4f && qAbs(p.y()) < 1e-4f, qPrintable(QString::number(p.z())));
+    }
+
+    void rotationAxesFollowTheViewToo()
+    {
+        std::unique_ptr<QObject> nav(makeNavigator());
+        QVERIFY(nav);
+        nav->setProperty("viewRotation", yaw(90)); // camera x axis = world -z
+        nav->setProperty("turnSpeed", 90.0);
+        nav->setProperty("motion", motion(0, 0, 0, 1, 0, 0)); // tilt forward/back: about the camera's x axis
+        for (int i = 0; i < 10; ++i) QMetaObject::invokeMethod(nav.get(), "step", Q_ARG(QVariant, 0.1));
+        const auto q = nav->property("rotation").value<QQuaternion>();
+        const QQuaternion expected = QQuaternion::fromAxisAndAngle(0, 0, -1, 90); // 90 degrees about world -z
+        for (const QVector3D probe : {QVector3D(1, 0, 0), QVector3D(0, 1, 0), QVector3D(0.3f, 0.5f, 0.7f)})
+            QVERIFY((q.rotatedVector(probe) - expected.rotatedVector(probe)).length() < 1e-3f);
+    }
+
+    void thePositionReadoutIsInTheCamerasTerms()
+    {
+        std::unique_ptr<QObject> nav(makeNavigator());
+        QVERIFY(nav);
+        nav->setProperty("viewRotation", yaw(90)); // world +x is the camera's towards-the-viewer axis
+        nav->setProperty("position", QVector3D(2, 0, 0));
+        const auto v = nav->property("viewPosition").value<QVector3D>();
+        QVERIFY2(qAbs(v.z() - 2.0f) < 1e-4f && qAbs(v.x()) < 1e-4f && qAbs(v.y()) < 1e-4f,
+                 qPrintable(QStringLiteral("%1,%2,%3").arg(v.x()).arg(v.y()).arg(v.z())));
+    }
+
+    void depthHasALongRangeAndStopsAtTheEnds()
+    {
+        std::unique_ptr<QObject> nav(makeNavigator());
+        QVERIFY(nav);
+        const double far = nav->property("depthFar").toDouble(), near = nav->property("depthNear").toDouble();
+        nav->setProperty("motion", motion(0, 0, -1, 0, 0, 0)); // push away for a long time
+        for (int i = 0; i < 600; ++i) QMetaObject::invokeMethod(nav.get(), "step", Q_ARG(QVariant, 0.1));
+        QCOMPARE(nav->property("position").value<QVector3D>().z(), float(-far));
+        nav->setProperty("motion", motion(0, 0, 1, 0, 0, 0));
+        for (int i = 0; i < 600; ++i) QMetaObject::invokeMethod(nav.get(), "step", Q_ARG(QVariant, 0.1));
+        QCOMPARE(nav->property("position").value<QVector3D>().z(), float(near));
+        QVERIFY(far > near * 3); // far more room to go away than to come close: the camera is in the way
+    }
+
+    void limitsAreAppliedInViewSpaceNotWorldSpace()
+    {
+        std::unique_ptr<QObject> nav(makeNavigator());
+        QVERIFY(nav);
+        nav->setProperty("viewRotation", yaw(90));
+        const double far = nav->property("depthFar").toDouble();
+        nav->setProperty("motion", motion(0, 0, -1, 0, 0, 0)); // away from the camera = world -x here
+        for (int i = 0; i < 600; ++i) QMetaObject::invokeMethod(nav.get(), "step", Q_ARG(QVariant, 0.1));
+        const auto p = nav->property("position").value<QVector3D>();
+        QVERIFY2(qAbs(p.x() + float(far)) < 1e-3f, qPrintable(QString::number(p.x())));
+        QVERIFY(qAbs(p.z()) < 1e-3f);
     }
 
     void navigatorIgnoresStallsAndStaysInView()
@@ -479,7 +564,7 @@ private Q_SLOTS:
         if (loader->property("status").toInt() != 1 /* Ready */) QSKIP("Qt Quick 3D is not usable in this environment");
         auto *scene = loader->property("item").value<QObject *>();
         QVERIFY(scene);
-        QVERIFY(scene->findChild<QObject *>(QStringLiteral("floorGrid")));
+        QVERIFY(scene->findChild<QObject *>(QStringLiteral("backdropGrid")));
         for (const char *n : {"axisLabelX", "axisLabelY", "axisLabelZ"})
             QVERIFY2(scene->findChild<QObject *>(QString::fromLatin1(n)), n);
         QCOMPARE(scene->findChild<QObject *>(QStringLiteral("axisLabelY"))->property("text").toString(), QStringLiteral("Y"));
