@@ -4,6 +4,7 @@
 add_subdirectory(core)
 add_subdirectory(profiles)
 add_subdirectory(bridge)
+add_subdirectory(actions)
 add_subdirectory(daemon)
 add_subdirectory(model)
 add_subdirectory(kcm)

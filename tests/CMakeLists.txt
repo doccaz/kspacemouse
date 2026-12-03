@@ -103,6 +103,14 @@ add_executable(tst_commandtree tst_commandtree.cpp)
 target_link_libraries(tst_commandtree PRIVATE kspacemouse_bridge Qt6::Test)
 add_test(NAME tst_commandtree COMMAND tst_commandtree)
 
+add_executable(tst_action tst_action.cpp)
+target_link_libraries(tst_action PRIVATE kspacemouse_actions Qt6::Test)
+add_test(NAME tst_action COMMAND tst_action)
+
+add_executable(tst_actionengine tst_actionengine.cpp)
+target_link_libraries(tst_actionengine PRIVATE fakespnavserver kspacemouse_daemoncore kspacemouse_actions Qt6::Test)
+add_test(NAME tst_actionengine COMMAND tst_actionengine)
+
 add_executable(tst_kwintracker tst_kwintracker.cpp)
 target_link_libraries(tst_kwintracker PRIVATE kspacemouse_daemoncore Qt6::Test Qt6::DBus)
 if(DBUS_RUN_SESSION)

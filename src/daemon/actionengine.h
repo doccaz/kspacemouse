@@ -1,0 +1,65 @@
+// SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+#pragma once
+#include "action.h"
+#include "daemoncore.h"
+#include "inputsender.h"
+
+#include <QHash>
+#include <QObject>
+#include <QSet>
+#include <functional>
+
+/// Turns raw button presses into desktop input. One router decides who acts on a press:
+///  - a page the web bridge is driving owns the buttons (see setBridgeOwnsButtons);
+///  - a button spacenavd binds itself (a built-in action or a key) is left to spacenavd, which already consumes it;
+///  - otherwise the action configured for the button runs, if any.
+/// Whatever is held is released when the button comes up, the daemon pauses, the device goes away, the configuration
+/// changes, or the engine is destroyed, so no modifier is ever left stuck. A key used by several held buttons stays
+/// down until the last of them lets go.
+class ActionEngine : public QObject
+{
+    Q_OBJECT
+public:
+    ActionEngine(DaemonCore *core, InputSender *sender, QObject *parent = nullptr);
+    ~ActionEngine() override;
+
+    static QString defaultSettingsPath();
+    void setSettingsPath(const QString &path) { m_settingsPath = path; }
+    /// Reads the saved actions (nothing is created on disk by loading).
+    void load();
+    /// True while a page the bridge is driving should get the buttons instead.
+    void setBridgeOwnsButtons(std::function<bool()> owns) { m_bridgeOwns = std::move(owns); }
+
+    const ActionBindings &bindings() const { return m_bindings; }
+    bool setAction(int button, const Action &action); ///< saved at once; false if invalid or unchanged
+    bool clearAction(int button);
+
+    /// Do we know which buttons spacenavd binds itself? Nothing is sent before that, so no press fires twice.
+    bool ready() const { return m_boundKnown; }
+    /// Why input cannot be sent (empty when it can, or when nothing has been tried yet).
+    QString error() const { return m_error; }
+
+    void releaseAll();
+
+Q_SIGNALS:
+    void changed();
+
+private:
+    void onRawButton(int button, bool pressed);
+    void reloadSpacenavdBindings();
+    void down(int code);
+    void up(int code);
+    void save() const;
+
+    DaemonCore *m_core;
+    InputSender *m_sender;
+    ActionBindings m_bindings;
+    std::function<bool()> m_bridgeOwns;
+    QSet<int> m_spacenavdBound;
+    QHash<int, Action> m_held;   ///< button -> the hold action it is keeping down
+    QHash<int, int> m_downCount; ///< key code -> how many held actions need it down
+    QString m_settingsPath, m_error;
+    bool m_boundKnown = false;
+    int m_generation = 0;
+};

@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 #include "daemoncore.h"
+#include "actionengine.h"
 #include "bridgeservice.h"
 #include "daemondbus.h"
 #include "fakespnavserver.h"
@@ -21,6 +22,13 @@
 #include <QTest>
 
 using namespace Spnav;
+
+struct NullSender : InputSender {
+    bool available() override { return true; }
+    QString error() const override { return QString(); }
+    void press(int) override {}
+    void release(int) override {}
+};
 
 struct PropertiesListener : QObject {
     Q_OBJECT
@@ -347,6 +355,53 @@ private Q_SLOTS:
         QDBusReply<bool> none = i.call(QStringLiteral("UseSuggestedButtons"), QStringLiteral("Onshape")); // its commands were never seen
         QVERIFY(none.isValid() && !none.value());
         dbus->setBridgeService(nullptr);
+    }
+
+    void buttonActionsAreSetAndClearedOverDBus()
+    {
+        QTemporaryDir dir;
+        NullSender sender;
+        ActionEngine actions(core, &sender);
+        actions.setSettingsPath(dir.filePath(QStringLiteral("actions.json")));
+        dbus->setActionEngine(&actions);
+        QDBusInterface i(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.kde.kspacemouse.Daemon"));
+        QCOMPARE(i.property("ButtonActions").toString(), QStringLiteral("{}"));
+        PropertiesListener listener;
+        QDBusConnection::sessionBus().connect(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.freedesktop.DBus.Properties"),
+                                              QStringLiteral("PropertiesChanged"), &listener, SLOT(onChanged(QString, QVariantMap, QStringList)));
+
+        QDBusReply<bool> ok = i.call(QStringLiteral("SetButtonAction"), 1, QStringLiteral("{\"type\":\"keys\",\"keys\":[\"ctrl\",\"z\"]}"));
+        QVERIFY(ok.isValid() && ok.value());
+        QVERIFY(actions.bindings().get(1).has_value());
+        const QJsonObject shown = QJsonDocument::fromJson(i.property("ButtonActions").toString().toUtf8()).object();
+        QCOMPARE(shown.value(QStringLiteral("1")).toObject().value(QStringLiteral("type")).toString(), QStringLiteral("keys"));
+        QTRY_VERIFY(listener.names.contains(QStringLiteral("ButtonActions")));
+
+        QDBusReply<bool> same = i.call(QStringLiteral("SetButtonAction"), 1, QStringLiteral("{\"type\":\"keys\",\"keys\":[\"ctrl\",\"z\"]}"));
+        QVERIFY(same.isValid() && !same.value()); // nothing changed
+        QDBusReply<bool> bad = i.call(QStringLiteral("SetButtonAction"), 2, QStringLiteral("{\"type\":\"keys\",\"keys\":[\"banana\"]}"));
+        QVERIFY(bad.isValid() && !bad.value());
+        QDBusReply<bool> notJson = i.call(QStringLiteral("SetButtonAction"), 2, QStringLiteral("this is not json"));
+        QVERIFY(notJson.isValid() && !notJson.value());
+        QDBusReply<bool> badButton = i.call(QStringLiteral("SetButtonAction"), -3, QStringLiteral("{\"type\":\"click\",\"button\":\"left\"}"));
+        QVERIFY(badButton.isValid() && !badButton.value());
+        QCOMPARE(QJsonDocument::fromJson(i.property("ButtonActions").toString().toUtf8()).object().keys(), QStringList{QStringLiteral("1")});
+
+        QDBusReply<bool> cleared = i.call(QStringLiteral("ClearButtonAction"), 1);
+        QVERIFY(cleared.isValid() && cleared.value());
+        QVERIFY(actions.bindings().isEmpty());
+        QDBusReply<bool> again = i.call(QStringLiteral("ClearButtonAction"), 1);
+        QVERIFY(again.isValid() && !again.value());
+        dbus->setActionEngine(nullptr);
+    }
+
+    void withoutAnActionEngineTheActionCallsSayNo()
+    {
+        QDBusInterface i(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.kde.kspacemouse.Daemon"));
+        QCOMPARE(i.property("ButtonActions").toString(), QStringLiteral("{}"));
+        QCOMPARE(i.property("ActionsError").toString(), QString());
+        QDBusReply<bool> r = i.call(QStringLiteral("SetButtonAction"), 0, QStringLiteral("{\"type\":\"click\",\"button\":\"left\"}"));
+        QVERIFY(r.isValid() && !r.value());
     }
 
     void withoutABridgeTheButtonCallsSayNo()

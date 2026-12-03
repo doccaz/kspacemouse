@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 #include "daemondbus.h"
+#include "actionengine.h"
 #include "bridgeservice.h"
 #include "profileapplier.h"
 
@@ -154,3 +155,29 @@ bool DaemonDBus::ClearButtonBinding(const QString &app, const QString &context, 
 
 QStringList DaemonDBus::bridgeSuggestedApps() const { return m_bridge ? BridgeService::suggestedApplications() : QStringList(); }
 bool DaemonDBus::UseSuggestedButtons(const QString &application) { return m_bridge && m_bridge->useSuggestedButtons(application); }
+
+void DaemonDBus::setActionEngine(ActionEngine *engine)
+{
+    if (m_actions) disconnect(m_actions, nullptr, this, nullptr);
+    m_actions = engine;
+    if (!engine) return;
+    connect(engine, &ActionEngine::changed, this, [this] {
+        notify({{QStringLiteral("ButtonActions"), buttonActions()}, {QStringLiteral("ActionsError"), actionsError()}});
+    });
+}
+
+QString DaemonDBus::buttonActions() const
+{
+    return QString::fromUtf8(QJsonDocument(m_actions ? m_actions->bindings().toJson() : QJsonObject()).toJson(QJsonDocument::Compact));
+}
+QString DaemonDBus::actionsError() const { return m_actions ? m_actions->error() : QString(); }
+
+bool DaemonDBus::SetButtonAction(int button, const QString &actionJson)
+{
+    if (!m_actions) return false;
+    const QJsonDocument doc = QJsonDocument::fromJson(actionJson.toUtf8());
+    if (!doc.isObject()) return false;
+    const auto action = Action::fromJson(doc.object());
+    return action && m_actions->setAction(button, *action);
+}
+bool DaemonDBus::ClearButtonAction(int button) { return m_actions && m_actions->clearAction(button); }

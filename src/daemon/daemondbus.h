@@ -13,6 +13,7 @@
 /// Exposes DaemonCore on the session bus as org.kde.kspacemouse.Daemon at /KSpaceMouse.
 class ProfileApplier;
 class BridgeService;
+class ActionEngine;
 
 class DaemonDBus : public QObject, public QDBusContext
 {
@@ -27,6 +28,9 @@ class DaemonDBus : public QObject, public QDBusContext
     Q_PROPERTY(QString ActiveProfile READ activeProfile)
     Q_PROPERTY(QStringList ActiveWindow READ activeWindow) // [appId, windowClass, title]
     // The web bridge (browser CAD such as Onshape). "unavailable" when the daemon was built or started without it.
+    // What the buttons do on the desktop (key combinations, clicks); see ActionEngine.
+    Q_PROPERTY(QString ButtonActions READ buttonActions)   // JSON: {button: {type: keys|click, ...}}
+    Q_PROPERTY(QString ActionsError READ actionsError)     // why input cannot be sent, empty when it can
     Q_PROPERTY(bool BridgeEnabled READ bridgeEnabled WRITE setBridgeEnabled)
     Q_PROPERTY(QString BridgeState READ bridgeState) // off | listening | failed | unavailable
     Q_PROPERTY(QString BridgeError READ bridgeError)
@@ -62,6 +66,9 @@ public:
     void setPaused(bool p) { m_core->setPaused(p); }
 
     void setBridgeService(BridgeService *bridge);
+    void setActionEngine(ActionEngine *engine);
+    QString buttonActions() const;
+    QString actionsError() const;
     bool bridgeEnabled() const;
     void setBridgeEnabled(bool on);
     QString bridgeState() const;
@@ -93,6 +100,10 @@ public Q_SLOTS:
     Q_SCRIPTABLE bool SuspendProfiles(bool suspend);
     /// Back to the built-in lists of allowed websites and apps.
     Q_SCRIPTABLE void ResetBridgeAllowed();
+    /// Make a device button press keys or click: \a actionJson is {"type":"keys","keys":["ctrl","z"],"hold":false} or
+    /// {"type":"click","button":"middle"}. False if it is not a valid action or nothing changed.
+    Q_SCRIPTABLE bool SetButtonAction(int button, const QString &actionJson);
+    Q_SCRIPTABLE bool ClearButtonAction(int button);
     /// Make a device button run a command of a web application (by its category and base id) in one of its contexts.
     /// False if the binding is not valid or nothing changed.
     Q_SCRIPTABLE bool SetButtonBinding(const QString &application, const QString &context, int button, const QString &category, const QString &commandId);
@@ -106,6 +117,7 @@ private:
     ProfileEngine *m_engine = nullptr;
     ProfileApplier *m_applier = nullptr;
     BridgeService *m_bridge = nullptr;
+    ActionEngine *m_actions = nullptr;
     QTimer m_suspendTimer;
     QDBusConnection m_bus;
 };

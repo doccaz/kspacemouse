@@ -1,11 +1,13 @@
 // SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+#include "actionengine.h"
 #include "bridgeservice.h"
 #include "daemoncore.h"
 #include "daemondbus.h"
 #include "kwintracker.h"
 #include "profileapplier.h"
 #include "profileengine.h"
+#include "uinputsender.h"
 
 #include <QEventLoop>
 #include <QTimer>
@@ -90,6 +92,12 @@ int main(int argc, char **argv)
     dbus.setProfileApplier(&applier);
     BridgeService bridge(&core); // off unless the user turned it on; see the KCM's Bridge page
     dbus.setBridgeService(&bridge);
+    // What the buttons do on the desktop. The virtual input device is only created the first time an action fires.
+    UInputSender inputSender;
+    ActionEngine actions(&core, &inputSender);
+    actions.setBridgeOwnsButtons([&bridge] { return bridge.activeClientCount() > 0; }); // a page we are driving gets the buttons
+    dbus.setActionEngine(&actions);
+    actions.load();
     if (!dbus.exportObject(QDBusConnection::sessionBus())) {
         qWarning("could not export /KSpaceMouse on the session bus");
     }
@@ -172,6 +180,7 @@ int main(int argc, char **argv)
     KSignalHandler::self()->watchSignal(SIGINT);
     QObject::connect(KSignalHandler::self(), &KSignalHandler::signalReceived, &app, &QApplication::quit);
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &tracker, &KWinTracker::stop);
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &actions, &ActionEngine::releaseAll); // never leave a key stuck down
     // Leave spacenavd as we found it: put the user's own settings back before exiting (bounded wait).
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &app, [&applier] {
         QEventLoop loop;
