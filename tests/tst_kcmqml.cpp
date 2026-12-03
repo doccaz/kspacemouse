@@ -403,6 +403,20 @@ private Q_SLOTS:
         }
     }
 
+    void theFloorIsBelowEverywhereTheObjectCanGo()
+    {
+        // The test object (arrows included) reaches `objectRadius` from its centre and its centre is kept within
+        // +-limit. The floor grid must lie below even the lowest the object can sink, or it would cut through it
+        // and draw over the part that went under.
+        std::unique_ptr<QObject> nav(makeNavigator());
+        QVERIFY(nav);
+        const double limit = nav->property("limit").toDouble();
+        const double radius = nav->property("objectRadius").toDouble();
+        const double floorY = nav->property("floorY").toDouble();
+        QVERIFY2(radius > 2.0, "the arrows reach about 2.9 units from the centre");
+        QVERIFY2(floorY < -(limit + radius), qPrintable(QStringLiteral("floor %1 vs lowest reach %2").arg(floorY).arg(-(limit + radius))));
+    }
+
     void navigatorIgnoresStallsAndStaysInView()
     {
         std::unique_ptr<QObject> nav(makeNavigator());

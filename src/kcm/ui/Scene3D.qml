@@ -30,11 +30,12 @@ View3D {
     DirectionalLight { eulerRotation: Qt.vector3d(-35, -35, 0); brightness: 1.1; ambientColor: "#303030" }
     DirectionalLight { eulerRotation: Qt.vector3d(20, 150, 0); brightness: 0.5 }
 
-    // Floor grid for a sense of orientation and depth
+    // Floor grid for a sense of orientation and depth. It lies below anywhere the object can sink to
+    // (see ViewNavigator.floorY), so the object never cuts through it, and it is large enough to fill the view.
     Model {
         objectName: "floorGrid"
-        position: Qt.vector3d(0, -3.2, 0)
-        geometry: GridGeometry { horizontalLines: 17; verticalLines: 17; horizontalStep: 0.75; verticalStep: 0.75 }
+        position: Qt.vector3d(0, view.navigator ? view.navigator.floorY : -6.5, 0)
+        geometry: GridGeometry { horizontalLines: 41; verticalLines: 41; horizontalStep: 1.0; verticalStep: 1.0 }
         materials: DefaultMaterial { lighting: DefaultMaterial.NoLighting; diffuseColor: "#4a5057" }
     }
 

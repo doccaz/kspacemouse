@@ -12,6 +12,10 @@ QtObject {
     property real moveSpeed: 2.0   // scene units per second at full deflection
     property real turnSpeed: 120.0 // degrees per second at full deflection
     property real limit: 3.0       // the object is kept within +-limit on each axis
+    /// How far the test object (arrows included) reaches from its centre.
+    readonly property real objectRadius: 2.9
+    /// Height of the floor grid: below anywhere the object can sink to, so it never cuts through it.
+    readonly property real floorY: -(limit + objectRadius + 0.3)
     property vector3d position: Qt.vector3d(0, 0, 0)
     property quaternion rotation: Qt.quaternion(1, 0, 0, 0)
 
