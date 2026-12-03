@@ -1,0 +1,592 @@
+// SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+// The conversation between a 3D-mouse driver and a web CAD, replayed from a recording of 3Dconnexion's own proxy
+// talking to its three.js sample (reference/spacenav-ws/additional/har_captures), with the browser played by a script.
+#include "bridgecontroller.h"
+#include "faketransport.h"
+#include "viewmath.h"
+#include "wampsession.h"
+
+#include <QJsonObject>
+#include <QSignalSpy>
+#include <QTest>
+
+using namespace ViewMath;
+
+namespace {
+const QString kTopic = QStringLiteral("3dconnexion:3dcontroller/controller0");
+}
+
+/// Plays the browser: answers the server's reads from a property table and records its writes.
+struct FakeBrowser {
+    FakeTransport *t;
+    QHash<QString, QJsonValue> props;
+    QList<std::pair<QString, QJsonValue>> writes;
+    QStringList reads;
+    bool answerBackwards = false;
+    bool mute = false; ///< never answer (to test timeouts)
+    int handled = 0;
+
+    /// Answer everything the server has sent since the last call; returns how many calls were answered.
+    int pump()
+    {
+        QList<QJsonArray> calls;
+        for (; handled < t->sent.size(); ++handled) {
+            const QJsonArray ev = t->at(handled);
+            if (ev.at(0).toInt() == 8 && ev.at(2).isArray()) calls.append(ev.at(2).toArray());
+        }
+        if (answerBackwards) std::reverse(calls.begin(), calls.end());
+        if (mute) return 0;
+        for (const QJsonArray &c : calls) {
+            const QString id = c.at(1).toString(), method = c.at(2).toString(), prop = c.at(4).toString();
+            if (method == QStringLiteral("self:read")) {
+                reads << prop;
+                if (props.contains(prop)) t->inject(QJsonArray{3, id, props.value(prop)});
+                else t->inject(QJsonArray{4, id, QStringLiteral("self:read#generic"), QString(prop + QStringLiteral(" unknown property"))});
+            } else {
+                writes.append({prop, c.size() > 5 ? c.at(5) : QJsonValue()});
+                t->inject(QJsonArray{3, id, QJsonValue::Null});
+            }
+        }
+        return calls.size();
+    }
+    /// Keep answering until the server has nothing more to say.
+    void settle() { while (pump() > 0) {} }
+
+    QJsonValue lastWrite(const QString &prop) const
+    {
+        for (int i = writes.size() - 1; i >= 0; --i) if (writes.at(i).first == prop) return writes.at(i).second;
+        return QJsonValue::Undefined;
+    }
+    int writeCount(const QString &prop) const
+    {
+        int n = 0;
+        for (const auto &w : writes) n += w.first == prop;
+        return n;
+    }
+};
+
+class TstBridgeController : public QObject
+{
+    Q_OBJECT
+    FakeTransport *t = nullptr;
+    WampSession *s = nullptr;
+    BridgeController *c = nullptr;
+    FakeBrowser b;
+
+    Mat4 viewAffine = identity();
+    Extents model{-3, -0.75, 2.5, 0, 0.75, 5.5};
+
+    void handshake(const QString &name = QStringLiteral("Onshape"), bool focus = true)
+    {
+        s->begin(QStringLiteral("test"));
+        t->inject("[1,\"3dx_rpc\",\"wss://127.51.68.120/3dconnexion#\"]");
+        t->inject("[1,\"3dconnexion\",\"wss://127.51.68.120/3dconnexion\"]");
+        t->inject("[1,\"self\",\"https://cad.onshape.com/\"]");
+        t->inject("[2,\"m1\",\"3dx_rpc:create\",\"3dconnexion:3dmouse\",\"0.3.11\"]");
+        t->inject(QJsonArray{2, QStringLiteral("c1"), QStringLiteral("3dx_rpc:create"), QStringLiteral("3dconnexion:3dcontroller"), QStringLiteral("mouse0"),
+                             QJsonObject{{QStringLiteral("version"), 0}, {QStringLiteral("name"), name}}});
+        t->inject(QJsonArray{5, kTopic});
+        if (focus) t->inject(QJsonArray{2, QStringLiteral("u1"), QStringLiteral("3dx_rpc:update"), kTopic, QJsonObject{{QStringLiteral("focus"), true}}});
+        t->sent.clear(); b.handled = 0;
+    }
+
+private Q_SLOTS:
+    void init()
+    {
+        t = new FakeTransport;
+        s = new WampSession(t);
+        c = new BridgeController(s);
+        b = FakeBrowser{t, {}, {}, {}, false, false, 0};
+        viewAffine = identity();
+        b.props = {{QStringLiteral("view.perspective"), true},
+                   {QStringLiteral("view.affine"), matToJson(viewAffine)},
+                   {QStringLiteral("model.extents"), extentsToJson(model)},
+                   {QStringLiteral("view.extents"), extentsToJson({-3, -2, -1000, 3, 2, 1000})},
+                   {QStringLiteral("views.front"), matToJson(identity())}};
+    }
+    void cleanup() { delete c; delete s; delete t; }
+
+    // ---- the handshake, as 3Dconnexion's own proxy answers it ----
+    void answersTheHandshakeLikeTheRealProxy()
+    {
+        s->begin(QStringLiteral("kspacemouse"));
+        QCOMPARE(t->at(0).at(0).toInt(), 0);
+        t->inject("[1,\"3dx_rpc\",\"wss://127.51.68.120/3dconnexion#\"]");
+        t->inject("[1,\"3dconnexion\",\"wss://127.51.68.120/3dconnexion\"]");
+        t->inject("[1,\"self\",\"https://example.org/\"]");
+        t->inject("[2,\"0.3uy1h4l77rf\",\"3dx_rpc:create\",\"3dconnexion:3dmouse\",\"0.3.11\"]");
+        QCOMPARE(t->at(1).at(0).toInt(), 3);
+        QCOMPARE(t->at(1).at(1).toString(), QStringLiteral("0.3uy1h4l77rf"));
+        const QString mouse = t->at(1).at(2).toObject().value(QStringLiteral("connexion")).toString();
+        QVERIFY(!mouse.isEmpty());
+
+        t->inject(QJsonArray{2, QStringLiteral("0.paydocbsmr"), QStringLiteral("3dx_rpc:create"), QStringLiteral("3dconnexion:3dcontroller"), mouse,
+                             QJsonObject{{QStringLiteral("version"), 0}, {QStringLiteral("name"), QStringLiteral("web_threejs.html")}}});
+        QCOMPARE(t->at(2).at(0).toInt(), 3);
+        QVERIFY(!t->at(2).at(2).toObject().value(QStringLiteral("instance")).isUndefined());
+        QCOMPARE(c->clientName(), QStringLiteral("web_threejs.html"));
+        QVERIFY(!c->active());
+        t->inject(QJsonArray{5, kTopic});
+        QVERIFY(c->subscribed());
+        t->inject(QJsonArray{2, QStringLiteral("0.yg35qrvwlc"), QStringLiteral("3dx_rpc:update"), kTopic, QJsonObject{{QStringLiteral("focus"), true}}});
+        QCOMPARE(t->last().at(0).toInt(), 3);
+        QCOMPARE(t->last().at(2).toObject(), QJsonObject()); // the real proxy answers {}
+        QVERIFY(c->focused());
+    }
+
+    void focusFollowsTheBrowser()
+    {
+        handshake();
+        QVERIFY(c->focused());
+        t->inject(QJsonArray{2, QStringLiteral("u2"), QStringLiteral("3dx_rpc:update"), kTopic, QJsonObject{{QStringLiteral("focus"), false}}});
+        QVERIFY(!c->focused());
+        t->inject(QJsonArray{2, QStringLiteral("u3"), QStringLiteral("3dx_rpc:update"), kTopic, QJsonObject{{QStringLiteral("focus"), true}}});
+        QVERIFY(c->focused());
+    }
+
+    void updatesWithoutFocusKeepTheFocusAndNeverFail()
+    {
+        handshake();
+        // DRIFT//LOCK registers its commands this way; we have no use for them yet but must answer politely.
+        t->inject(QJsonArray{2, QStringLiteral("u9"), QStringLiteral("3dx_rpc:update"), kTopic,
+                             QJsonObject{{QStringLiteral("commands"), QJsonObject{{QStringLiteral("activeSet"), QStringLiteral("driftlock")}}}}});
+        QCOMPARE(t->last().at(0).toInt(), 3);
+        QVERIFY(c->focused());
+        t->inject(QJsonArray{2, QStringLiteral("u10"), QStringLiteral("3dx_rpc:update")});    // no arguments at all
+        QCOMPARE(t->last().at(0).toInt(), 3);
+    }
+
+    void refusesToCreateAControllerForAMouseItNeverMade()
+    {
+        s->begin({});
+        t->inject("[1,\"3dx_rpc\",\"wss://127.51.68.120/3dconnexion#\"]");
+        t->inject("[1,\"3dconnexion\",\"wss://127.51.68.120/3dconnexion\"]");
+        t->inject("[2,\"m1\",\"3dx_rpc:create\",\"3dconnexion:3dmouse\",\"0.3.11\"]"); // a real mouse exists, just not that one
+        t->inject(QJsonArray{2, QStringLiteral("c1"), QStringLiteral("3dx_rpc:create"), QStringLiteral("3dconnexion:3dcontroller"), QStringLiteral("someone-elses-mouse"),
+                             QJsonObject{{QStringLiteral("name"), QStringLiteral("Onshape")}}});
+        QCOMPARE(t->last().at(0).toInt(), 4);
+        QVERIFY(c->clientName().isEmpty());
+    }
+
+    void understandsAnyPrefixTheClientChoosesForTheSameThing()
+    {
+        s->begin({});
+        t->inject("[1,\"3dx_rpc\",\"wss://127.51.68.120/3dconnexion#\"]");
+        t->inject("[1,\"tdx\",\"wss://127.51.68.120/3dconnexion\"]");
+        t->inject("[2,\"m1\",\"3dx_rpc:create\",\"tdx:3dmouse\",\"1.0\"]");
+        QCOMPARE(t->last().at(0).toInt(), 3);
+        t->inject(QJsonArray{2, QStringLiteral("c1"), QStringLiteral("3dx_rpc:create"), QStringLiteral("tdx:3dcontroller"), QStringLiteral("mouse0"),
+                             QJsonObject{{QStringLiteral("name"), QStringLiteral("Onshape")}}});
+        QCOMPARE(t->last().at(0).toInt(), 3);
+        QCOMPARE(c->clientName(), QStringLiteral("Onshape"));
+    }
+
+    void refusesAnUnknownKindOfCreate()
+    {
+        s->begin({});
+        t->inject("[1,\"3dx_rpc\",\"wss://127.51.68.120/3dconnexion#\"]");
+        t->inject("[2,\"c1\",\"3dx_rpc:create\",\"3dconnexion:toaster\"]");
+        QCOMPARE(t->last().at(0).toInt(), 4);
+        t->inject("[2,\"c2\",\"3dx_rpc:create\"]"); // not even a kind
+        QCOMPARE(t->last().at(0).toInt(), 4);
+    }
+
+    void aSecondControllerOnTheSameConnectionIsRefused()
+    {
+        handshake();
+        t->inject(QJsonArray{2, QStringLiteral("c2"), QStringLiteral("3dx_rpc:create"), QStringLiteral("3dconnexion:3dcontroller"), QStringLiteral("mouse0"),
+                             QJsonObject{{QStringLiteral("name"), QStringLiteral("Onshape")}}});
+        QCOMPARE(t->last().at(0).toInt(), 4);
+    }
+
+    // ---- who may drive ----
+    void onlyKnownClientsReceiveMotion_data()
+    {
+        QTest::addColumn<QString>("name");
+        QTest::addColumn<bool>("allowed");
+        QTest::newRow("Onshape") << "Onshape" << true;
+        QTest::newRow("three.js sample") << "WebThreeJS Sample" << true;
+        QTest::newRow("DRIFT//LOCK") << "DRIFT//LOCK" << true;
+        QTest::newRow("a stranger") << "Totally Legit CAD" << false;
+        QTest::newRow("empty name") << "" << false;
+        QTest::newRow("case matters") << "onshape" << false;
+    }
+    void onlyKnownClientsReceiveMotion()
+    {
+        QFETCH(QString, name);
+        QFETCH(bool, allowed);
+        handshake(name);
+        QSignalSpy spy(c, &BridgeController::clientRefused);
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        QCOMPARE(t->sent.size() > 0, allowed);
+        QCOMPARE(c->active(), allowed);
+        if (!allowed) QCOMPARE(spy.count(), 1);
+    }
+
+    void aRefusedClientIsReportedOnceNotOnEveryMotion()
+    {
+        handshake(QStringLiteral("Stranger"));
+        QSignalSpy spy(c, &BridgeController::clientRefused);
+        for (int i = 0; i < 20; ++i) { c->motion(Motion{0, 0, 0, 100, 0, 0}); c->button(0, true); }
+        QCOMPARE(spy.count(), 1);
+        QCOMPARE(spy.at(0).at(0).toString(), QStringLiteral("Stranger"));
+    }
+
+    void theAllowListCanBeChanged()
+    {
+        c->setAllowedClients({QStringLiteral("My CAD")});
+        handshake(QStringLiteral("Onshape"));
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        QCOMPARE(t->sent.size(), 0);
+        cleanup(); init();
+        c->setAllowedClients({QStringLiteral("My CAD")});
+        handshake(QStringLiteral("My CAD"));
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        QVERIFY(t->sent.size() > 0);
+    }
+
+    // ---- motion ----
+    void deviceAxesMapToTheViewsNaming()
+    {
+        const Motion m = BridgeController::fromDevice(1, 2, 3, 4, 5, 6);
+        QCOMPARE(m.x, 1.0);
+        QCOMPARE(m.y, 3.0); // device push/pull
+        QCOMPARE(m.z, 2.0); // device lift
+        QCOMPARE(m.pitch, 4.0);
+        QCOMPARE(m.yaw, 5.0);
+        QCOMPARE(m.roll, 6.0);
+    }
+
+    void nothingIsSentUntilTheBrowserSubscribedAndHasFocus()
+    {
+        s->begin({});
+        t->inject("[1,\"3dx_rpc\",\"wss://127.51.68.120/3dconnexion#\"]");
+        t->inject("[1,\"3dconnexion\",\"wss://127.51.68.120/3dconnexion\"]");
+        t->inject("[2,\"m1\",\"3dx_rpc:create\",\"3dconnexion:3dmouse\",\"0.3.11\"]");
+        t->sent.clear();
+        c->motion(Motion{0, 0, 0, 100, 0, 0}); // no controller yet
+        QCOMPARE(t->sent.size(), 0);
+    }
+
+    void focusedButNeverSubscribedSendsNothing()
+    {
+        s->begin({});
+        t->inject("[1,\"3dx_rpc\",\"wss://127.51.68.120/3dconnexion#\"]");
+        t->inject("[1,\"3dconnexion\",\"wss://127.51.68.120/3dconnexion\"]");
+        t->inject("[2,\"m1\",\"3dx_rpc:create\",\"3dconnexion:3dmouse\",\"0.3.11\"]");
+        t->inject(QJsonArray{2, QStringLiteral("c1"), QStringLiteral("3dx_rpc:create"), QStringLiteral("3dconnexion:3dcontroller"), QStringLiteral("mouse0"),
+                             QJsonObject{{QStringLiteral("name"), QStringLiteral("Onshape")}}});
+        t->inject(QJsonArray{2, QStringLiteral("u1"), QStringLiteral("3dx_rpc:update"), kTopic, QJsonObject{{QStringLiteral("focus"), true}}});
+        QVERIFY(c->focused());
+        QVERIFY(!c->subscribed());
+        t->sent.clear();
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        c->button(0, true);
+        QCOMPARE(t->sent.size(), 0);
+    }
+
+    void subscribedButUnfocusedSendsNothing()
+    {
+        handshake(QStringLiteral("Onshape"), false);
+        QVERIFY(c->subscribed());
+        QVERIFY(!c->focused());
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        QCOMPARE(t->sent.size(), 0);
+    }
+
+    void aFrameReadsEverythingAtOnceThenWritesTheNewView()
+    {
+        handshake();
+        const Motion m{40, -30, 20, 120, -80, 10};
+        c->motion(m);
+        // the three reads leave together, not one after another
+        QCOMPARE(t->sent.size(), 3);
+        b.settle();
+        QCOMPARE(b.writes.size(), 2); // motion=true, view.affine (perspective: view.extents is left alone)
+        QCOMPARE(b.writes.at(0).first, QStringLiteral("motion"));
+        QCOMPARE(b.writes.at(0).second, QJsonValue(true));
+        const Mat4 want = navigate(identity(), m, model);
+        const auto got = matFromJson(b.lastWrite(QStringLiteral("view.affine")));
+        QVERIFY(got);
+        for (size_t i = 0; i < 16; ++i) QVERIFY(std::abs((*got)[i] - want[i]) < 1e-9);
+        QCOMPARE(b.writeCount(QStringLiteral("view.extents")), 0);
+    }
+
+    void theAnswersMayComeBackInAnyOrder()
+    {
+        handshake();
+        b.answerBackwards = true;
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        QVERIFY(b.writeCount(QStringLiteral("view.affine")) == 1);
+    }
+
+    void anOrthographicViewZoomsItsExtentsInsteadOfMovingTheCamera()
+    {
+        handshake();
+        b.props[QStringLiteral("view.perspective")] = false;
+        const Motion m{0, 200, 0, 0, 0, 0}; // push
+        c->motion(m);
+        b.settle();
+        const auto ext = extentsFromJson(b.lastWrite(QStringLiteral("view.extents")));
+        QVERIFY(ext);
+        const Extents want = zoomExtents({-3, -2, -1000, 3, 2, 1000}, m);
+        for (size_t i = 0; i < 6; ++i) QVERIFY(std::abs((*ext)[i] - want[i]) < 1e-9);
+        QCOMPARE(b.writeCount(QStringLiteral("view.affine")), 1);
+    }
+
+    void aMotionBurstStartsWithMotionTrueOnlyOnce()
+    {
+        handshake();
+        for (int i = 0; i < 4; ++i) { c->motion(Motion{0, 0, 0, 50, 0, 0}); b.settle(); }
+        QCOMPARE(b.writeCount(QStringLiteral("motion")), 1);
+        QCOMPARE(b.writeCount(QStringLiteral("view.affine")), 4);
+    }
+
+    void theViewKeepsMovingFromWhereTheBrowserReportsItIs()
+    {
+        handshake();
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        b.props[QStringLiteral("view.affine")] = b.lastWrite(QStringLiteral("view.affine")); // the browser applied it
+        const Mat4 first = *matFromJson(b.props[QStringLiteral("view.affine")]);
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        const Mat4 want = navigate(first, Motion{0, 0, 0, 100, 0, 0}, model);
+        const auto got = matFromJson(b.lastWrite(QStringLiteral("view.affine")));
+        QVERIFY(got);
+        for (size_t i = 0; i < 16; ++i) QVERIFY(std::abs((*got)[i] - want[i]) < 1e-9);
+    }
+
+    // ---- a fast puck and a slow browser ----
+    void motionDuringAFrameCoalescesToTheLatest()
+    {
+        handshake();
+        c->motion(Motion{0, 0, 0, 10, 0, 0}); // starts a frame, reads are out
+        QCOMPARE(t->sent.size(), 3);
+        for (int i = 1; i <= 50; ++i) c->motion(Motion{0, 0, 0, double(i), 0, 0}); // 50 more while we wait
+        QCOMPARE(t->sent.size(), 3);                                               // nothing extra went out
+        b.settle();
+        // exactly two frames ran: the first and one carrying the last value (50)
+        QCOMPARE(b.writeCount(QStringLiteral("view.affine")), 2);
+        QCOMPARE(b.reads.count(QStringLiteral("view.affine")), 2);
+    }
+
+    void theCoalescedFrameUsesTheLatestValueNotAnAverage()
+    {
+        handshake();
+        c->motion(Motion{0, 0, 0, 10, 0, 0});
+        c->motion(Motion{0, 0, 0, 77, 0, 0});
+        c->motion(Motion{0, 0, 0, 33, 0, 0});
+        // answer the first frame, remember its result as the browser's new view
+        b.pump(); // the 3 reads
+        b.pump(); // its writes go out; their answers complete the frame and start the queued one
+        b.props[QStringLiteral("view.affine")] = b.lastWrite(QStringLiteral("view.affine"));
+        const Mat4 afterFirst = *matFromJson(b.props[QStringLiteral("view.affine")]);
+        b.settle();
+        const Mat4 want = navigate(afterFirst, Motion{0, 0, 0, 33, 0, 0}, model);
+        const auto got = matFromJson(b.lastWrite(QStringLiteral("view.affine")));
+        QVERIFY(got);
+        for (size_t i = 0; i < 16; ++i) QVERIFY(std::abs((*got)[i] - want[i]) < 1e-9);
+    }
+
+    void aBrowserThatStopsAnsweringNeverFreezesTheBridgeForGood()
+    {
+        s->setRpcTimeout(40);
+        handshake();
+        b.mute = true;
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.pump();
+        QTRY_VERIFY_WITH_TIMEOUT(!c->busy(), 1500);
+        b.mute = false;
+        c->motion(Motion{0, 0, 0, 100, 0, 0}); // works again
+        b.settle();
+        QCOMPARE(b.writeCount(QStringLiteral("view.affine")), 1);
+    }
+
+    void aFailedReadAbortsTheFrameAndTheNextOneWorks()
+    {
+        handshake();
+        const QJsonValue good = b.props.take(QStringLiteral("view.affine"));
+        QSignalSpy failed(c, &BridgeController::frameFailed);
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(b.writes.size(), 0);   // wrote nothing based on incomplete data
+        QVERIFY(!c->busy());
+        b.props[QStringLiteral("view.affine")] = good;
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        QCOMPARE(b.writeCount(QStringLiteral("view.affine")), 1);
+    }
+
+    void severalFailingReadsReportTheFrameOnlyOnce()
+    {
+        handshake();
+        b.props.clear(); // all three reads fail
+        QSignalSpy failed(c, &BridgeController::frameFailed);
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        QCOMPARE(failed.count(), 1);
+        QVERIFY(!c->busy());
+    }
+
+    void aRejectedWriteIsReportedButDoesNotWedgeTheBridge()
+    {
+        handshake();
+        QSignalSpy failed(c, &BridgeController::frameFailed);
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        // answer the reads normally, then refuse the writes
+        b.pump();
+        QList<QString> ids;
+        for (; b.handled < t->sent.size(); ++b.handled) ids << t->at(b.handled).at(2).toArray().at(1).toString();
+        QVERIFY(!ids.isEmpty());
+        for (const QString &id : ids) t->inject(QJsonArray{4, id, QStringLiteral("self:update#generic"), QStringLiteral("nope")});
+        QCOMPARE(failed.count(), 1);
+        QVERIFY(!c->busy());
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        QVERIFY(c->busy()); // still working
+    }
+
+    void garbageInsteadOfAMatrixAbortsTheFrame()
+    {
+        handshake();
+        b.props[QStringLiteral("view.affine")] = QJsonArray{1, 2, 3};
+        QSignalSpy failed(c, &BridgeController::frameFailed);
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(b.writes.size(), 0);
+        b.props[QStringLiteral("view.affine")] = QStringLiteral("nope");
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        QCOMPARE(failed.count(), 2);
+        QCOMPARE(b.writes.size(), 0);
+    }
+
+    void aMissingPerspectiveAnswerIsNotGuessed()
+    {
+        handshake();
+        b.props.remove(QStringLiteral("view.perspective"));
+        QSignalSpy failed(c, &BridgeController::frameFailed);
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(b.writes.size(), 0);
+    }
+
+    void losingFocusMidFrameStillFinishesTheFrameButSendsNoMore()
+    {
+        handshake();
+        c->motion(Motion{0, 0, 0, 10, 0, 0});
+        c->motion(Motion{0, 0, 0, 20, 0, 0}); // queued
+        t->inject(QJsonArray{2, QStringLiteral("u2"), QStringLiteral("3dx_rpc:update"), kTopic, QJsonObject{{QStringLiteral("focus"), false}}});
+        b.settle();
+        QCOMPARE(b.writeCount(QStringLiteral("view.affine")), 1); // the frame under way completed, the queued one was dropped
+    }
+
+    void theBrowserClosingMidFrameIsHarmless()
+    {
+        handshake();
+        c->motion(Motion{0, 0, 0, 10, 0, 0});
+        c->motion(Motion{0, 0, 0, 20, 0, 0});
+        QSignalSpy failed(c, &BridgeController::frameFailed);
+        t->close();
+        QVERIFY(!c->busy());
+        QVERIFY(!c->active());
+        QCOMPARE(failed.count(), 0); // a closed browser is not a failed frame
+        c->motion(Motion{0, 0, 0, 20, 0, 0}); // nobody home: no crash, nothing sent
+        QCOMPARE(t->sent.size(), 3);
+    }
+
+    // ---- rest ----
+    void returningToRestTellsTheBrowserMotionEnded()
+    {
+        handshake();
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        c->motion(Motion{});
+        b.settle();
+        QCOMPARE(b.writes.last().first, QStringLiteral("motion"));
+        QCOMPARE(b.writes.last().second, QJsonValue(false));
+        // a second rest report does nothing, and a new burst starts with motion=true again
+        const int n = b.writes.size();
+        c->motion(Motion{});
+        b.settle();
+        QCOMPARE(b.writes.size(), n);
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        QCOMPARE(b.writeCount(QStringLiteral("motion")), 3);
+    }
+
+    void restBeforeAnyMotionSendsNothing()
+    {
+        handshake();
+        c->motion(Motion{});
+        QCOMPARE(t->sent.size(), 0);
+    }
+
+    void restQueuedBehindAFrameStillArrives()
+    {
+        handshake();
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        c->motion(Motion{}); // the puck was let go while the browser was busy
+        b.settle();
+        QCOMPARE(b.writes.last().first, QStringLiteral("motion"));
+        QCOMPARE(b.writes.last().second, QJsonValue(false));
+    }
+
+    // ---- buttons ----
+    void aButtonPressFramesTheModelInTheFrontView()
+    {
+        handshake();
+        QJsonArray front{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 5, 6, -7, 1};
+        b.props[QStringLiteral("views.front")] = front;
+        c->button(0, true);
+        b.settle();
+        QCOMPARE(b.lastWrite(QStringLiteral("view.affine")), QJsonValue(front));
+        const auto ext = extentsFromJson(b.lastWrite(QStringLiteral("view.extents")));
+        QVERIFY(ext);
+        const Extents want = framedExtents(model);
+        for (size_t i = 0; i < 6; ++i) QVERIFY(std::abs((*ext)[i] - want[i]) < 1e-9);
+    }
+
+    void releasingAButtonDoesNothing()
+    {
+        handshake();
+        c->button(0, false);
+        QCOMPARE(t->sent.size(), 0);
+    }
+
+    void buttonsAreIgnoredWithoutFocus()
+    {
+        handshake(QStringLiteral("Onshape"), false);
+        c->button(0, true);
+        QCOMPARE(t->sent.size(), 0);
+    }
+
+    void aButtonDuringAFrameIsRunAfterIt()
+    {
+        handshake();
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        c->button(0, true);
+        b.settle();
+        QCOMPARE(b.writeCount(QStringLiteral("view.affine")), 2); // the motion's and the reset's
+        QCOMPARE(b.writes.last().first, QStringLiteral("view.extents")); // the reset ran last
+    }
+
+    void aFailingFrontViewReadDoesNotLeaveTheViewHalfReset()
+    {
+        handshake();
+        b.props.remove(QStringLiteral("views.front"));
+        QSignalSpy failed(c, &BridgeController::frameFailed);
+        c->button(0, true);
+        b.settle();
+        QCOMPARE(failed.count(), 1);
+        QCOMPARE(b.writes.size(), 0);
+    }
+};
+
+QTEST_GUILESS_MAIN(TstBridgeController)
+#include "tst_bridgecontroller.moc"

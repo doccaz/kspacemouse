@@ -1,0 +1,261 @@
+// SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+#include "bridgecontroller.h"
+
+#include <QJsonObject>
+#include <QPointer>
+#include <memory>
+
+namespace {
+const QString kBase = QStringLiteral("wss://127.51.68.120/3dconnexion");
+const QString kMouseId = QStringLiteral("mouse0");
+const QString kControllerId = QStringLiteral("controller0");
+// The topic the browser subscribed to, in the prefixed form the real 3Dconnexion proxy uses.
+const QString kTopicCurie = QStringLiteral("3dconnexion:3dcontroller/controller0");
+} // namespace
+
+QStringList BridgeController::defaultAllowedClients()
+{
+    return {QStringLiteral("Onshape"), QStringLiteral("WebThreeJS Sample"), QStringLiteral("DRIFT//LOCK")};
+}
+
+ViewMath::Motion BridgeController::fromDevice(int x, int y, int z, int rx, int ry, int rz)
+{
+    // The web CAD's "y" is push/pull and its "z" is lift, the other way round from the device.
+    return ViewMath::Motion{double(x), double(z), double(y), double(rx), double(ry), double(rz)};
+}
+
+BridgeController::BridgeController(WampSession *session, QObject *parent) : QObject(parent), m_session(session), m_allowed(defaultAllowedClients())
+{
+    session->onCall(kBase + QStringLiteral("#create"), [this](const QJsonArray &a) { return onCreate(a); });
+    session->onCall(kBase + QStringLiteral("#update"), [this](const QJsonArray &a) { return onUpdate(a); });
+    connect(session, &WampSession::closed, this, [this] {
+        m_closed = true;
+        m_busy = false;
+        m_pendingMotion.reset();
+        m_pendingButton = false;
+        Q_EMIT stateChanged();
+    });
+}
+
+bool BridgeController::active() const
+{
+    return !m_closed && m_controllerCreated && m_subscribed && m_focused && m_allowed.contains(m_clientName);
+}
+
+bool BridgeController::isKind(const QString &arg, const QString &kind) const
+{
+    return arg == QStringLiteral("3dconnexion:") + kind || m_session->resolve(arg) == kBase + kind;
+}
+
+CallOutcome BridgeController::onCreate(const QJsonArray &args)
+{
+    const QString kind = args.isEmpty() ? QString() : args.at(0).toString();
+    if (isKind(kind, QStringLiteral("3dmouse"))) {
+        m_mouseCreated = true;
+        return CallOutcome::success(QJsonObject{{QStringLiteral("connexion"), kMouseId}});
+    }
+    if (isKind(kind, QStringLiteral("3dcontroller"))) {
+        if (!m_mouseCreated || args.size() < 3 || args.at(1).toString() != kMouseId || !args.at(2).isObject())
+            return CallOutcome::failure(QStringLiteral("wamp.error.bad_request"), tr("A controller needs the mouse created first and its metadata"));
+        if (m_controllerCreated) return CallOutcome::failure(QStringLiteral("wamp.error.bad_request"), tr("This connection already has a controller"));
+        m_controllerCreated = true;
+        m_clientName = args.at(2).toObject().value(QStringLiteral("name")).toString();
+        m_session->onSubscribe(kBase + QStringLiteral("3dcontroller/") + kControllerId, [this](const QString &) {
+            m_subscribed = true;
+            Q_EMIT stateChanged();
+        });
+        Q_EMIT stateChanged();
+        return CallOutcome::success(QJsonObject{{QStringLiteral("instance"), kControllerId}});
+    }
+    return CallOutcome::failure(QStringLiteral("wamp.error.bad_request"), tr("Cannot create %1").arg(kind));
+}
+
+CallOutcome BridgeController::onUpdate(const QJsonArray &args)
+{
+    // [controller topic, {focus: bool, commands: {...}, ...}]. Only focus matters for now.
+    if (args.size() >= 2 && args.at(1).isObject()) {
+        const QJsonValue focus = args.at(1).toObject().value(QStringLiteral("focus"));
+        if (focus.isBool() && focus.toBool() != m_focused) {
+            m_focused = focus.toBool();
+            if (!m_focused) {
+                m_pendingMotion.reset(); // do not queue up work for a window nobody is looking at
+                m_pendingButton = false;
+            }
+            Q_EMIT stateChanged();
+        }
+    }
+    return CallOutcome::success(QJsonObject());
+}
+
+void BridgeController::reportRefusal()
+{
+    if (m_refusalReported || m_closed || !m_controllerCreated || !m_subscribed || !m_focused) return;
+    m_refusalReported = true;
+    Q_EMIT clientRefused(m_clientName);
+}
+
+void BridgeController::motion(const ViewMath::Motion &m)
+{
+    if (!active()) {
+        if (m_controllerCreated && !m_allowed.contains(m_clientName)) reportRefusal();
+        return;
+    }
+    if (m_busy) {
+        m_pendingMotion = m; // the latest wins: the puck reports a position, not a delta to be summed
+        return;
+    }
+    startMotion(m);
+}
+
+void BridgeController::button(int, bool pressed)
+{
+    if (!pressed) return;
+    if (!active()) {
+        if (m_controllerCreated && !m_allowed.contains(m_clientName)) reportRefusal();
+        return;
+    }
+    if (m_busy) {
+        m_pendingButton = true;
+        return;
+    }
+    startButton();
+}
+
+void BridgeController::readMany(const QStringList &props, std::function<void(bool, const Values &, const QString &)> done)
+{
+    struct State {
+        Values values;
+        int outstanding = 0;
+        bool finished = false;
+        std::function<void(bool, const Values &, const QString &)> done;
+    };
+    auto st = std::make_shared<State>();
+    st->outstanding = props.size();
+    st->done = std::move(done);
+    QPointer<BridgeController> self(this);
+    for (const QString &prop : props) {
+        m_session->rpc(kTopicCurie, QStringLiteral("self:read"), {prop}, [st, prop, self](const RpcResult &r) {
+            if (st->finished || !self) return;
+            if (!r.ok) {
+                st->finished = true;
+                st->done(false, {}, r.errorUri == QStringLiteral("closed") ? QStringLiteral("closed") : QStringLiteral("%1: %2").arg(prop, r.description));
+                return;
+            }
+            st->values.insert(prop, r.value);
+            if (--st->outstanding == 0) {
+                st->finished = true;
+                st->done(true, st->values, {});
+            }
+        });
+    }
+}
+
+void BridgeController::writeMany(const QList<std::pair<QString, QJsonValue>> &writes, std::function<void(bool, const QString &)> done)
+{
+    struct State {
+        int outstanding = 0;
+        QString failure;
+        std::function<void(bool, const QString &)> done;
+    };
+    auto st = std::make_shared<State>();
+    st->outstanding = writes.size();
+    st->done = std::move(done);
+    QPointer<BridgeController> self(this);
+    for (const auto &w : writes) {
+        m_session->rpc(kTopicCurie, QStringLiteral("self:update"), {w.first, w.second}, [st, prop = w.first, self](const RpcResult &r) {
+            if (!self) return;
+            if (!r.ok && st->failure.isEmpty()) st->failure = r.errorUri == QStringLiteral("closed") ? QStringLiteral("closed") : QStringLiteral("%1: %2").arg(prop, r.description);
+            if (--st->outstanding == 0) st->done(st->failure.isEmpty(), st->failure);
+        });
+    }
+}
+
+void BridgeController::startMotion(const ViewMath::Motion &m)
+{
+    using namespace ViewMath;
+    const bool atRest = m.x == 0 && m.y == 0 && m.z == 0 && m.pitch == 0 && m.yaw == 0 && m.roll == 0;
+    if (atRest) {
+        if (!m_moving) return;
+        m_busy = true;
+        m_moving = false;
+        writeMany({{QStringLiteral("motion"), false}}, [this](bool ok, const QString &why) { finish(ok, why); });
+        return;
+    }
+
+    m_busy = true;
+    QPointer<BridgeController> self(this);
+    readMany({QStringLiteral("model.extents"), QStringLiteral("view.perspective"), QStringLiteral("view.affine")},
+             [this, self, m](bool ok, const Values &v, const QString &why) {
+                 if (!self) return;
+                 if (!ok) return finish(false, why);
+                 const auto model = extentsFromJson(v.value(QStringLiteral("model.extents")));
+                 const auto view = matFromJson(v.value(QStringLiteral("view.affine")));
+                 if (!model || !view || !v.value(QStringLiteral("view.perspective")).isBool()) return finish(false, tr("The browser sent a view we cannot use"));
+                 const bool perspective = v.value(QStringLiteral("view.perspective")).toBool();
+
+                 auto send = [this, self, m, model = *model, view = *view](const std::optional<Extents> &visible) {
+                     if (!self) return;
+                     QList<std::pair<QString, QJsonValue>> writes;
+                     if (!m_moving) writes.append({QStringLiteral("motion"), true});
+                     m_moving = true;
+                     if (visible) writes.append({QStringLiteral("view.extents"), extentsToJson(zoomExtents(*visible, m))});
+                     writes.append({QStringLiteral("view.affine"), matToJson(navigate(view, m, model))});
+                     writeMany(writes, [this](bool ok, const QString &why) { finish(ok, why); });
+                 };
+                 if (perspective) return send(std::nullopt);
+                 readMany({QStringLiteral("view.extents")}, [this, self, send](bool ok, const Values &ev, const QString &why) {
+                     if (!self) return;
+                     const auto visible = ok ? extentsFromJson(ev.value(QStringLiteral("view.extents"))) : std::nullopt;
+                     if (!visible) return finish(false, ok ? tr("The browser sent view extents we cannot use") : why);
+                     send(visible);
+                 });
+             });
+}
+
+void BridgeController::startButton()
+{
+    using namespace ViewMath;
+    m_busy = true;
+    QPointer<BridgeController> self(this);
+    readMany({QStringLiteral("model.extents"), QStringLiteral("views.front")}, [this, self](bool ok, const Values &v, const QString &why) {
+        if (!self) return;
+        if (!ok) return finish(false, why);
+        const auto model = extentsFromJson(v.value(QStringLiteral("model.extents")));
+        const auto front = matFromJson(v.value(QStringLiteral("views.front")));
+        if (!model || !front) return finish(false, tr("The browser sent a view we cannot use"));
+        writeMany({{QStringLiteral("view.affine"), matToJson(*front)}, {QStringLiteral("view.extents"), extentsToJson(framedExtents(*model))}},
+                  [this](bool ok2, const QString &why2) { finish(ok2, why2); });
+    });
+}
+
+void BridgeController::finish(bool ok, const QString &why)
+{
+    m_busy = false;
+    if (why == QStringLiteral("closed") || m_closed) {
+        m_pendingMotion.reset();
+        m_pendingButton = false;
+        return;
+    }
+    if (!ok) Q_EMIT frameFailed(why);
+    runNext();
+}
+
+void BridgeController::runNext()
+{
+    if (!active()) {
+        m_pendingMotion.reset();
+        m_pendingButton = false;
+        return;
+    }
+    if (m_pendingButton) {
+        m_pendingButton = false;
+        startButton();
+        return;
+    }
+    if (m_pendingMotion) {
+        const ViewMath::Motion next = *m_pendingMotion;
+        m_pendingMotion.reset();
+        startMotion(next);
+    }
+}

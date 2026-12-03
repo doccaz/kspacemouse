@@ -74,6 +74,15 @@ add_executable(tst_wamp tst_wamp.cpp faketransport.h)
 target_link_libraries(tst_wamp PRIVATE kspacemouse_bridge Qt6::Test)
 add_test(NAME tst_wamp COMMAND tst_wamp)
 
+add_executable(tst_viewmath tst_viewmath.cpp)
+target_link_libraries(tst_viewmath PRIVATE kspacemouse_bridge Qt6::Test)
+target_compile_definitions(tst_viewmath PRIVATE KSM_GOLDEN_FILE="${CMAKE_CURRENT_SOURCE_DIR}/data/viewmath_golden.json")
+add_test(NAME tst_viewmath COMMAND tst_viewmath)
+
+add_executable(tst_bridgecontroller tst_bridgecontroller.cpp faketransport.h)
+target_link_libraries(tst_bridgecontroller PRIVATE kspacemouse_bridge Qt6::Test)
+add_test(NAME tst_bridgecontroller COMMAND tst_bridgecontroller)
+
 add_executable(tst_kwintracker tst_kwintracker.cpp)
 target_link_libraries(tst_kwintracker PRIVATE kspacemouse_daemoncore Qt6::Test Qt6::DBus)
 if(DBUS_RUN_SESSION)
