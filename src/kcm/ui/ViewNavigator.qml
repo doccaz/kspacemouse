@@ -8,7 +8,8 @@ import QtQuick
 QtObject {
     id: nav
 
-    /// Six values in [-1, 1]: x, y, z, rx, ry, rz.
+    /// Six values in [-1, 1]: x, y, z, rx, ry, rz. As spacenavd reports them, z > 0 is the puck pushed away
+    /// from you and z < 0 pulled towards you.
     property var motion: [0, 0, 0, 0, 0, 0]
     property real moveSpeed: 2.0        // scene units per second at full deflection (left/right, up/down)
     property real depthSpeedFactor: 2.5 // push/pull moves faster: depth has a lot more room
@@ -21,11 +22,13 @@ QtObject {
     /// How far the test object (arrows included) reaches from its centre.
     readonly property real objectRadius: 2.9
 
-    /// Where the camera sits (it looks at the origin) and how far that is.
-    readonly property vector3d cameraPosition: Qt.vector3d(2.1, 2.0, 5.4)
-    readonly property real cameraDistance: Math.sqrt(2.1 * 2.1 + 2.0 * 2.0 + 5.4 * 5.4)
-    /// The grid is a wall facing the camera, this far from it: beyond anywhere the object can reach.
-    readonly property real backdropDistance: cameraDistance + depthFar + objectRadius + 1.5
+    /// Where the camera sits (it looks at the origin): above and to the side, so the floor reads like a slicer's bed.
+    readonly property vector3d cameraPosition: Qt.vector3d(2.1, 4.0, 5.4)
+    readonly property real cameraDistance: Math.sqrt(2.1 * 2.1 + 4.0 * 4.0 + 5.4 * 5.4)
+
+    /// Height of the ground plane: below the lowest the object (arrows included) can reach anywhere in the
+    /// camera's box, whichever way the camera looks, so the object never cuts through it.
+    readonly property real floorY: lowestReach(viewRotation) - 0.5
 
     /// The camera's orientation in the world; the scene sets it once the camera is aimed. Identity = world axes.
     property quaternion viewRotation: Qt.quaternion(1, 0, 0, 0)
@@ -34,6 +37,15 @@ QtObject {
     property quaternion rotation: Qt.quaternion(1, 0, 0, 0)
     /// The same position as the camera sees it: right, up, towards the viewer.
     readonly property vector3d viewPosition: rotateVec(conj(viewRotation), position)
+
+    function lowestReach(view) {
+        let lowest = 1e9
+        for (const x of [-limit, limit])
+            for (const y of [-limit, limit])
+                for (const z of [-depthFar, depthNear])
+                    lowest = Math.min(lowest, rotateVec(view, Qt.vector3d(x, y, z)).y - objectRadius)
+        return lowest
+    }
 
     function reset() {
         position = Qt.vector3d(0, 0, 0)
@@ -57,7 +69,7 @@ QtObject {
 
         // Translation: the puck's axes are the camera's, so turn them into world axes first.
         const move = rotateVec(viewRotation, Qt.vector3d(m[0] * moveSpeed * dt, m[1] * moveSpeed * dt,
-                                                         m[2] * moveSpeed * depthSpeedFactor * dt))
+                                                         -m[2] * moveSpeed * depthSpeedFactor * dt)) // push sends it away, pull brings it closer
         const world = Qt.vector3d(position.x + move.x, position.y + move.y, position.z + move.z)
         // Limits are the camera's too: keep the object where it can be seen.
         const c = rotateVec(conj(viewRotation), world)

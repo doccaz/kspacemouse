@@ -357,13 +357,13 @@ private Q_SLOTS:
     {
         std::unique_ptr<QObject> nav(makeNavigator());
         QVERIFY(nav);
-        nav->setProperty("motion", motion(1, 0.5, -1, 0, 0, 0));
+        nav->setProperty("motion", motion(1, 0.5, -1, 0, 0, 0)); // right, up, and the puck PULLED (z < 0)
         const double speed = nav->property("moveSpeed").toDouble();
         QMetaObject::invokeMethod(nav.get(), "step", Q_ARG(QVariant, 0.1));
         const auto p = nav->property("position").value<QVector3D>();
         QCOMPARE(p.x(), float(speed * 0.1));
         QCOMPARE(p.y(), float(speed * 0.05));
-        QCOMPARE(p.z(), float(-speed * nav->property("depthSpeedFactor").toDouble() * 0.1)); // depth moves faster
+        QCOMPARE(p.z(), float(speed * nav->property("depthSpeedFactor").toDouble() * 0.1)); // pulled: closer, and depth moves faster
     }
 
     void navigatorRotatesAndResets()
@@ -403,17 +403,39 @@ private Q_SLOTS:
         }
     }
 
-    void theBackdropIsBehindEverywhereTheObjectCanGo()
+    void theFloorIsBelowEverywhereTheObjectCanGoWhicheverWayTheCameraLooks()
     {
-        // The grid is a wall that always faces the camera. Seen from the camera, the farthest the object (arrows
-        // included) can get is cameraDistance + depthFar + objectRadius; the wall must be beyond that.
+        // A ground plane, as in a slicer. The object (arrows included) reaches objectRadius from its centre and its
+        // centre can be anywhere in the camera's box (+-limit across, depthNear..depthFar deep); the floor must lie
+        // below the lowest point of all that, or it would cut through the object.
         std::unique_ptr<QObject> nav(makeNavigator());
         QVERIFY(nav);
-        const double reach = nav->property("cameraDistance").toDouble() + nav->property("depthFar").toDouble()
-                           + nav->property("objectRadius").toDouble();
-        const double wall = nav->property("backdropDistance").toDouble();
-        QVERIFY2(wall > reach, qPrintable(QStringLiteral("backdrop at %1, farthest object point at %2").arg(wall).arg(reach)));
-        QVERIFY(nav->property("depthFar").toDouble() >= 10.0); // pushing away has real range now
+        const double limit = nav->property("limit").toDouble(), far = nav->property("depthFar").toDouble();
+        const double near = nav->property("depthNear").toDouble(), radius = nav->property("objectRadius").toDouble();
+        QVERIFY(far >= 10.0); // pushing away has real range
+        for (const QQuaternion &view : {QQuaternion(), QQuaternion::fromEulerAngles(-30, 25, 0), QQuaternion::fromEulerAngles(-55, -40, 10),
+                                         QQuaternion::fromEulerAngles(20, 0, 0)}) {
+            nav->setProperty("viewRotation", view);
+            const double floorY = nav->property("floorY").toDouble();
+            double lowest = 1e9;
+            for (float x : {float(-limit), float(limit)})
+                for (float y : {float(-limit), float(limit)})
+                    for (float z : {float(-far), float(near)})
+                        lowest = qMin(lowest, double(view.rotatedVector(QVector3D(x, y, z)).y()) - radius);
+            QVERIFY2(floorY < lowest, qPrintable(QStringLiteral("floor %1 vs lowest reach %2 (view %3)").arg(floorY).arg(lowest).arg(view.toEulerAngles().x())));
+        }
+    }
+
+    void theFloorFollowsTheCameraSoItIsNotTooFarDownWhenLookingLevel()
+    {
+        // Not a loose guess: looking level the lowest reach is much higher than when looking steeply down.
+        std::unique_ptr<QObject> nav(makeNavigator());
+        QVERIFY(nav);
+        nav->setProperty("viewRotation", QQuaternion());
+        const double level = nav->property("floorY").toDouble();
+        nav->setProperty("viewRotation", QQuaternion::fromEulerAngles(-55, 0, 0));
+        const double steep = nav->property("floorY").toDouble();
+        QVERIFY2(steep < level - 3.0, qPrintable(QStringLiteral("level %1 steep %2").arg(level).arg(steep)));
     }
 
     // ---- motion follows the view: push/pull is depth, left/right and up/down are the screen's ----
@@ -425,7 +447,7 @@ private Q_SLOTS:
         QVERIFY(nav);
         nav->setProperty("viewRotation", yaw(90)); // the camera is turned a quarter: its +z (towards the viewer) is world +x
         const double speed = nav->property("moveSpeed").toDouble() * nav->property("depthSpeedFactor").toDouble();
-        nav->setProperty("motion", motion(0, 0, 1, 0, 0, 0)); // pull: closer
+        nav->setProperty("motion", motion(0, 0, -1, 0, 0, 0)); // the puck pulled towards you: the object comes closer
         QMetaObject::invokeMethod(nav.get(), "step", Q_ARG(QVariant, 0.1));
         const auto p = nav->property("position").value<QVector3D>();
         QVERIFY2(qAbs(p.x() - float(speed * 0.1)) < 1e-4f, qPrintable(QString::number(p.x())));
@@ -464,6 +486,19 @@ private Q_SLOTS:
             QVERIFY((q.rotatedVector(probe) - expected.rotatedVector(probe)).length() < 1e-3f);
     }
 
+    void pushingThePuckSendsTheObjectAwayAndPullingBringsItCloser()
+    {
+        std::unique_ptr<QObject> nav(makeNavigator()); // identity view: closer = world +z
+        QVERIFY(nav);
+        nav->setProperty("motion", motion(0, 0, 1, 0, 0, 0)); // push
+        QMetaObject::invokeMethod(nav.get(), "step", Q_ARG(QVariant, 0.1));
+        QVERIFY(nav->property("position").value<QVector3D>().z() < 0);
+        QMetaObject::invokeMethod(nav.get(), "reset");
+        nav->setProperty("motion", motion(0, 0, -1, 0, 0, 0)); // pull
+        QMetaObject::invokeMethod(nav.get(), "step", Q_ARG(QVariant, 0.1));
+        QVERIFY(nav->property("position").value<QVector3D>().z() > 0);
+    }
+
     void thePositionReadoutIsInTheCamerasTerms()
     {
         std::unique_ptr<QObject> nav(makeNavigator());
@@ -480,10 +515,10 @@ private Q_SLOTS:
         std::unique_ptr<QObject> nav(makeNavigator());
         QVERIFY(nav);
         const double far = nav->property("depthFar").toDouble(), near = nav->property("depthNear").toDouble();
-        nav->setProperty("motion", motion(0, 0, -1, 0, 0, 0)); // push away for a long time
+        nav->setProperty("motion", motion(0, 0, 1, 0, 0, 0)); // the puck pushed away for a long time
         for (int i = 0; i < 600; ++i) QMetaObject::invokeMethod(nav.get(), "step", Q_ARG(QVariant, 0.1));
         QCOMPARE(nav->property("position").value<QVector3D>().z(), float(-far));
-        nav->setProperty("motion", motion(0, 0, 1, 0, 0, 0));
+        nav->setProperty("motion", motion(0, 0, -1, 0, 0, 0)); // and pulled back
         for (int i = 0; i < 600; ++i) QMetaObject::invokeMethod(nav.get(), "step", Q_ARG(QVariant, 0.1));
         QCOMPARE(nav->property("position").value<QVector3D>().z(), float(near));
         QVERIFY(far > near * 3); // far more room to go away than to come close: the camera is in the way
@@ -495,7 +530,7 @@ private Q_SLOTS:
         QVERIFY(nav);
         nav->setProperty("viewRotation", yaw(90));
         const double far = nav->property("depthFar").toDouble();
-        nav->setProperty("motion", motion(0, 0, -1, 0, 0, 0)); // away from the camera = world -x here
+        nav->setProperty("motion", motion(0, 0, 1, 0, 0, 0)); // pushed away from the camera = world -x here
         for (int i = 0; i < 600; ++i) QMetaObject::invokeMethod(nav.get(), "step", Q_ARG(QVariant, 0.1));
         const auto p = nav->property("position").value<QVector3D>();
         QVERIFY2(qAbs(p.x() + float(far)) < 1e-3f, qPrintable(QString::number(p.x())));
@@ -564,7 +599,7 @@ private Q_SLOTS:
         if (loader->property("status").toInt() != 1 /* Ready */) QSKIP("Qt Quick 3D is not usable in this environment");
         auto *scene = loader->property("item").value<QObject *>();
         QVERIFY(scene);
-        QVERIFY(scene->findChild<QObject *>(QStringLiteral("backdropGrid")));
+        QVERIFY(scene->findChild<QObject *>(QStringLiteral("floorGrid")));
         for (const char *n : {"axisLabelX", "axisLabelY", "axisLabelZ"})
             QVERIFY2(scene->findChild<QObject *>(QString::fromLatin1(n)), n);
         QCOMPARE(scene->findChild<QObject *>(QStringLiteral("axisLabelY"))->property("text").toString(), QStringLiteral("Y"));

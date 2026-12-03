@@ -28,19 +28,21 @@ View3D {
 
     PerspectiveCamera {
         id: camera
-        position: view.navigator ? view.navigator.cameraPosition : Qt.vector3d(2.1, 2.0, 5.4) // off-axis, so all three arrows are visible at rest
-        clipNear: 1; clipFar: 80
+        position: view.navigator ? view.navigator.cameraPosition : Qt.vector3d(2.1, 4.0, 5.4) // above and off to the side, so all three arrows and the floor read
+        clipNear: 1; clipFar: 400
         Component.onCompleted: { lookAt(Qt.vector3d(0, 0, 0)); view.syncView() }
-
-        // A grid wall that always faces the camera and lies beyond anywhere the object can go, so the cube is
-        // never cut by it or drawn behind it (see ViewNavigator.backdropDistance).
-        Model {
-            objectName: "backdropGrid"
-            position: Qt.vector3d(0, 0, -(view.navigator ? view.navigator.backdropDistance : 24))
-            geometry: GridGeometry { horizontalLines: 25; verticalLines: 25; horizontalStep: 2.4; verticalStep: 2.4 }
-            materials: DefaultMaterial { lighting: DefaultMaterial.NoLighting; diffuseColor: "#454b52" }
-        }
     }
+
+    // The ground, seen at an angle like a slicer's bed. Its height follows from the camera and the room the
+    // object has (ViewNavigator.floorY), so the object never cuts through it; it is big enough to reach the horizon.
+    Model {
+        objectName: "floorGrid"
+        position: Qt.vector3d(0, view.navigator ? view.navigator.floorY : -12, 0)
+        eulerRotation.x: 90 // the grid lies in the XY plane; lay it flat
+        geometry: GridGeometry { horizontalLines: 121; verticalLines: 121; horizontalStep: 3.0; verticalStep: 3.0 }
+        materials: DefaultMaterial { lighting: DefaultMaterial.NoLighting; diffuseColor: "#4a5057" }
+    }
+
     DirectionalLight { eulerRotation: Qt.vector3d(-35, -35, 0); brightness: 1.1; ambientColor: "#303030" }
     DirectionalLight { eulerRotation: Qt.vector3d(20, 150, 0); brightness: 0.5 }
 
