@@ -39,6 +39,21 @@ Decisions (confirmed with user): keep `spacenavd` as the device/HID layer (libsp
 - Qt short-cuts in-process D-Bus calls and ignores delayed replies: test those from another process (`qdbus6`).
 - Offscreen QML tests: the window is clamped to the small virtual screen, so far-down controls are "clicked" by emitting their signals; software rendering has no 3D, real-GPU screenshots need `QT_QPA_PLATFORM=wayland`.
 
+## Backlog, in priority order (as of 2026-12-03, after v0.3.0)
+Priorities are the maintainer's call; this is the proposed order and why.
+
+| # | Item | Why / dependencies | Size |
+|---|---|---|---|
+| 1 | **Phase 5 action engine** (InputSender interface + fake, key combos and clicks, per-profile button actions from raw button events, macros, pass-through of unbound buttons) | The foundation for everything below that touches buttons; `EvRawButton` is already requested; uinput first, libei later | large, in small steps |
+| 2 | **Phase 8 packaging**: RPM (OBS), AppStream metadata, udev rule for the action engine | Lets others install it; the udev rule is needed by item 1 | medium |
+| 3 | **Phase 6 radial menu**, starting with the selection geometry as a pure, unit-tested function (angle to slice, centre dead zone, hysteresis), then the overlay | Needs item 1 for its actions. Driver facts (decompiled, `3dxware-windows/notes/pie-menu-decompile-findings.md`): tap-to-toggle (opens on a button release), 4 or 8 slots clockwise from North, centre dead zone, 0.25 s fades, a flick past the edge picks a slice. Overlay must not take keyboard focus (our focus-following profiles would switch) and must hold off input while open (spacenavd grab or a temporary sensitivity=0 override); output-centred placement avoids needing KWin for the cursor. Open, needs the real device: which axes, thresholds | large |
+| 4 | **Motion defaults for slicers and Blender** as profile templates (slicers pan far harder than they zoom, Blender damps rotation; `notes/profile-comparison.md`, `starter-profiles.json`) | Data exists; profiles already support it; real appIds come from "Use the Window I'm In" | small |
+| 5 | **Bridge: read `view.rotatable` and `coordinateSystem`**, skip rotation when a page says it cannot rotate | Every page seen answers both; cheap and testable | small |
+| 6 | **Bridge/profile: axis-filter modes** (the driver has none, dominant, dominant-of-six, fast-zoom-only, largest-of-translation-or-rotation, rotation-only, rx-only, ry-only) | Only meaningful where we own the motion (the bridge) or via spacenavd's own dominant-axis setting; algorithms not yet known | small to medium |
+| 7 | **Bridge: Object / Camera / lock-horizon motion modes** in `viewmath` | The Windows driver does these itself, no page support needed; needs a design and a way to choose | medium |
+| 8 | **Research: native NavLib/3DxService decompile**, capped (feasibility check + ~40 tool calls, dominant-axis question first) | Only worth doing if item 6 or 7 is picked up and the algorithms matter; each question has a real chance of staying unresolved. Not started; needs the maintainer's go | research |
+| 9 | **More default button banks** (Windows driver defaults for 12-button models) | Blocked: the physical-to-logical button table is unknown and only a 2-button device is available | blocked |
+
 ## Phase 7b plan (bridge buttons: run the web app's own commands) — built; kept for the reasoning
 *Settled live: Onshape acknowledges `commands.activeCommand` and runs the command (e.g. Part Studio: Sketch opens a new sketch). The tree holds ALL contexts at once (Sketch 54, Part Studio 77, Assembly 27 commands, plus an empty Default); `activeSet` only says which is current and arrives alone when it changes. A command only does something in its own context (Sketch: Line does nothing in the Part Studio).*
 
