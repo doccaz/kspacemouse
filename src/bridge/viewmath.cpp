@@ -90,6 +90,30 @@ Mat4 identity()
     return {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};
 }
 
+Mat4 transposed(const Mat4 &m)
+{
+    Mat4 t;
+    for (size_t r = 0; r < 4; ++r)
+        for (size_t c = 0; c < 4; ++c) t[c * 4 + r] = m[r * 4 + c];
+    return t;
+}
+
+Layout detectLayout(const Mat4 &v)
+{
+    const double eps = 1e-9;
+    const bool inRow = std::abs(v[12]) > eps || std::abs(v[13]) > eps || std::abs(v[14]) > eps;
+    const bool inColumn = std::abs(v[3]) > eps || std::abs(v[7]) > eps || std::abs(v[11]) > eps;
+    if (inRow && !inColumn) return Layout::TranslationInRow;
+    if (inColumn && !inRow) return Layout::TranslationInColumn;
+    return Layout::Unknown;
+}
+
+Mat4 navigate(const Mat4 &view, const Motion &m, const Extents &e, Layout layout)
+{
+    if (layout == Layout::TranslationInColumn) return transposed(navigate(transposed(view), m, e));
+    return navigate(view, m, e);
+}
+
 double det3(const Mat4 &m)
 {
     return det({m[0], m[1], m[2], m[4], m[5], m[6], m[8], m[9], m[10]});

@@ -52,6 +52,9 @@ public:
 
     /// Call \a method in the browser (\a args follow the empty second slot the real proxy sends); \a done runs exactly once.
     void rpc(const QString &topic, const QString &method, const QJsonArray &args, std::function<void(const RpcResult &)> done);
+    /// Like rpc() but without waiting for an answer: for updates the page applies and may never acknowledge
+    /// (DRIFT//LOCK does not). Any answer that does arrive is ignored.
+    void post(const QString &topic, const QString &method, const QJsonArray &args);
     void setRpcTimeout(int ms) { m_timeoutMs = ms; }
 
 Q_SIGNALS:

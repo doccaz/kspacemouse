@@ -54,6 +54,7 @@ public:
         controller = new BridgeController(session, this);
         controller->setAllowedClients(cfg.allowedClients);
         connect(controller, &BridgeController::clientRefused, server, &BridgeServer::clientRefused);
+        connect(controller, &BridgeController::frameFinished, server, &BridgeServer::frameFinished);
         connect(controller, &BridgeController::stateChanged, server, &BridgeServer::clientsChanged);
         connect(session, &WampSession::closed, server, [server, this] { server->remove(this); });
         session->begin(QStringLiteral("kspacemouse-bridge"));

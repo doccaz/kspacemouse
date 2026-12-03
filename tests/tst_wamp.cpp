@@ -171,6 +171,40 @@ private Q_SLOTS:
         QCOMPARE(inner.at(4).toString(), QStringLiteral("view.affine"));
     }
 
+    void aPostedCallIsSentButNeverWaitedFor()
+    {
+        QSignalSpy bad(s, &WampSession::protocolError);
+        s->setRpcTimeout(30);
+        s->post(QStringLiteral("topic"), QStringLiteral("self:update"), {QStringLiteral("view.affine"), QJsonArray{1, 2}});
+        QCOMPARE(t->sent.size(), 1);
+        const auto inner = t->at(0).at(2).toArray();
+        QCOMPARE(t->at(0).at(0).toInt(), 8);
+        QCOMPARE(inner.at(0).toInt(), 2);
+        QCOMPARE(inner.at(2).toString(), QStringLiteral("self:update"));
+        QCOMPARE(inner.at(3).toString(), QString());
+        QCOMPARE(inner.at(4).toString(), QStringLiteral("view.affine"));
+        // a polite browser answers, a rude one does not; neither is an error and nothing times out into a failure
+        t->inject(QJsonArray{3, inner.at(1).toString(), QJsonValue::Null});
+        t->inject(QJsonArray{4, QStringLiteral("whatever"), QStringLiteral("e"), QStringLiteral("d")});
+        QTest::qWait(80);
+        QCOMPARE(bad.count(), 0);
+        QCOMPARE(t->sent.size(), 1);
+    }
+
+    void postedCallsGetDistinctIds()
+    {
+        s->post(QStringLiteral("t"), QStringLiteral("self:update"), {QStringLiteral("a")});
+        s->post(QStringLiteral("t"), QStringLiteral("self:update"), {QStringLiteral("b")});
+        QVERIFY(t->at(0).at(2).toArray().at(1).toString() != t->at(1).at(2).toArray().at(1).toString());
+    }
+
+    void postingAfterTheConnectionClosedSendsNothing()
+    {
+        t->close();
+        s->post(QStringLiteral("t"), QStringLiteral("self:update"), {QStringLiteral("a")});
+        QCOMPARE(t->sent.size(), 0);
+    }
+
     void theBrowsersResultCompletesTheCall()
     {
         std::optional<RpcResult> got;

@@ -103,8 +103,10 @@ void BridgeController::motion(const ViewMath::Motion &m)
     }
     if (m_busy) {
         m_pendingMotion = m; // the latest wins: the puck reports a position, not a delta to be summed
+        ++m_eventsWaiting;
         return;
     }
+    m_eventsWaiting = 1;
     startMotion(m);
 }
 
@@ -151,35 +153,26 @@ void BridgeController::readMany(const QStringList &props, std::function<void(boo
     }
 }
 
-void BridgeController::writeMany(const QList<std::pair<QString, QJsonValue>> &writes, std::function<void(bool, const QString &)> done)
+void BridgeController::writeMany(const QList<std::pair<QString, QJsonValue>> &writes)
 {
-    struct State {
-        int outstanding = 0;
-        QString failure;
-        std::function<void(bool, const QString &)> done;
-    };
-    auto st = std::make_shared<State>();
-    st->outstanding = writes.size();
-    st->done = std::move(done);
-    QPointer<BridgeController> self(this);
-    for (const auto &w : writes) {
-        m_session->rpc(kTopicCurie, QStringLiteral("self:update"), {w.first, w.second}, [st, prop = w.first, self](const RpcResult &r) {
-            if (!self) return;
-            if (!r.ok && st->failure.isEmpty()) st->failure = r.errorUri == QStringLiteral("closed") ? QStringLiteral("closed") : QStringLiteral("%1: %2").arg(prop, r.description);
-            if (--st->outstanding == 0) st->done(st->failure.isEmpty(), st->failure);
-        });
-    }
+    // Not waited for: some pages apply an update and never answer it, which would stall every frame for the timeout.
+    // The next frame is paced by its reads, which every page does answer, and the connection keeps the order.
+    for (const auto &w : writes) m_session->post(kTopicCurie, QStringLiteral("self:update"), {w.first, w.second});
 }
 
 void BridgeController::startMotion(const ViewMath::Motion &m)
 {
     using namespace ViewMath;
+    m_frameClock.start();
+    m_eventsInFrame = m_eventsWaiting;
+    m_eventsWaiting = 0;
     const bool atRest = m.x == 0 && m.y == 0 && m.z == 0 && m.pitch == 0 && m.yaw == 0 && m.roll == 0;
     if (atRest) {
         if (!m_moving) return;
         m_busy = true;
         m_moving = false;
-        writeMany({{QStringLiteral("motion"), false}}, [this](bool ok, const QString &why) { finish(ok, why); });
+        writeMany({{QStringLiteral("motion"), false}});
+        finish(true, {});
         return;
     }
 
@@ -193,15 +186,20 @@ void BridgeController::startMotion(const ViewMath::Motion &m)
                  const auto view = matFromJson(v.value(QStringLiteral("view.affine")));
                  if (!model || !view || !v.value(QStringLiteral("view.perspective")).isBool()) return finish(false, tr("The browser sent a view we cannot use"));
                  const bool perspective = v.value(QStringLiteral("view.perspective")).toBool();
+                 // Pages differ in how they lay the matrix out; the translation gives it away. When it cannot,
+                 // keep what we learned before.
+                 const Layout seen = detectLayout(*view);
+                 if (seen != Layout::Unknown) m_layout = seen;
 
-                 auto send = [this, self, m, model = *model, view = *view](const std::optional<Extents> &visible) {
+                 auto send = [this, self, m, model = *model, view = *view, layout = m_layout](const std::optional<Extents> &visible) {
                      if (!self) return;
                      QList<std::pair<QString, QJsonValue>> writes;
                      if (!m_moving) writes.append({QStringLiteral("motion"), true});
                      m_moving = true;
                      if (visible) writes.append({QStringLiteral("view.extents"), extentsToJson(zoomExtents(*visible, m))});
-                     writes.append({QStringLiteral("view.affine"), matToJson(navigate(view, m, model))});
-                     writeMany(writes, [this](bool ok, const QString &why) { finish(ok, why); });
+                     writes.append({QStringLiteral("view.affine"), matToJson(navigate(view, m, model, layout))});
+                     writeMany(writes);
+                     finish(true, {});
                  };
                  if (perspective) return send(std::nullopt);
                  readMany({QStringLiteral("view.extents")}, [this, self, send](bool ok, const Values &ev, const QString &why) {
@@ -216,6 +214,8 @@ void BridgeController::startMotion(const ViewMath::Motion &m)
 void BridgeController::startButton()
 {
     using namespace ViewMath;
+    m_frameClock.start();
+    m_eventsInFrame = 0;
     m_busy = true;
     QPointer<BridgeController> self(this);
     readMany({QStringLiteral("model.extents"), QStringLiteral("views.front")}, [this, self](bool ok, const Values &v, const QString &why) {
@@ -224,14 +224,15 @@ void BridgeController::startButton()
         const auto model = extentsFromJson(v.value(QStringLiteral("model.extents")));
         const auto front = matFromJson(v.value(QStringLiteral("views.front")));
         if (!model || !front) return finish(false, tr("The browser sent a view we cannot use"));
-        writeMany({{QStringLiteral("view.affine"), matToJson(*front)}, {QStringLiteral("view.extents"), extentsToJson(framedExtents(*model))}},
-                  [this](bool ok2, const QString &why2) { finish(ok2, why2); });
+        writeMany({{QStringLiteral("view.affine"), matToJson(*front)}, {QStringLiteral("view.extents"), extentsToJson(framedExtents(*model))}});
+        finish(true, {});
     });
 }
 
 void BridgeController::finish(bool ok, const QString &why)
 {
     m_busy = false;
+    if (why != QStringLiteral("closed") && !m_closed && m_frameClock.isValid()) Q_EMIT frameFinished(int(m_frameClock.elapsed()), m_eventsInFrame, ok);
     if (why == QStringLiteral("closed") || m_closed) {
         m_pendingMotion.reset();
         m_pendingButton = false;

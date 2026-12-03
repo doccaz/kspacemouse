@@ -18,12 +18,24 @@ struct Motion {
     double x = 0, y = 0, z = 0, pitch = 0, yaw = 0, roll = 0;
 };
 
+/// Where a page keeps the translation among the 16 numbers. The two layouts are transposes of each other.
+enum class Layout {
+    Unknown,              ///< cannot tell (no translation, or translation in both): treated as TranslationInRow
+    TranslationInRow,     ///< elements 12-14, as in the reference bridge and Onshape's client
+    TranslationInColumn,  ///< elements 3, 7 and 11, as the DRIFT//LOCK game keeps its camera
+};
+
 Mat4 identity();
+Mat4 transposed(const Mat4 &m);
+/// Look at where the translation sits. A camera exactly at the origin gives nothing away.
+Layout detectLayout(const Mat4 &view);
 double det3(const Mat4 &m); ///< determinant of the upper-left 3x3
 
 /// The view after one frame of motion: translate in camera space, rotate about the middle of the model.
 /// The camera's rotation is re-orthonormalised each frame so rounding errors never accumulate into skew.
 Mat4 navigate(const Mat4 &view, const Motion &m, const Extents &modelExtents);
+/// The same for a page that lays its matrix out as \a layout; the result is in that layout too.
+Mat4 navigate(const Mat4 &view, const Motion &m, const Extents &modelExtents, Layout layout);
 
 /// Orthographic views zoom by growing/shrinking the visible extents instead of moving the camera.
 Extents zoomExtents(const Extents &visible, const Motion &m);

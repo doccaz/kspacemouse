@@ -5,6 +5,7 @@
 #include "wampsession.h"
 
 #include <QHash>
+#include <QElapsedTimer>
 #include <QObject>
 #include <QStringList>
 #include <functional>
@@ -42,12 +43,14 @@ public:
 Q_SIGNALS:
     void clientRefused(const QString &name);
     void frameFailed(const QString &why);
+    /// A round trip to the browser ended: how long it took (ms), how many puck reports it stood for, and whether it worked.
+    void frameFinished(int ms, int events, bool ok);
     void stateChanged();
 
 private:
     using Values = QHash<QString, QJsonValue>;
     void readMany(const QStringList &props, std::function<void(bool ok, const Values &, const QString &why)> done);
-    void writeMany(const QList<std::pair<QString, QJsonValue>> &writes, std::function<void(bool ok, const QString &why)> done);
+    void writeMany(const QList<std::pair<QString, QJsonValue>> &writes);
     void startMotion(const ViewMath::Motion &m);
     void startButton();
     void finish(bool ok, const QString &why);
@@ -64,5 +67,8 @@ private:
     bool m_subscribed = false, m_focused = false, m_closed = false;
     bool m_busy = false, m_moving = false, m_refusalReported = false;
     std::optional<ViewMath::Motion> m_pendingMotion;
+    ViewMath::Layout m_layout = ViewMath::Layout::TranslationInRow; ///< how this page lays out its view matrix
+    QElapsedTimer m_frameClock;
+    int m_eventsInFrame = 0, m_eventsWaiting = 0;
     bool m_pendingButton = false;
 };

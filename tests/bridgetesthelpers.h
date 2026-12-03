@@ -75,6 +75,7 @@ public:
     QString name = QStringLiteral("DRIFT//LOCK");
     bool handshake = true;
     int reads = 0;
+    bool ackWrites = true; ///< DRIFT//LOCK does not answer view updates
 
     explicit Browser(const QString &origin) : ws(origin)
     {
@@ -126,7 +127,7 @@ private:
         } else {
             writes.append({prop, c.at(5)});
             if (prop == QStringLiteral("view.affine")) props[prop] = c.at(5);
-            send({3, id, QJsonValue::Null});
+            if (ackWrites) send({3, id, QJsonValue::Null});
         }
     }
 };

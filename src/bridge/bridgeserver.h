@@ -55,6 +55,7 @@ public:
 Q_SIGNALS:
     void clientsChanged();
     void clientRefused(const QString &name);
+    void frameFinished(int ms, int events, bool ok); ///< from any page's controller, for diagnostics
 
 private:
     class Connection;

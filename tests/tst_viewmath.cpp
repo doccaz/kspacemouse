@@ -45,6 +45,63 @@ private Q_SLOTS:
             QVERIFY2(std::abs(got[i] - want[i]) < 2e-4 * (1 + std::abs(want[i])), qPrintable(QStringLiteral("element %1: got %2, want %3").arg(i).arg(got[i]).arg(want[i])));
     }
 
+    // Pages disagree on how a view matrix is laid out in its 16 numbers: some keep the translation in elements 12-14,
+    // others (the DRIFT//LOCK game) in 3, 7 and 11. The second is the transpose of the first.
+    void aTransposedLayoutIsTheSameViewAsTheOtherLayoutsGoldenNumbers_data()
+    {
+        matchesTheReferenceNumbers_data();
+    }
+    void aTransposedLayoutIsTheSameViewAsTheOtherLayoutsGoldenNumbers()
+    {
+        QFETCH(QJsonObject, c);
+        const auto mo = c.value(QStringLiteral("motion")).toArray();
+        const auto ex = c.value(QStringLiteral("extents")).toArray();
+        const Motion m{mo.at(0).toDouble(), mo.at(1).toDouble(), mo.at(2).toDouble(), mo.at(3).toDouble(), mo.at(4).toDouble(), mo.at(5).toDouble()};
+        const Extents e{ex.at(0).toDouble(), ex.at(1).toDouble(), ex.at(2).toDouble(), ex.at(3).toDouble(), ex.at(4).toDouble(), ex.at(5).toDouble()};
+        const Mat4 columnView = transposed(fromJson(c.value(QStringLiteral("affine")).toArray()));
+        const Mat4 got = navigate(columnView, m, e, Layout::TranslationInColumn);
+        const Mat4 want = transposed(fromJson(c.value(QStringLiteral("expected")).toArray()));
+        for (size_t i = 0; i < 16; ++i)
+            QVERIFY2(std::abs(got[i] - want[i]) < 2e-4 * (1 + std::abs(want[i])), qPrintable(QStringLiteral("element %1: got %2, want %3").arg(i).arg(got[i]).arg(want[i])));
+    }
+
+    void rowLayoutIsTheDefaultAndChangesNothing()
+    {
+        const Mat4 a{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 1, 2, 3, 1};
+        const Motion m{5, 6, 7, 8, 9, 10};
+        const Extents e{0, 0, 0, 1, 1, 1};
+        QCOMPARE(navigate(a, m, e, Layout::TranslationInRow), navigate(a, m, e));
+        QCOMPARE(navigate(a, m, e, Layout::Unknown), navigate(a, m, e)); // not knowing means assuming the reference layout
+    }
+
+    void transposingTwiceGivesTheOriginal()
+    {
+        Mat4 a;
+        for (size_t i = 0; i < 16; ++i) a[i] = double(i) + 0.5;
+        QCOMPARE(transposed(transposed(a)), a);
+        QCOMPARE(transposed(a)[1], a[4]);
+        QCOMPARE(transposed(a)[11], a[14]);
+    }
+
+    void theLayoutIsRecognisedFromWhereTheTranslationIs_data()
+    {
+        QTest::addColumn<QJsonArray>("m");
+        QTest::addColumn<int>("layout");
+        QTest::newRow("translation in the last row (reference)") << QJsonArray{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 10, 1} << int(Layout::TranslationInRow);
+        QTest::newRow("translation in the last column (DRIFT//LOCK)") << QJsonArray{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 10, 0, 0, 0, 1} << int(Layout::TranslationInColumn);
+        QTest::newRow("no translation at all: cannot tell") << QJsonArray{0, 1, 0, 0, -1, 0, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1} << int(Layout::Unknown);
+        QTest::newRow("translation in both: cannot tell") << QJsonArray{1, 0, 0, 5, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 10, 1} << int(Layout::Unknown);
+        QTest::newRow("x only, column") << QJsonArray{1, 0, 0, 2.5, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1} << int(Layout::TranslationInColumn);
+        QTest::newRow("y only, row") << QJsonArray{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, -3, 0, 1} << int(Layout::TranslationInRow);
+        QTest::newRow("tiny rounding noise is not translation") << QJsonArray{1, 0, 0, 1e-12, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 10, 1} << int(Layout::TranslationInRow);
+    }
+    void theLayoutIsRecognisedFromWhereTheTranslationIs()
+    {
+        QFETCH(QJsonArray, m);
+        QFETCH(int, layout);
+        QCOMPARE(int(detectLayout(*matFromJson(m))), layout);
+    }
+
     void noMotionLeavesAnOrthonormalViewUntouched()
     {
         const Mat4 id = identity();

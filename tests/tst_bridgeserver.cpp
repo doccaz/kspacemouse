@@ -360,6 +360,24 @@ private Q_SLOTS:
         QCOMPARE(s->activeClientCount(), 1);
     }
 
+    void aPageThatNeverAnswersWritesStillFollowsThePuckSmoothly()
+    {
+        auto s = make();
+        Browser b(QStringLiteral("https://driftlock.online"));
+        b.ackWrites = false;
+        b.open(s->port());
+        QTRY_COMPARE_WITH_TIMEOUT(s->activeClientCount(), 1, 3000);
+        QElapsedTimer t;
+        t.start();
+        while (t.elapsed() < 1000) {
+            s->motion(Motion{0, 0, 0, 100, 0, 0});
+            QTest::qWait(4);
+        }
+        int affineWrites = 0;
+        for (const auto &w : b.writes) affineWrites += w.first == QStringLiteral("view.affine");
+        QVERIFY2(affineWrites >= 30, qPrintable(QStringLiteral("only %1 updates in a second").arg(affineWrites)));
+    }
+
     void aButtonReachesTheBrowser()
     {
         auto s = make();

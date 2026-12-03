@@ -7,6 +7,7 @@
 #include "viewmath.h"
 #include "wampsession.h"
 
+#include <QElapsedTimer>
 #include <QJsonObject>
 #include <QSignalSpy>
 #include <QTest>
@@ -25,6 +26,7 @@ struct FakeBrowser {
     QStringList reads;
     bool answerBackwards = false;
     bool mute = false; ///< never answer (to test timeouts)
+    bool ackWrites = true; ///< some pages (DRIFT//LOCK) apply updates without ever answering them
     int handled = 0;
 
     /// Answer everything the server has sent since the last call; returns how many calls were answered.
@@ -45,7 +47,8 @@ struct FakeBrowser {
                 else t->inject(QJsonArray{4, id, QStringLiteral("self:read#generic"), QString(prop + QStringLiteral(" unknown property"))});
             } else {
                 writes.append({prop, c.size() > 5 ? c.at(5) : QJsonValue()});
-                t->inject(QJsonArray{3, id, QJsonValue::Null});
+                if (prop == QStringLiteral("view.affine") && c.size() > 5) props[prop] = c.at(5); // the page applies it at once
+                if (ackWrites) t->inject(QJsonArray{3, id, QJsonValue::Null});
             }
         }
         return calls.size();
@@ -97,7 +100,7 @@ private Q_SLOTS:
         t = new FakeTransport;
         s = new WampSession(t);
         c = new BridgeController(s);
-        b = FakeBrowser{t, {}, {}, {}, false, false, 0};
+        b = FakeBrowser{t, {}, {}, {}, false, false, true, 0};
         viewAffine = identity();
         b.props = {{QStringLiteral("view.perspective"), true},
                    {QStringLiteral("view.affine"), matToJson(viewAffine)},
@@ -349,7 +352,6 @@ private Q_SLOTS:
         handshake();
         c->motion(Motion{0, 0, 0, 100, 0, 0});
         b.settle();
-        b.props[QStringLiteral("view.affine")] = b.lastWrite(QStringLiteral("view.affine")); // the browser applied it
         const Mat4 first = *matFromJson(b.props[QStringLiteral("view.affine")]);
         c->motion(Motion{0, 0, 0, 100, 0, 0});
         b.settle();
@@ -357,6 +359,81 @@ private Q_SLOTS:
         const auto got = matFromJson(b.lastWrite(QStringLiteral("view.affine")));
         QVERIFY(got);
         for (size_t i = 0; i < 16; ++i) QVERIFY(std::abs((*got)[i] - want[i]) < 1e-9);
+    }
+
+    // ---- how a page lays out its view matrix ----
+    static Mat4 columnLayoutView()
+    {
+        // a camera 10 units back and turned 90 degrees about y, with the translation in elements 3, 7, 11 (as DRIFT//LOCK keeps it)
+        return {0, 0, 1, 1, 0, 1, 0, 2, -1, 0, 0, 10, 0, 0, 0, 1};
+    }
+
+    void aPageKeepingTranslationInTheLastColumnIsMovedInItsOwnLayout()
+    {
+        handshake();
+        b.props[QStringLiteral("view.affine")] = matToJson(columnLayoutView());
+        const Motion m{40, -30, 20, 120, -80, 10};
+        c->motion(m);
+        b.settle();
+        const Mat4 want = transposed(navigate(transposed(columnLayoutView()), m, model));
+        const auto got = matFromJson(b.lastWrite(QStringLiteral("view.affine")));
+        QVERIFY(got);
+        for (size_t i = 0; i < 16; ++i) QVERIFY2(std::abs((*got)[i] - want[i]) < 1e-9, qPrintable(QString::number(i)));
+        // and what is written stays in the page's layout: the last row is still 0 0 0 1
+        QCOMPARE((*got)[12], 0.0);
+        QCOMPARE((*got)[13], 0.0);
+        QCOMPARE((*got)[14], 0.0);
+        QCOMPARE((*got)[15], 1.0);
+    }
+
+    void aPageKeepingTranslationInTheLastRowIsLeftAsItWas()
+    {
+        handshake();
+        Mat4 rowView = transposed(columnLayoutView());
+        b.props[QStringLiteral("view.affine")] = matToJson(rowView);
+        const Motion m{40, -30, 20, 120, -80, 10};
+        c->motion(m);
+        b.settle();
+        const Mat4 want = navigate(rowView, m, model);
+        const auto got = matFromJson(b.lastWrite(QStringLiteral("view.affine")));
+        QVERIFY(got);
+        for (size_t i = 0; i < 16; ++i) QVERIFY2(std::abs((*got)[i] - want[i]) < 1e-9, qPrintable(QString::number(i)));
+    }
+
+    void theLayoutIsRememberedWhenAViewHasNoTranslationToGiveItAway()
+    {
+        handshake();
+        b.props[QStringLiteral("view.affine")] = matToJson(columnLayoutView());
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        // the page now reports a camera exactly at the origin: still its layout
+        Mat4 atOrigin = columnLayoutView();
+        atOrigin[3] = atOrigin[7] = atOrigin[11] = 0;
+        b.props[QStringLiteral("view.affine")] = matToJson(atOrigin);
+        const Motion m{0, 0, 0, 100, 50, 0};
+        c->motion(m);
+        b.settle();
+        const Mat4 want = transposed(navigate(transposed(atOrigin), m, model));
+        const auto got = matFromJson(b.lastWrite(QStringLiteral("view.affine")));
+        QVERIFY(got);
+        for (size_t i = 0; i < 16; ++i) QVERIFY2(std::abs((*got)[i] - want[i]) < 1e-9, qPrintable(QString::number(i)));
+    }
+
+    void aPageThatChangesItsMindIsFollowed()
+    {
+        handshake();
+        b.props[QStringLiteral("view.affine")] = matToJson(columnLayoutView());
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        const Mat4 rowView = transposed(columnLayoutView());
+        b.props[QStringLiteral("view.affine")] = matToJson(rowView);
+        const Motion m{0, 0, 0, 100, 50, 0};
+        c->motion(m);
+        b.settle();
+        const Mat4 want = navigate(rowView, m, model);
+        const auto got = matFromJson(b.lastWrite(QStringLiteral("view.affine")));
+        QVERIFY(got);
+        for (size_t i = 0; i < 16; ++i) QVERIFY2(std::abs((*got)[i] - want[i]) < 1e-9, qPrintable(QString::number(i)));
     }
 
     // ---- a fast puck and a slow browser ----
@@ -373,6 +450,20 @@ private Q_SLOTS:
         QCOMPARE(b.reads.count(QStringLiteral("view.affine")), 2);
     }
 
+    void everyFinishedFrameReportsHowLongItTookAndHowManyEventsItAbsorbed()
+    {
+        handshake();
+        QSignalSpy done(c, &BridgeController::frameFinished);
+        c->motion(Motion{0, 0, 0, 10, 0, 0});
+        for (int i = 0; i < 4; ++i) c->motion(Motion{0, 0, 0, 20, 0, 0}); // arrive while the first is out
+        b.settle();
+        QCOMPARE(done.count(), 2);
+        QVERIFY(done.at(0).at(0).toInt() >= 0);
+        QCOMPARE(done.at(0).at(1).toInt(), 1);   // the first frame carried one event
+        QCOMPARE(done.at(1).at(1).toInt(), 4);   // the second stood in for the four that were coalesced
+        QCOMPARE(done.at(0).at(2).toBool(), true);
+    }
+
     void theCoalescedFrameUsesTheLatestValueNotAnAverage()
     {
         handshake();
@@ -381,8 +472,7 @@ private Q_SLOTS:
         c->motion(Motion{0, 0, 0, 33, 0, 0});
         // answer the first frame, remember its result as the browser's new view
         b.pump(); // the 3 reads
-        b.pump(); // its writes go out; their answers complete the frame and start the queued one
-        b.props[QStringLiteral("view.affine")] = b.lastWrite(QStringLiteral("view.affine"));
+        b.pump(); // the first frame's writes arrive (and are applied); its queued successor reads the result
         const Mat4 afterFirst = *matFromJson(b.props[QStringLiteral("view.affine")]);
         b.settle();
         const Mat4 want = navigate(afterFirst, Motion{0, 0, 0, 33, 0, 0}, model);
@@ -432,21 +522,49 @@ private Q_SLOTS:
         QVERIFY(!c->busy());
     }
 
-    void aRejectedWriteIsReportedButDoesNotWedgeTheBridge()
+    void aRejectedWriteIsIgnoredAndDoesNotWedgeTheBridge()
     {
         handshake();
         QSignalSpy failed(c, &BridgeController::frameFailed);
         c->motion(Motion{0, 0, 0, 100, 0, 0});
-        // answer the reads normally, then refuse the writes
-        b.pump();
+        b.pump(); // answer the reads
         QList<QString> ids;
         for (; b.handled < t->sent.size(); ++b.handled) ids << t->at(b.handled).at(2).toArray().at(1).toString();
         QVERIFY(!ids.isEmpty());
         for (const QString &id : ids) t->inject(QJsonArray{4, id, QStringLiteral("self:update#generic"), QStringLiteral("nope")});
-        QCOMPARE(failed.count(), 1);
+        QCOMPARE(failed.count(), 0); // writes are not waited for, so there is nobody to fail
         QVERIFY(!c->busy());
         c->motion(Motion{0, 0, 0, 100, 0, 0});
         QVERIFY(c->busy()); // still working
+    }
+
+    void aPageThatNeverAcknowledgesWritesIsNotSlowedDown()
+    {
+        // DRIFT//LOCK applies view updates and never answers them. Waiting for answers made every frame take a full
+        // timeout: the view jumped once every few seconds.
+        handshake();
+        b.ackWrites = false;
+        QElapsedTimer clock;
+        clock.start();
+        for (int i = 0; i < 20; ++i) {
+            c->motion(Motion{0, 0, 0, 100, 0, 0});
+            b.settle();
+            QVERIFY2(!c->busy(), qPrintable(QStringLiteral("still busy after frame %1").arg(i)));
+        }
+        QVERIFY2(clock.elapsed() < 500, qPrintable(QStringLiteral("20 frames took %1 ms").arg(clock.elapsed())));
+        QCOMPARE(b.writeCount(QStringLiteral("view.affine")), 20);
+    }
+
+    void aFrameIsOverAsSoonAsItsWritesAreSent()
+    {
+        handshake();
+        b.ackWrites = false;
+        QSignalSpy done(c, &BridgeController::frameFinished);
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        QCOMPARE(done.count(), 1);
+        QVERIFY(done.at(0).at(0).toInt() < 200);
+        QVERIFY(done.at(0).at(2).toBool());
     }
 
     void garbageInsteadOfAMatrixAbortsTheFrame()

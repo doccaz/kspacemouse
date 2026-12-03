@@ -13,7 +13,10 @@
 #include <QJsonObject>
 #include <QRegularExpression>
 #include <QSaveFile>
+#include <QLoggingCategory>
 #include <QStandardPaths>
+
+Q_LOGGING_CATEGORY(bridgeLog, "kspacemouse.bridge")
 
 namespace {
 const int kMaxEntries = 32;
@@ -199,6 +202,9 @@ void BridgeService::startServer()
     auto server = std::make_unique<BridgeServer>(cfg);
     if (!server->start(&err)) return fail(err);
     connect(server.get(), &BridgeServer::clientsChanged, this, &BridgeService::changed);
+    connect(server.get(), &BridgeServer::frameFinished, this, [](int ms, int events, bool ok) {
+        qCDebug(bridgeLog, "frame %d ms, stood for %d puck report(s)%s", ms, events, ok ? "" : " (failed)");
+    });
     connect(server.get(), &BridgeServer::clientRefused, this, [](const QString &name) {
         qInfo("bridge: a page called \"%s\" asked for the 3D mouse but is not on the list of allowed apps", qPrintable(name));
     });

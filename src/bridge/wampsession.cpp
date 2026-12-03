@@ -119,6 +119,14 @@ void WampSession::rpc(const QString &topic, const QString &method, const QJsonAr
     m_transport->send(Wamp::serialize(Wamp::event(topic, inner)));
 }
 
+void WampSession::post(const QString &topic, const QString &method, const QJsonArray &args)
+{
+    if (m_closed) return;
+    QJsonArray inner{2, randomId(18), method, QString()};
+    for (const QJsonValue &v : args) inner.append(v);
+    m_transport->send(Wamp::serialize(Wamp::event(topic, inner)));
+}
+
 void WampSession::completeAll(const QString &uri, const QString &desc)
 {
     const auto pending = m_inFlight;
