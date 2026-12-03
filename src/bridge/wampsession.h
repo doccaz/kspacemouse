@@ -63,6 +63,7 @@ Q_SIGNALS:
 
 private:
     void onReceived(const QByteArray &json);
+    void sendOut(const QByteArray &json);
     void completeAll(const QString &uri, const QString &desc);
     static QString randomId(int length);
 

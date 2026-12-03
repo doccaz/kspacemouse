@@ -2,7 +2,10 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 #include "wampsession.h"
 
+#include <QLoggingCategory>
 #include <QRandomGenerator>
+
+Q_LOGGING_CATEGORY(wampLog, "kspacemouse.bridge.wamp")
 
 WampSession::WampSession(WampTransport *transport, QObject *parent) : QObject(parent), m_transport(transport)
 {
@@ -26,7 +29,7 @@ QString WampSession::randomId(int length)
 void WampSession::begin(const QString &serverIdent)
 {
     m_sessionId = randomId(16);
-    m_transport->send(Wamp::serialize(Wamp::welcome(m_sessionId, 1, serverIdent)));
+    sendOut(Wamp::serialize(Wamp::welcome(m_sessionId, 1, serverIdent)));
 }
 
 QString WampSession::resolve(const QString &curie) const
@@ -37,8 +40,15 @@ QString WampSession::resolve(const QString &curie) const
     return it == m_prefixes.constEnd() ? curie : it.value() + curie.mid(colon + 1);
 }
 
+void WampSession::sendOut(const QByteArray &json)
+{
+    qCDebug(wampLog, "-> %s", json.left(400).constData());
+    m_transport->send(json);
+}
+
 void WampSession::onReceived(const QByteArray &json)
 {
+    qCDebug(wampLog, "<- %s", json.left(400).constData());
     const auto msg = Wamp::parse(json);
     if (!msg) {
         Q_EMIT protocolError(tr("Not a WAMP message: %1").arg(QString::fromUtf8(json.left(120))));
@@ -53,11 +63,11 @@ void WampSession::onReceived(const QByteArray &json)
         const QString id = Wamp::callId(*msg), proc = Wamp::procUri(*msg);
         const auto it = m_calls.constFind(resolve(proc));
         if (it == m_calls.constEnd()) {
-            m_transport->send(Wamp::serialize(Wamp::callError(id, QStringLiteral("wamp.error.not_found"), tr("RPC %1 is not registered").arg(proc))));
+            sendOut(Wamp::serialize(Wamp::callError(id, QStringLiteral("wamp.error.not_found"), tr("RPC %1 is not registered").arg(proc))));
             break;
         }
         const CallOutcome out = it.value()(Wamp::callArgs(*msg));
-        m_transport->send(Wamp::serialize(out.ok ? Wamp::callResult(id, out.value) : Wamp::callError(id, out.errorUri, out.description)));
+        sendOut(Wamp::serialize(out.ok ? Wamp::callResult(id, out.value) : Wamp::callError(id, out.errorUri, out.description)));
         break;
     }
     case T::Subscribe: {
@@ -116,7 +126,7 @@ void WampSession::rpc(const QString &topic, const QString &method, const QJsonAr
     });
     p.timer->start(m_timeoutMs);
     m_inFlight.insert(id, p);
-    m_transport->send(Wamp::serialize(Wamp::event(topic, inner)));
+    sendOut(Wamp::serialize(Wamp::event(topic, inner)));
 }
 
 void WampSession::post(const QString &topic, const QString &method, const QJsonArray &args)
@@ -124,7 +134,7 @@ void WampSession::post(const QString &topic, const QString &method, const QJsonA
     if (m_closed) return;
     QJsonArray inner{2, randomId(18), method, QString()};
     for (const QJsonValue &v : args) inner.append(v);
-    m_transport->send(Wamp::serialize(Wamp::event(topic, inner)));
+    sendOut(Wamp::serialize(Wamp::event(topic, inner)));
 }
 
 void WampSession::completeAll(const QString &uri, const QString &desc)

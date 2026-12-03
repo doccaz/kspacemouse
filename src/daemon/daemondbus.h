@@ -35,6 +35,9 @@ class DaemonDBus : public QObject, public QDBusContext
     Q_PROPERTY(int BridgeActiveClients READ bridgeActiveClients)
     Q_PROPERTY(QStringList BridgeAllowedOrigins READ bridgeAllowedOrigins WRITE setBridgeAllowedOrigins)
     Q_PROPERTY(QStringList BridgeAllowedClients READ bridgeAllowedClients WRITE setBridgeAllowedClients)
+    Q_PROPERTY(double BridgePanSpeed READ bridgePanSpeed WRITE setBridgePanSpeed)   // 1 = as designed, limited to 0.1 .. 5
+    Q_PROPERTY(double BridgeTurnSpeed READ bridgeTurnSpeed WRITE setBridgeTurnSpeed)
+    Q_PROPERTY(double BridgeZoomSpeed READ bridgeZoomSpeed WRITE setBridgeZoomSpeed)
 public:
     explicit DaemonDBus(DaemonCore *core, QObject *parent = nullptr);
     /// Claims \a service and exports the object; false if the name is already owned.
@@ -67,6 +70,12 @@ public:
     void setBridgeAllowedOrigins(const QStringList &origins);
     QStringList bridgeAllowedClients() const;
     void setBridgeAllowedClients(const QStringList &names);
+    double bridgePanSpeed() const;
+    double bridgeTurnSpeed() const;
+    double bridgeZoomSpeed() const;
+    void setBridgePanSpeed(double v);
+    void setBridgeTurnSpeed(double v);
+    void setBridgeZoomSpeed(double v);
 
 public Q_SLOTS:
     Q_SCRIPTABLE void Reconnect() { m_core->reconnect(); }

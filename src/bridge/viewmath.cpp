@@ -85,6 +85,41 @@ Mat4 translation(double x, double y, double z)
 }
 } // namespace
 
+namespace {
+/// Update steps are measured in 60ths of a second, which is what the reference's constants assume.
+double framesFor(double dtSeconds)
+{
+    if (!(dtSeconds > 0)) return 1.0;
+    return std::clamp(dtSeconds * 60.0, 0.05, 6.0);
+}
+} // namespace
+
+Motion shapeMotion(const Motion &raw, const Extents &e, double dtSeconds, const Feel &feel)
+{
+    const double f = framesFor(dtSeconds);
+    // How big the model is compared with the reference's 2x2x2 box, by its diagonal (so a flat sheet still counts).
+    const double diag = std::hypot(std::hypot(e[3] - e[0], e[4] - e[1]), e[5] - e[2]);
+    double ratio = diag / (2.0 * std::sqrt(3.0));
+    if (!std::isfinite(ratio) || diag < 1e-9) ratio = 1.0;
+    ratio = std::clamp(ratio, 1e-4, 1e4);
+    const double t = f * ratio * feel.pan, r = f * feel.turn;
+    return Motion{raw.x * t, raw.y * t, raw.z * t, raw.pitch * r, raw.yaw * r, raw.roll * r};
+}
+
+double zoomAmount(double pushPull, double dtSeconds, const Feel &feel)
+{
+    return pushPull * framesFor(dtSeconds) * feel.zoom;
+}
+
+Extents zoomExtentsBy(const Extents &visible, double amount)
+{
+    // About 2x a second at full deflection (350) and 60 updates a second; the reference zoomed several times faster.
+    const double s = std::max(0.05, 1.0 + amount * 0.0000375);
+    Extents r = visible;
+    for (double &v : r) v *= s;
+    return r;
+}
+
 Mat4 identity()
 {
     return {1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1};

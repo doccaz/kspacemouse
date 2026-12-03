@@ -37,6 +37,12 @@ public:
     /// A round trip to the browser is under way.
     bool busy() const { return m_busy; }
 
+    /// How the user wants the view to feel; takes effect from the next update.
+    void setFeel(const ViewMath::Feel &feel) { m_feel = feel; }
+    ViewMath::Feel feel() const { return m_feel; }
+    /// Milliseconds from any steady clock; tests replace it.
+    void setClock(std::function<double()> nowMs) { m_clock = std::move(nowMs); }
+
     void motion(const ViewMath::Motion &m);
     void button(int id, bool pressed);
 
@@ -68,6 +74,9 @@ private:
     bool m_busy = false, m_moving = false, m_refusalReported = false;
     std::optional<ViewMath::Motion> m_pendingMotion;
     ViewMath::Layout m_layout = ViewMath::Layout::TranslationInRow; ///< how this page lays out its view matrix
+    ViewMath::Feel m_feel;
+    std::function<double()> m_clock;
+    double m_lastUpdateMs = 0;
     QElapsedTimer m_frameClock;
     int m_eventsInFrame = 0, m_eventsWaiting = 0;
     bool m_pendingButton = false;

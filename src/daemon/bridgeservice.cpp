@@ -6,6 +6,8 @@
 #include "bridgecontroller.h"
 
 #include <QDir>
+#include <algorithm>
+#include <cmath>
 #include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
@@ -49,6 +51,12 @@ QStringList BridgeService::defaultOrigins()
 QStringList BridgeService::defaultClients()
 {
     return BridgeServerConfig().allowedClients;
+}
+
+ViewMath::Feel BridgeService::sanitizeFeel(const ViewMath::Feel &f)
+{
+    auto fix = [](double v) { return std::isfinite(v) ? std::clamp(v, minFeel(), maxFeel()) : 1.0; };
+    return ViewMath::Feel{fix(f.pan), fix(f.turn), fix(f.zoom)};
 }
 
 QStringList BridgeService::sanitizeOrigins(const QStringList &origins)
@@ -122,6 +130,7 @@ void BridgeService::load()
     m_enabled = false;
     m_origins = defaultOrigins();
     m_clients = defaultClients();
+    m_feel = ViewMath::Feel{};
     QFile f(m_settingsPath);
     if (f.exists()) {
         QJsonParseError err;
@@ -133,6 +142,9 @@ void BridgeService::load()
             m_enabled = o.value(QStringLiteral("enabled")).toBool(false);
             if (o.value(QStringLiteral("allowedOrigins")).isArray()) m_origins = sanitizeOrigins(strings(o.value(QStringLiteral("allowedOrigins"))));
             if (o.value(QStringLiteral("allowedClients")).isArray()) m_clients = sanitizeClients(strings(o.value(QStringLiteral("allowedClients"))));
+            const QJsonObject feel = o.value(QStringLiteral("feel")).toObject();
+            auto num = [&](const char *key) { const QJsonValue v = feel.value(QLatin1String(key)); return v.isDouble() ? v.toDouble() : 1.0; };
+            m_feel = sanitizeFeel(ViewMath::Feel{num("pan"), num("turn"), num("zoom")});
         }
     }
     if (m_enabled) startServer();
@@ -150,7 +162,8 @@ void BridgeService::save() const
     const QJsonObject o{{QStringLiteral("version"), 1},
                         {QStringLiteral("enabled"), m_enabled},
                         {QStringLiteral("allowedOrigins"), QJsonArray::fromStringList(m_origins)},
-                        {QStringLiteral("allowedClients"), QJsonArray::fromStringList(m_clients)}};
+                        {QStringLiteral("allowedClients"), QJsonArray::fromStringList(m_clients)},
+                        {QStringLiteral("feel"), QJsonObject{{QStringLiteral("pan"), m_feel.pan}, {QStringLiteral("turn"), m_feel.turn}, {QStringLiteral("zoom"), m_feel.zoom}}}};
     f.write(QJsonDocument(o).toJson(QJsonDocument::Indented));
     if (!f.commit()) qWarning("bridge: cannot save %s: %s", qPrintable(m_settingsPath), qPrintable(f.errorString()));
 }
@@ -199,6 +212,7 @@ void BridgeService::startServer()
     cfg.key = cert->key;
     cfg.allowedOrigins = m_origins;
     cfg.allowedClients = m_clients;
+    cfg.feel = m_feel;
     auto server = std::make_unique<BridgeServer>(cfg);
     if (!server->start(&err)) return fail(err);
     connect(server.get(), &BridgeServer::clientsChanged, this, &BridgeService::changed);
@@ -227,6 +241,16 @@ void BridgeService::setAllowedClients(const QStringList &names)
 {
     m_clients = sanitizeClients(names);
     if (m_server) m_server->setAllowedClients(m_clients);
+    save();
+    Q_EMIT changed();
+}
+
+void BridgeService::setFeel(const ViewMath::Feel &feel)
+{
+    const ViewMath::Feel f = sanitizeFeel(feel);
+    if (f.pan == m_feel.pan && f.turn == m_feel.turn && f.zoom == m_feel.zoom) return;
+    m_feel = f;
+    if (m_server) m_server->setFeel(f);
     save();
     Q_EMIT changed();
 }

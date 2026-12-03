@@ -21,6 +21,7 @@ struct BridgeServerConfig {
                                   QStringLiteral("https://cad.onshape.com"), QStringLiteral("https://driftlock.online")};
     /// Names web apps announce that we will drive (see BridgeController).
     QStringList allowedClients = {QStringLiteral("Onshape"), QStringLiteral("WebThreeJS Sample"), QStringLiteral("DRIFT//LOCK")};
+    ViewMath::Feel feel; ///< the user's speed adjustments
     int maxConnections = 8;
     int requestTimeoutMs = 5000;
     QString version = QStringLiteral("1.4.8.21486"); ///< what the info endpoint reports; clients only read it
@@ -47,6 +48,7 @@ public:
     /// re-checked for everyone already connected.
     void setAllowedOrigins(const QStringList &origins);
     void setAllowedClients(const QStringList &names);
+    void setFeel(const ViewMath::Feel &feel);
     QStringList clientNames() const; ///< what the connected pages call themselves
 
     void motion(const ViewMath::Motion &m);

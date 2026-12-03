@@ -358,6 +358,79 @@ private Q_SLOTS:
         QCOMPARE(s->allowedClients(), BridgeService::defaultClients());
     }
 
+    // ---- how fast the view moves ----
+    void theFeelStartsAtOneAndIsRememberedAndLimited()
+    {
+        auto s = make();
+        s->load();
+        QCOMPARE(s->feel().pan, 1.0);
+        QCOMPARE(s->feel().turn, 1.0);
+        QCOMPARE(s->feel().zoom, 1.0);
+        s->setFeel(Feel{0.5, 2.0, 1.5});
+        s.reset();
+        auto again = make();
+        again->load();
+        QCOMPARE(again->feel().pan, 0.5);
+        QCOMPARE(again->feel().turn, 2.0);
+        QCOMPARE(again->feel().zoom, 1.5);
+        again->setFeel(Feel{0.0, 100.0, -3.0}); // nonsense is pulled back into range
+        QCOMPARE(again->feel().pan, BridgeService::minFeel());
+        QCOMPARE(again->feel().turn, BridgeService::maxFeel());
+        QCOMPARE(again->feel().zoom, BridgeService::minFeel());
+        again->setFeel(Feel{std::nan(""), 1.0, 1.0});
+        QCOMPARE(again->feel().pan, 1.0); // not-a-number means "as designed"
+    }
+
+    void aDamagedFeelInTheFileFallsBackToOne()
+    {
+        QFile f(settings);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("{\"feel\":{\"pan\":\"fast\",\"turn\":3,\"zoom\":null}}");
+        f.close();
+        auto s = make();
+        s->load();
+        QCOMPARE(s->feel().pan, 1.0);
+        QCOMPARE(s->feel().turn, 3.0);
+        QCOMPARE(s->feel().zoom, 1.0);
+    }
+
+    void theFeelChangesTheStepOfAConnectedPage()
+    {
+        auto s = make();
+        s->load();
+        s->setEnabled(true);
+        Browser b(QStringLiteral("https://driftlock.online"));
+        b.open(s->port());
+        QTRY_COMPARE_WITH_TIMEOUT(s->activeClientCount(), 1, 3000);
+        Q_EMIT core->motion(0, 100, 0, 0, 0, 0, 16); // lift: the page's "z", which moves the view's vertical translation
+        QTRY_VERIFY_WITH_TIMEOUT(!b.lastWrite(QStringLiteral("view.affine")).isUndefined(), 3000);
+        const double normal = std::abs((*matFromJson(b.lastWrite(QStringLiteral("view.affine"))))[13]);
+        QVERIFY(normal > 0);
+        Q_EMIT core->motion(0, 0, 0, 0, 0, 0, 16);
+        QTest::qWait(100);
+        s->setFeel(Feel{3.0, 1.0, 1.0});
+        b.props[QStringLiteral("view.affine")] = matToJson(identity());
+        Q_EMIT core->motion(0, 100, 0, 0, 0, 0, 16);
+        QTRY_VERIFY_WITH_TIMEOUT(std::abs(std::abs((*matFromJson(b.lastWrite(QStringLiteral("view.affine"))))[13]) - normal * 3.0) < 1e-9, 3000);
+    }
+
+    void aSavedFeelIsInEffectWhenTheServerStartsLater()
+    {
+        auto first = make();
+        first->load();
+        first->setFeel(Feel{3.0, 1.0, 1.0}); // set while the bridge is off
+        first.reset();
+        auto s = make();
+        s->load();
+        s->setEnabled(true);
+        Browser b(QStringLiteral("https://driftlock.online"));
+        b.open(s->port());
+        QTRY_COMPARE_WITH_TIMEOUT(s->activeClientCount(), 1, 3000);
+        Q_EMIT core->motion(0, 100, 0, 0, 0, 0, 16);
+        QTRY_VERIFY_WITH_TIMEOUT(!b.lastWrite(QStringLiteral("view.affine")).isUndefined(), 3000);
+        QVERIFY(std::abs(std::abs((*matFromJson(b.lastWrite(QStringLiteral("view.affine"))))[13]) - 0.15) < 1e-9); // 100 * 0.0005 * 3
+    }
+
     void goingAwayStopsTheServer()
     {
         auto s = make();

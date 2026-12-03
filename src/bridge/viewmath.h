@@ -25,6 +25,23 @@ enum class Layout {
     TranslationInColumn,  ///< elements 3, 7 and 11, as the DRIFT//LOCK game keeps its camera
 };
 
+/// The user's own speed adjustments (1 = as designed).
+struct Feel {
+    double pan = 1;  ///< sliding the view (and push/pull when the camera moves)
+    double turn = 1; ///< tilting, twisting, rolling
+    double zoom = 1; ///< zooming an orthographic view
+};
+
+/// Puck deflection turned into this frame's step. The reference maths moves a fixed amount per update, which only suits
+/// models about two units across and a steady 60 updates a second; here translation follows the size of the model and
+/// every step follows the time since the last one, so a small part or a slow page does not make the view leap.
+/// \a dtSeconds is the time since the previous update (limited to a sane range).
+Motion shapeMotion(const Motion &raw, const Extents &modelExtents, double dtSeconds, const Feel &feel);
+/// How much an orthographic view should zoom this step, from the push/pull deflection (see zoomExtentsBy).
+double zoomAmount(double pushPull, double dtSeconds, const Feel &feel);
+/// Grow (positive) or shrink (negative) the visible extents by \a amount.
+Extents zoomExtentsBy(const Extents &visible, double amount);
+
 Mat4 identity();
 Mat4 transposed(const Mat4 &m);
 /// Look at where the translation sits. A camera exactly at the origin gives nothing away.

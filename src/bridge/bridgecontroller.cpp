@@ -27,6 +27,10 @@ ViewMath::Motion BridgeController::fromDevice(int x, int y, int z, int rx, int r
 
 BridgeController::BridgeController(WampSession *session, QObject *parent) : QObject(parent), m_session(session), m_allowed(defaultAllowedClients())
 {
+    m_clock = [] {
+        static QElapsedTimer t = [] { QElapsedTimer x; x.start(); return x; }();
+        return double(t.nsecsElapsed()) / 1e6;
+    };
     session->onCall(kBase + QStringLiteral("#create"), [this](const QJsonArray &a) { return onCreate(a); });
     session->onCall(kBase + QStringLiteral("#update"), [this](const QJsonArray &a) { return onUpdate(a); });
     connect(session, &WampSession::closed, this, [this] {
@@ -60,7 +64,11 @@ CallOutcome BridgeController::onCreate(const QJsonArray &args)
             return CallOutcome::failure(QStringLiteral("wamp.error.bad_request"), tr("A controller needs the mouse created first and its metadata"));
         if (m_controllerCreated) return CallOutcome::failure(QStringLiteral("wamp.error.bad_request"), tr("This connection already has a controller"));
         m_controllerCreated = true;
-        m_clientName = args.at(2).toObject().value(QStringLiteral("name")).toString();
+        const QJsonObject meta = args.at(2).toObject();
+        m_clientName = meta.value(QStringLiteral("name")).toString();
+        // Some pages say how their matrices are laid out; what the matrices themselves show later still wins.
+        if (meta.value(QStringLiteral("rowMajorOrder")).isBool())
+            m_layout = meta.value(QStringLiteral("rowMajorOrder")).toBool() ? ViewMath::Layout::TranslationInColumn : ViewMath::Layout::TranslationInRow;
         m_session->onSubscribe(kBase + QStringLiteral("3dcontroller/") + kControllerId, [this](const QString &) {
             m_subscribed = true;
             Q_EMIT stateChanged();
@@ -177,9 +185,13 @@ void BridgeController::startMotion(const ViewMath::Motion &m)
     }
 
     m_busy = true;
+    // Time since the previous update of this gesture; a gesture's first update is a normal one, not "since last Tuesday".
+    const double now = m_clock();
+    const double dt = m_moving ? (now - m_lastUpdateMs) / 1000.0 : 1.0 / 60.0;
+    m_lastUpdateMs = now;
     QPointer<BridgeController> self(this);
     readMany({QStringLiteral("model.extents"), QStringLiteral("view.perspective"), QStringLiteral("view.affine")},
-             [this, self, m](bool ok, const Values &v, const QString &why) {
+             [this, self, m, dt](bool ok, const Values &v, const QString &why) {
                  if (!self) return;
                  if (!ok) return finish(false, why);
                  const auto model = extentsFromJson(v.value(QStringLiteral("model.extents")));
@@ -191,13 +203,13 @@ void BridgeController::startMotion(const ViewMath::Motion &m)
                  const Layout seen = detectLayout(*view);
                  if (seen != Layout::Unknown) m_layout = seen;
 
-                 auto send = [this, self, m, model = *model, view = *view, layout = m_layout](const std::optional<Extents> &visible) {
+                 auto send = [this, self, m, dt, model = *model, view = *view, layout = m_layout, feel = m_feel](const std::optional<Extents> &visible) {
                      if (!self) return;
                      QList<std::pair<QString, QJsonValue>> writes;
                      if (!m_moving) writes.append({QStringLiteral("motion"), true});
                      m_moving = true;
-                     if (visible) writes.append({QStringLiteral("view.extents"), extentsToJson(zoomExtents(*visible, m))});
-                     writes.append({QStringLiteral("view.affine"), matToJson(navigate(view, m, model, layout))});
+                     if (visible) writes.append({QStringLiteral("view.extents"), extentsToJson(zoomExtentsBy(*visible, zoomAmount(m.y, dt, feel)))});
+                     writes.append({QStringLiteral("view.affine"), matToJson(navigate(view, shapeMotion(m, model, dt, feel), model, layout))});
                      writeMany(writes);
                      finish(true, {});
                  };

@@ -26,6 +26,9 @@ class DaemonLink : public QObject
     Q_PROPERTY(int bridgeActiveClients READ bridgeActiveClients NOTIFY bridgeChanged)
     Q_PROPERTY(QStringList bridgeAllowedOrigins READ bridgeAllowedOrigins NOTIFY bridgeChanged)
     Q_PROPERTY(QStringList bridgeAllowedClients READ bridgeAllowedClients NOTIFY bridgeChanged)
+    Q_PROPERTY(double bridgePanSpeed READ bridgePanSpeed NOTIFY bridgeChanged)
+    Q_PROPERTY(double bridgeTurnSpeed READ bridgeTurnSpeed NOTIFY bridgeChanged)
+    Q_PROPERTY(double bridgeZoomSpeed READ bridgeZoomSpeed NOTIFY bridgeChanged)
 public:
     explicit DaemonLink(QObject *parent = nullptr);
 
@@ -51,6 +54,12 @@ public:
     int bridgeActiveClients() const { return m_bridge.value(QStringLiteral("BridgeActiveClients")).toInt(); }
     QStringList bridgeAllowedOrigins() const { return m_bridge.value(QStringLiteral("BridgeAllowedOrigins")).toStringList(); }
     QStringList bridgeAllowedClients() const { return m_bridge.value(QStringLiteral("BridgeAllowedClients")).toStringList(); }
+    double bridgePanSpeed() const { return m_bridge.value(QStringLiteral("BridgePanSpeed"), 1.0).toDouble(); }
+    double bridgeTurnSpeed() const { return m_bridge.value(QStringLiteral("BridgeTurnSpeed"), 1.0).toDouble(); }
+    double bridgeZoomSpeed() const { return m_bridge.value(QStringLiteral("BridgeZoomSpeed"), 1.0).toDouble(); }
+    Q_INVOKABLE void setBridgePanSpeed(double v);
+    Q_INVOKABLE void setBridgeTurnSpeed(double v);
+    Q_INVOKABLE void setBridgeZoomSpeed(double v);
     Q_INVOKABLE void setBridgeEnabled(bool on);
     Q_INVOKABLE void setBridgeAllowedOrigins(const QStringList &origins);
     Q_INVOKABLE void setBridgeAllowedClients(const QStringList &names);

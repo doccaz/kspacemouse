@@ -102,6 +102,110 @@ private Q_SLOTS:
         QCOMPARE(int(detectLayout(*matFromJson(m))), layout);
     }
 
+    // ---- speeds that follow the size of the model and the time between updates ----
+    void aUnitSizedModelAtSixtyUpdatesASecondIsMovedExactlyAsTheReferenceDoes()
+    {
+        const Extents unit{-1, -1, -1, 1, 1, 1};
+        const Motion raw{40, -30, 20, 120, -80, 10};
+        const Motion shaped = shapeMotion(raw, unit, 1.0 / 60.0, Feel{});
+        QCOMPARE(shaped.x, raw.x);
+        QCOMPARE(shaped.y, raw.y);
+        QCOMPARE(shaped.z, raw.z);
+        QCOMPARE(shaped.pitch, raw.pitch);
+        QCOMPARE(shaped.yaw, raw.yaw);
+        QCOMPARE(shaped.roll, raw.roll);
+    }
+
+    void translationFollowsTheSizeOfTheModelButRotationDoesNot()
+    {
+        const Motion raw{100, 100, 100, 100, 100, 100};
+        const Motion tiny = shapeMotion(raw, Extents{-0.075, -0.075, -0.075, 0.075, 0.075, 0.075}, 1.0 / 60.0, Feel{});
+        const double ratio = 0.15 / 2.0; // this box is 0.15 across, the reference's unit box 2
+        QVERIFY(std::abs(tiny.x - 100 * ratio) < 1e-9);
+        QVERIFY(std::abs(tiny.y - 100 * ratio) < 1e-9);
+        QVERIFY(std::abs(tiny.z - 100 * ratio) < 1e-9);
+        QCOMPARE(tiny.pitch, 100.0);
+        QCOMPARE(tiny.yaw, 100.0);
+        QCOMPARE(tiny.roll, 100.0);
+        const Motion big = shapeMotion(raw, Extents{-20, -20, -20, 20, 20, 20}, 1.0 / 60.0, Feel{});
+        QVERIFY(std::abs(big.x - 100 * 20.0) < 1e-9);
+    }
+
+    void theBoxIsMeasuredByItsDiagonalSoAFlatPartIsNotTreatedAsNothing()
+    {
+        const Motion raw{100, 0, 0, 0, 0, 0};
+        const Motion sheet = shapeMotion(raw, Extents{-5, -5, 0, 5, 5, 0.001}, 1.0 / 60.0, Feel{});
+        const double diag = std::sqrt(10.0 * 10.0 + 10.0 * 10.0 + 0.001 * 0.001);
+        QVERIFY(std::abs(sheet.x - 100 * diag / (2.0 * std::sqrt(3.0))) < 1e-6);
+    }
+
+    void aBoxWithNoSizeFallsBackToTheReferenceScale()
+    {
+        const Motion raw{100, 100, 100, 100, 100, 100};
+        // nothing to measure: use the reference's own scale rather than freezing the view
+        for (const Extents &e : {Extents{0, 0, 0, 0, 0, 0}, Extents{1, 1, 1, 1, 1, 1}})
+            QVERIFY(std::abs(shapeMotion(raw, e, 1.0 / 60.0, Feel{}).x - 100) < 1e-9);
+        // an inverted box is measured by its size all the same
+        QVERIFY(std::abs(shapeMotion(raw, Extents{5, 5, 5, -5, -5, -5}, 1.0 / 60.0, Feel{}).x - 100 * 10 / 2.0) < 1e-9);
+    }
+
+    void absurdBoxesAreLimited()
+    {
+        const Motion raw{100, 100, 100, 100, 100, 100};
+        const Motion huge = shapeMotion(raw, Extents{-1e300, -1e300, -1e300, 1e300, 1e300, 1e300}, 1.0 / 60.0, Feel{});
+        QVERIFY(std::isfinite(huge.x));
+        QVERIFY(huge.x <= 100 * 1e4 + 1e-6);
+        const Motion speck = shapeMotion(raw, Extents{0, 0, 0, 1e-7, 1e-7, 1e-7}, 1.0 / 60.0, Feel{});
+        QVERIFY(speck.x >= 100 * 1e-4 - 1e-9); // never so small the view cannot be moved at all
+        const Motion nan = shapeMotion(raw, Extents{std::nan(""), 0, 0, 1, 1, 1}, 1.0 / 60.0, Feel{});
+        QVERIFY(std::abs(nan.x - 100) < 1e-9);
+    }
+
+    void timeBetweenUpdatesScalesTheStepsAndIsLimited()
+    {
+        const Extents unit{-1, -1, -1, 1, 1, 1};
+        const Motion raw{100, 100, 100, 100, 100, 100};
+        QVERIFY(std::abs(shapeMotion(raw, unit, 2.0 / 60.0, Feel{}).x - 200) < 1e-9);   // half the rate, double the step
+        QVERIFY(std::abs(shapeMotion(raw, unit, 2.0 / 60.0, Feel{}).pitch - 200) < 1e-9);
+        QVERIFY(std::abs(shapeMotion(raw, unit, 0.5 / 60.0, Feel{}).yaw - 50) < 1e-9);
+        // a stall (the page froze for a second) must not become one enormous leap
+        QVERIFY(std::abs(shapeMotion(raw, unit, 1.0, Feel{}).x - 100 * 6) < 1e-9);
+        // and a zero or negative gap (clock hiccup) still moves a little, not backwards or not at all
+        QVERIFY(shapeMotion(raw, unit, 0.0, Feel{}).x > 0);
+        QVERIFY(shapeMotion(raw, unit, -1.0, Feel{}).x > 0);
+    }
+
+    void theFeelMultipliersApplyToTheirOwnMotionOnly()
+    {
+        const Extents unit{-1, -1, -1, 1, 1, 1};
+        const Motion raw{100, 100, 100, 100, 100, 100};
+        const Motion m = shapeMotion(raw, unit, 1.0 / 60.0, Feel{2.0, 0.5, 9.0});
+        QVERIFY(std::abs(m.x - 200) < 1e-9);
+        QVERIFY(std::abs(m.y - 200) < 1e-9);
+        QVERIFY(std::abs(m.z - 200) < 1e-9);
+        QVERIFY(std::abs(m.pitch - 50) < 1e-9);
+        QVERIFY(std::abs(m.roll - 50) < 1e-9);
+        // zoom has its own knob and is not touched here
+        QCOMPARE(zoomAmount(100, 1.0 / 60.0, Feel{2.0, 0.5, 3.0}), 3 * zoomAmount(100, 1.0 / 60.0, Feel{}));
+    }
+
+    void zoomIsSlowerThanTheReferenceAndSymmetric()
+    {
+        const Extents e{-10, -5, 0, 10, 15, 8};
+        const double a = zoomAmount(100, 1.0 / 60.0, Feel{});
+        QVERIFY(a > 0);
+        const Extents in = zoomExtentsBy(e, a), out = zoomExtentsBy(e, -a);
+        QVERIFY(in[3] > e[3] && out[3] < e[3]);
+        // one step in and one out give back (almost) what we started with
+        const Extents back = zoomExtentsBy(in, -a);
+        for (size_t i = 0; i < 6; ++i) QVERIFY(std::abs(back[i] - e[i]) < 1e-3 * (1 + std::abs(e[i])));
+        // a full-deflection second of pushing must not zoom more than about 3x
+        double scale = 1;
+        for (int i = 0; i < 60; ++i) scale *= zoomExtentsBy(Extents{1, 1, 1, 1, 1, 1}, zoomAmount(350, 1.0 / 60.0, Feel{}))[0];
+        QVERIFY2(scale < 3.5 && scale > 1.5, qPrintable(QString::number(scale)));
+        QCOMPARE(zoomAmount(0, 1.0 / 60.0, Feel{}), 0.0);
+    }
+
     void noMotionLeavesAnOrthonormalViewUntouched()
     {
         const Mat4 id = identity();

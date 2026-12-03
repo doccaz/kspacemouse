@@ -78,9 +78,22 @@ class TstBridgeController : public QObject
     FakeBrowser b;
 
     Mat4 viewAffine = identity();
+    double clockMs = 1000;
+    Feel feel;
+
+    /// What one update should do to \a view: the reference step, scaled to the model and the time since the last one.
+    Mat4 stepped(const Mat4 &view, const Motion &m, double dtSeconds = 1.0 / 60.0, Layout layout = Layout::TranslationInRow)
+    {
+        return navigate(view, shapeMotion(m, model, dtSeconds, feel), model, layout);
+    }
+    void expectNear(const std::optional<Mat4> &got, const Mat4 &want)
+    {
+        QVERIFY(got);
+        for (size_t i = 0; i < 16; ++i) QVERIFY2(std::abs((*got)[i] - want[i]) < 1e-9, qPrintable(QStringLiteral("element %1: got %2, want %3").arg(i).arg((*got)[i]).arg(want[i])));
+    }
     Extents model{-3, -0.75, 2.5, 0, 0.75, 5.5};
 
-    void handshake(const QString &name = QStringLiteral("Onshape"), bool focus = true)
+    void handshake(const QString &name = QStringLiteral("Onshape"), bool focus = true, const QJsonObject &extra = {})
     {
         s->begin(QStringLiteral("test"));
         t->inject("[1,\"3dx_rpc\",\"wss://127.51.68.120/3dconnexion#\"]");
@@ -88,7 +101,7 @@ class TstBridgeController : public QObject
         t->inject("[1,\"self\",\"https://cad.onshape.com/\"]");
         t->inject("[2,\"m1\",\"3dx_rpc:create\",\"3dconnexion:3dmouse\",\"0.3.11\"]");
         t->inject(QJsonArray{2, QStringLiteral("c1"), QStringLiteral("3dx_rpc:create"), QStringLiteral("3dconnexion:3dcontroller"), QStringLiteral("mouse0"),
-                             QJsonObject{{QStringLiteral("version"), 0}, {QStringLiteral("name"), name}}});
+                             [&] { QJsonObject o{{QStringLiteral("version"), 0}, {QStringLiteral("name"), name}}; for (auto it = extra.begin(); it != extra.end(); ++it) o.insert(it.key(), it.value()); return o; }()});
         t->inject(QJsonArray{5, kTopic});
         if (focus) t->inject(QJsonArray{2, QStringLiteral("u1"), QStringLiteral("3dx_rpc:update"), kTopic, QJsonObject{{QStringLiteral("focus"), true}}});
         t->sent.clear(); b.handled = 0;
@@ -100,6 +113,9 @@ private Q_SLOTS:
         t = new FakeTransport;
         s = new WampSession(t);
         c = new BridgeController(s);
+        clockMs = 1000;
+        feel = Feel{};
+        c->setClock([this] { return clockMs; });
         b = FakeBrowser{t, {}, {}, {}, false, false, true, 0};
         viewAffine = identity();
         b.props = {{QStringLiteral("view.perspective"), true},
@@ -309,7 +325,7 @@ private Q_SLOTS:
         QCOMPARE(b.writes.size(), 2); // motion=true, view.affine (perspective: view.extents is left alone)
         QCOMPARE(b.writes.at(0).first, QStringLiteral("motion"));
         QCOMPARE(b.writes.at(0).second, QJsonValue(true));
-        const Mat4 want = navigate(identity(), m, model);
+        const Mat4 want = stepped(identity(), m);
         const auto got = matFromJson(b.lastWrite(QStringLiteral("view.affine")));
         QVERIFY(got);
         for (size_t i = 0; i < 16; ++i) QVERIFY(std::abs((*got)[i] - want[i]) < 1e-9);
@@ -334,7 +350,7 @@ private Q_SLOTS:
         b.settle();
         const auto ext = extentsFromJson(b.lastWrite(QStringLiteral("view.extents")));
         QVERIFY(ext);
-        const Extents want = zoomExtents({-3, -2, -1000, 3, 2, 1000}, m);
+        const Extents want = zoomExtentsBy({-3, -2, -1000, 3, 2, 1000}, zoomAmount(m.y, 1.0 / 60.0, feel));
         for (size_t i = 0; i < 6; ++i) QVERIFY(std::abs((*ext)[i] - want[i]) < 1e-9);
         QCOMPARE(b.writeCount(QStringLiteral("view.affine")), 1);
     }
@@ -355,10 +371,127 @@ private Q_SLOTS:
         const Mat4 first = *matFromJson(b.props[QStringLiteral("view.affine")]);
         c->motion(Motion{0, 0, 0, 100, 0, 0});
         b.settle();
-        const Mat4 want = navigate(first, Motion{0, 0, 0, 100, 0, 0}, model);
+        const Mat4 want = stepped(first, Motion{0, 0, 0, 100, 0, 0});
         const auto got = matFromJson(b.lastWrite(QStringLiteral("view.affine")));
         QVERIFY(got);
         for (size_t i = 0; i < 16; ++i) QVERIFY(std::abs((*got)[i] - want[i]) < 1e-9);
+    }
+
+    // ---- speeds follow the model's size and the time between updates ----
+    void aSmallPartIsNotFlungAcrossTheScreen()
+    {
+        handshake();
+        const Extents small{-0.075, -0.075, -0.075, 0.075, 0.075, 0.075};
+        b.props[QStringLiteral("model.extents")] = extentsToJson(small);
+        c->motion(Motion{100, 0, 0, 0, 0, 0});
+        b.settle();
+        const auto got = matFromJson(b.lastWrite(QStringLiteral("view.affine")));
+        QVERIFY(got);
+        const double moved = std::abs((*got)[12]); // the translation row of the identity view
+        QVERIFY2(moved < 0.01, qPrintable(QStringLiteral("moved %1 for a part 0.15 across").arg(moved)));
+        QVERIFY(moved > 0);
+    }
+
+    void stepsGrowWithTheTimeSinceTheLastUpdate()
+    {
+        handshake();
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        const Mat4 first = *matFromJson(b.lastWrite(QStringLiteral("view.affine")));
+        clockMs += 2000.0 / 60.0; // the page was slow: two sixtieths went by
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        expectNear(matFromJson(b.lastWrite(QStringLiteral("view.affine"))), stepped(first, Motion{0, 0, 0, 100, 0, 0}, 2.0 / 60.0));
+    }
+
+    void aLongStallDoesNotBecomeOneHugeLeap()
+    {
+        handshake();
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        const Mat4 first = *matFromJson(b.lastWrite(QStringLiteral("view.affine")));
+        clockMs += 5000;
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        expectNear(matFromJson(b.lastWrite(QStringLiteral("view.affine"))), stepped(first, Motion{0, 0, 0, 100, 0, 0}, 5.0)); // limited by shapeMotion to 6 frames
+        const double six = shapeMotion(Motion{0, 0, 0, 100, 0, 0}, model, 5.0, feel).pitch;
+        QCOMPARE(six, 600.0);
+    }
+
+    void aNewGestureStartsFromANormalStepNotFromTheTimeSinceTheLastOne()
+    {
+        handshake();
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        c->motion(Motion{}); // let go
+        b.settle();
+        clockMs += 30000; // half a minute later
+        const Mat4 base = *matFromJson(b.props.value(QStringLiteral("view.affine")));
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        expectNear(matFromJson(b.lastWrite(QStringLiteral("view.affine"))), stepped(base, Motion{0, 0, 0, 100, 0, 0})); // one sixtieth, not 30 s
+    }
+
+    void theUsersFeelSettingsScaleTheirOwnMotion()
+    {
+        handshake();
+        feel = Feel{2.0, 0.5, 1.0};
+        c->setFeel(feel);
+        QCOMPARE(c->feel().pan, 2.0);
+        const Motion m{100, 0, 0, 100, 0, 0};
+        c->motion(m);
+        b.settle();
+        expectNear(matFromJson(b.lastWrite(QStringLiteral("view.affine"))), stepped(identity(), m));
+    }
+
+    void theZoomKnobOnlyAffectsOrthographicZoom()
+    {
+        handshake();
+        b.props[QStringLiteral("view.perspective")] = false;
+        b.props[QStringLiteral("view.extents")] = extentsToJson({-3, -2, -1000, 3, 2, 1000});
+        c->setFeel(Feel{1.0, 1.0, 3.0});
+        c->motion(Motion{0, 100, 0, 0, 0, 0});
+        b.settle();
+        const auto ext = extentsFromJson(b.lastWrite(QStringLiteral("view.extents")));
+        QVERIFY(ext);
+        const Extents want = zoomExtentsBy({-3, -2, -1000, 3, 2, 1000}, zoomAmount(100, 1.0 / 60.0, Feel{1.0, 1.0, 3.0}));
+        for (size_t i = 0; i < 6; ++i) QVERIFY(std::abs((*ext)[i] - want[i]) < 1e-9);
+    }
+
+    // ---- the layout a page announces ----
+    void aPageThatSaysItIsRowMajorIsTreatedAsKeepingTranslationInTheLastColumn()
+    {
+        handshake(QStringLiteral("Onshape"), true, QJsonObject{{QStringLiteral("rowMajorOrder"), true}});
+        Mat4 atOrigin = columnLayoutView();
+        atOrigin[3] = atOrigin[7] = atOrigin[11] = 0; // nothing to give the layout away
+        b.props[QStringLiteral("view.affine")] = matToJson(atOrigin);
+        const Motion m{0, 0, 0, 100, 50, 0};
+        c->motion(m);
+        b.settle();
+        expectNear(matFromJson(b.lastWrite(QStringLiteral("view.affine"))), stepped(atOrigin, m, 1.0 / 60.0, Layout::TranslationInColumn));
+    }
+
+    void aPageThatSaysItIsColumnMajorKeepsTheDefaultLayout()
+    {
+        handshake(QStringLiteral("Onshape"), true, QJsonObject{{QStringLiteral("rowMajorOrder"), false}});
+        Mat4 atOrigin = columnLayoutView();
+        atOrigin[3] = atOrigin[7] = atOrigin[11] = 0;
+        b.props[QStringLiteral("view.affine")] = matToJson(atOrigin);
+        const Motion m{0, 0, 0, 100, 50, 0};
+        c->motion(m);
+        b.settle();
+        expectNear(matFromJson(b.lastWrite(QStringLiteral("view.affine"))), stepped(atOrigin, m));
+    }
+
+    void whatTheMatrixShowsBeatsWhatThePageSaid()
+    {
+        handshake(QStringLiteral("Onshape"), true, QJsonObject{{QStringLiteral("rowMajorOrder"), true}});
+        const Mat4 rowView = transposed(columnLayoutView()); // clearly translation in the last row
+        b.props[QStringLiteral("view.affine")] = matToJson(rowView);
+        const Motion m{0, 0, 0, 100, 50, 0};
+        c->motion(m);
+        b.settle();
+        expectNear(matFromJson(b.lastWrite(QStringLiteral("view.affine"))), stepped(rowView, m));
     }
 
     // ---- how a page lays out its view matrix ----
@@ -375,7 +508,7 @@ private Q_SLOTS:
         const Motion m{40, -30, 20, 120, -80, 10};
         c->motion(m);
         b.settle();
-        const Mat4 want = transposed(navigate(transposed(columnLayoutView()), m, model));
+        const Mat4 want = stepped(columnLayoutView(), m, 1.0 / 60.0, Layout::TranslationInColumn);
         const auto got = matFromJson(b.lastWrite(QStringLiteral("view.affine")));
         QVERIFY(got);
         for (size_t i = 0; i < 16; ++i) QVERIFY2(std::abs((*got)[i] - want[i]) < 1e-9, qPrintable(QString::number(i)));
@@ -394,7 +527,7 @@ private Q_SLOTS:
         const Motion m{40, -30, 20, 120, -80, 10};
         c->motion(m);
         b.settle();
-        const Mat4 want = navigate(rowView, m, model);
+        const Mat4 want = stepped(rowView, m);
         const auto got = matFromJson(b.lastWrite(QStringLiteral("view.affine")));
         QVERIFY(got);
         for (size_t i = 0; i < 16; ++i) QVERIFY2(std::abs((*got)[i] - want[i]) < 1e-9, qPrintable(QString::number(i)));
@@ -413,7 +546,7 @@ private Q_SLOTS:
         const Motion m{0, 0, 0, 100, 50, 0};
         c->motion(m);
         b.settle();
-        const Mat4 want = transposed(navigate(transposed(atOrigin), m, model));
+        const Mat4 want = stepped(atOrigin, m, 1.0 / 60.0, Layout::TranslationInColumn);
         const auto got = matFromJson(b.lastWrite(QStringLiteral("view.affine")));
         QVERIFY(got);
         for (size_t i = 0; i < 16; ++i) QVERIFY2(std::abs((*got)[i] - want[i]) < 1e-9, qPrintable(QString::number(i)));
@@ -430,7 +563,7 @@ private Q_SLOTS:
         const Motion m{0, 0, 0, 100, 50, 0};
         c->motion(m);
         b.settle();
-        const Mat4 want = navigate(rowView, m, model);
+        const Mat4 want = stepped(rowView, m);
         const auto got = matFromJson(b.lastWrite(QStringLiteral("view.affine")));
         QVERIFY(got);
         for (size_t i = 0; i < 16; ++i) QVERIFY2(std::abs((*got)[i] - want[i]) < 1e-9, qPrintable(QString::number(i)));
@@ -475,7 +608,7 @@ private Q_SLOTS:
         b.pump(); // the first frame's writes arrive (and are applied); its queued successor reads the result
         const Mat4 afterFirst = *matFromJson(b.props[QStringLiteral("view.affine")]);
         b.settle();
-        const Mat4 want = navigate(afterFirst, Motion{0, 0, 0, 33, 0, 0}, model);
+        const Mat4 want = stepped(afterFirst, Motion{0, 0, 0, 33, 0, 0});
         const auto got = matFromJson(b.lastWrite(QStringLiteral("view.affine")));
         QVERIFY(got);
         for (size_t i = 0; i < 16; ++i) QVERIFY(std::abs((*got)[i] - want[i]) < 1e-9);

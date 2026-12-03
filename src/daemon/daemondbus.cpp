@@ -104,7 +104,10 @@ void DaemonDBus::setBridgeService(BridgeService *bridge)
                 {QStringLiteral("BridgeClients"), bridgeClients()},
                 {QStringLiteral("BridgeActiveClients"), bridgeActiveClients()},
                 {QStringLiteral("BridgeAllowedOrigins"), bridgeAllowedOrigins()},
-                {QStringLiteral("BridgeAllowedClients"), bridgeAllowedClients()}});
+                {QStringLiteral("BridgeAllowedClients"), bridgeAllowedClients()},
+                {QStringLiteral("BridgePanSpeed"), bridgePanSpeed()},
+                {QStringLiteral("BridgeTurnSpeed"), bridgeTurnSpeed()},
+                {QStringLiteral("BridgeZoomSpeed"), bridgeZoomSpeed()}});
     });
 }
 
@@ -120,3 +123,10 @@ void DaemonDBus::setBridgeAllowedOrigins(const QStringList &o) { if (m_bridge) m
 QStringList DaemonDBus::bridgeAllowedClients() const { return m_bridge ? m_bridge->allowedClients() : QStringList(); }
 void DaemonDBus::setBridgeAllowedClients(const QStringList &n) { if (m_bridge) m_bridge->setAllowedClients(n); }
 void DaemonDBus::ResetBridgeAllowed() { if (m_bridge) m_bridge->resetAllowed(); }
+
+double DaemonDBus::bridgePanSpeed() const { return m_bridge ? m_bridge->feel().pan : 1.0; }
+double DaemonDBus::bridgeTurnSpeed() const { return m_bridge ? m_bridge->feel().turn : 1.0; }
+double DaemonDBus::bridgeZoomSpeed() const { return m_bridge ? m_bridge->feel().zoom : 1.0; }
+void DaemonDBus::setBridgePanSpeed(double v) { if (m_bridge) { auto f = m_bridge->feel(); f.pan = v; m_bridge->setFeel(f); } }
+void DaemonDBus::setBridgeTurnSpeed(double v) { if (m_bridge) { auto f = m_bridge->feel(); f.turn = v; m_bridge->setFeel(f); } }
+void DaemonDBus::setBridgeZoomSpeed(double v) { if (m_bridge) { auto f = m_bridge->feel(); f.zoom = v; m_bridge->setFeel(f); } }

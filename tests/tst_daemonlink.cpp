@@ -301,6 +301,22 @@ private Q_SLOTS:
         QCOMPARE(link->bridgeAllowedClients(), BridgeService::defaultClients());
     }
 
+    void theSpeedsCanBeReadAndSetFromTheKcm()
+    {
+        auto bridge = attachBridge();
+        startDaemon();
+        link->start();
+        QTRY_VERIFY(link->bridgeAvailable());
+        QCOMPARE(link->bridgePanSpeed(), 1.0);
+        link->setBridgePanSpeed(0.4);
+        link->setBridgeTurnSpeed(2.5);
+        link->setBridgeZoomSpeed(0.75);
+        QTRY_COMPARE(link->bridgePanSpeed(), 0.4);
+        QTRY_COMPARE(link->bridgeTurnSpeed(), 2.5);
+        QTRY_COMPARE(link->bridgeZoomSpeed(), 0.75);
+        QCOMPARE(bridge->feel().turn, 2.5);
+    }
+
     void theBridgeStateIsForgottenWhenTheDaemonGoesAway()
     {
         auto bridge = attachBridge();

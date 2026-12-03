@@ -53,6 +53,7 @@ public:
         session = new WampSession(transport, this);
         controller = new BridgeController(session, this);
         controller->setAllowedClients(cfg.allowedClients);
+        controller->setFeel(cfg.feel);
         connect(controller, &BridgeController::clientRefused, server, &BridgeServer::clientRefused);
         connect(controller, &BridgeController::frameFinished, server, &BridgeServer::frameFinished);
         connect(controller, &BridgeController::stateChanged, server, &BridgeServer::clientsChanged);
@@ -282,6 +283,12 @@ void BridgeServer::setAllowedClients(const QStringList &names)
     m_config.allowedClients = names;
     for (Connection *c : std::as_const(m_connections)) c->controller->setAllowedClients(names);
     Q_EMIT clientsChanged();
+}
+
+void BridgeServer::setFeel(const ViewMath::Feel &feel)
+{
+    m_config.feel = feel;
+    for (Connection *c : std::as_const(m_connections)) c->controller->setFeel(feel);
 }
 
 QStringList BridgeServer::clientNames() const

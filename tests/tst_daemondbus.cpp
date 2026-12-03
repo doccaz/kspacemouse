@@ -273,6 +273,33 @@ private Q_SLOTS:
         dbus->setBridgeService(nullptr);
     }
 
+    void theBridgesSpeedsAreAdjustableOverDBus()
+    {
+        QTemporaryDir dir;
+        BridgeService bridge(core);
+        bridge.setSettingsPath(dir.filePath(QStringLiteral("bridge.json")));
+        bridge.setCertificateDir(dir.filePath(QStringLiteral("certs")));
+        bridge.setListenAddress(QHostAddress::LocalHost, 0);
+        bridge.load();
+        dbus->setBridgeService(&bridge);
+        QDBusInterface i(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.kde.kspacemouse.Daemon"));
+        QCOMPARE(i.property("BridgePanSpeed").toDouble(), 1.0);
+        QCOMPARE(i.property("BridgeTurnSpeed").toDouble(), 1.0);
+        QCOMPARE(i.property("BridgeZoomSpeed").toDouble(), 1.0);
+        PropertiesListener listener;
+        QDBusConnection::sessionBus().connect(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.freedesktop.DBus.Properties"),
+                                              QStringLiteral("PropertiesChanged"), &listener, SLOT(onChanged(QString, QVariantMap, QStringList)));
+        QVERIFY(i.setProperty("BridgePanSpeed", 0.5));
+        QVERIFY(i.setProperty("BridgeTurnSpeed", 2.0));
+        QVERIFY(i.setProperty("BridgeZoomSpeed", 1000.0));
+        QCOMPARE(i.property("BridgePanSpeed").toDouble(), 0.5);
+        QCOMPARE(i.property("BridgeTurnSpeed").toDouble(), 2.0);
+        QCOMPARE(i.property("BridgeZoomSpeed").toDouble(), BridgeService::maxFeel()); // limited
+        QCOMPARE(bridge.feel().pan, 0.5);
+        QTRY_VERIFY(listener.names.contains(QStringLiteral("BridgePanSpeed")));
+        dbus->setBridgeService(nullptr);
+    }
+
     void aBridgeThatCannotStartSaysWhy()
     {
         QTemporaryDir dir;

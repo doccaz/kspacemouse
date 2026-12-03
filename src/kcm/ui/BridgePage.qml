@@ -137,6 +137,55 @@ ColumnLayout {
         onListEdited: list => page.daemon.setBridgeAllowedClients(list)
     }
 
+    Kirigami.Separator { Layout.fillWidth: true }
+
+    QQC2.Label { text: i18n("How fast the view moves"); font.bold: true }
+    QQC2.Label {
+        Layout.fillWidth: true
+        Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+        wrapMode: Text.WordWrap
+        opacity: 0.7
+        text: i18n("Speeds already follow the size of your model. Turn these up or down to taste: 1 is as designed.")
+    }
+    component SpeedRow: RowLayout {
+        id: speedRow
+        property string label
+        property string sliderName
+        property real speed: 1
+        signal chosen(real value)
+        Layout.fillWidth: true
+        spacing: Kirigami.Units.largeSpacing
+        QQC2.Label { text: speedRow.label; Layout.preferredWidth: Kirigami.Units.gridUnit * 5 }
+        QQC2.Slider {
+            objectName: speedRow.sliderName
+            Layout.fillWidth: true
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 8
+            enabled: page.usable
+            from: 0.1
+            to: 5
+            stepSize: 0.05
+            value: speedRow.speed
+            onMoved: speedRow.chosen(value)
+        }
+        QQC2.Label { text: "×" + speedRow.speed.toFixed(2); Layout.preferredWidth: Kirigami.Units.gridUnit * 3 }
+    }
+    SpeedRow { label: i18n("Moving"); sliderName: "bridgePanSlider"; speed: page.daemon.bridgePanSpeed; onChosen: v => page.daemon.setBridgePanSpeed(v) }
+    SpeedRow { label: i18n("Turning"); sliderName: "bridgeTurnSlider"; speed: page.daemon.bridgeTurnSpeed; onChosen: v => page.daemon.setBridgeTurnSpeed(v) }
+    SpeedRow { label: i18n("Zooming"); sliderName: "bridgeZoomSlider"; speed: page.daemon.bridgeZoomSpeed; onChosen: v => page.daemon.setBridgeZoomSpeed(v) }
+    QQC2.Button {
+        objectName: "resetSpeedsButton"
+        text: i18n("Reset speeds")
+        icon.name: "edit-undo"
+        enabled: page.usable
+        onClicked: {
+            page.daemon.setBridgePanSpeed(1)
+            page.daemon.setBridgeTurnSpeed(1)
+            page.daemon.setBridgeZoomSpeed(1)
+        }
+    }
+
+    Kirigami.Separator { Layout.fillWidth: true }
+
     RowLayout {
         QQC2.Button {
             objectName: "restoreAllowedButton"

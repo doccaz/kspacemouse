@@ -27,6 +27,10 @@ public:
     static QStringList defaultOrigins();
     static QStringList defaultClients();
     /// Only exact https origins (scheme, host, optional port) are kept: lower-cased, de-duplicated, at most 32.
+    static double minFeel() { return 0.1; }
+    static double maxFeel() { return 5.0; }
+    /// Each speed pulled into [minFeel, maxFeel]; anything that is not a number means 1 (as designed).
+    static ViewMath::Feel sanitizeFeel(const ViewMath::Feel &feel);
     static QStringList sanitizeOrigins(const QStringList &origins);
     /// Trimmed, non-empty, at most 64 characters, de-duplicated (case matters), at most 32.
     static QStringList sanitizeClients(const QStringList &names);
@@ -56,6 +60,9 @@ public:
     void setAllowedClients(const QStringList &names);
     void resetAllowed();
 
+    ViewMath::Feel feel() const { return m_feel; }
+    void setFeel(const ViewMath::Feel &feel);
+
 Q_SIGNALS:
     void changed();
 
@@ -72,6 +79,7 @@ private:
     QHostAddress m_address{QStringLiteral("127.51.68.120")};
     quint16 m_port = 8181;
     QStringList m_origins, m_clients;
+    ViewMath::Feel m_feel;
     State m_state = State::Off;
     bool m_enabled = false;
 };

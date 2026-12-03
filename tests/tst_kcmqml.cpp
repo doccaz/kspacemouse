@@ -448,6 +448,46 @@ private Q_SLOTS:
         QVERIFY(!add->property("enabled").toBool()); // too long
     }
 
+    void bridgeTabHasSpeedSlidersThatReachTheDaemon()
+    {
+        NEED_BUS();
+        auto rig = startBridgeDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->bridgeAvailable());
+        selectBridgeTab();
+        for (const char *name : {"bridgePanSlider", "bridgeTurnSlider", "bridgeZoomSlider"}) {
+            auto *sl = byName(name);
+            QVERIFY2(sl, name);
+            QCOMPARE(sl->property("value").toDouble(), 1.0);
+            QVERIFY(sl->property("enabled").toBool());
+        }
+        auto *pan = byName("bridgePanSlider");
+        QVERIFY(pan->setProperty("value", 0.4));
+        QMetaObject::invokeMethod(pan, "moved");
+        QTRY_COMPARE(rig->bridge->feel().pan, 0.4);
+        QTRY_VERIFY(std::abs(byName("bridgePanSlider")->property("value").toDouble() - 0.4) < 1e-9); // follows the daemon
+        auto *turn = byName("bridgeTurnSlider");
+        QVERIFY(turn->setProperty("value", 2.0));
+        QMetaObject::invokeMethod(turn, "moved");
+        QTRY_COMPARE(rig->bridge->feel().turn, 2.0);
+        QCOMPARE(rig->bridge->feel().pan, 0.4); // the others are untouched
+
+        auto *zoom = byName("bridgeZoomSlider");
+        QVERIFY(zoom->setProperty("value", 3.0));
+        QMetaObject::invokeMethod(zoom, "moved");
+        QTRY_COMPARE(rig->bridge->feel().zoom, 3.0);
+        QMetaObject::invokeMethod(byName("resetSpeedsButton"), "clicked");
+        QTRY_COMPARE(rig->bridge->feel().pan, 1.0);
+        QCOMPARE(rig->bridge->feel().turn, 1.0);
+        QCOMPARE(rig->bridge->feel().zoom, 1.0);
+    }
+
+    void bridgeTabSpeedSlidersAreDisabledWithoutABridge()
+    {
+        selectBridgeTab();
+        QVERIFY(!byName("bridgePanSlider")->property("enabled").toBool());
+    }
+
     void bridgeTabCanRestoreTheDefaults()
     {
         NEED_BUS();

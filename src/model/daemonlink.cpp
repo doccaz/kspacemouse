@@ -120,6 +120,9 @@ void DaemonLink::setDaemonProperty(const QString &name, const QVariant &value)
     connect(w, &QDBusPendingCallWatcher::finished, w, &QObject::deleteLater);
 }
 
+void DaemonLink::setBridgePanSpeed(double v) { setDaemonProperty(QStringLiteral("BridgePanSpeed"), v); }
+void DaemonLink::setBridgeTurnSpeed(double v) { setDaemonProperty(QStringLiteral("BridgeTurnSpeed"), v); }
+void DaemonLink::setBridgeZoomSpeed(double v) { setDaemonProperty(QStringLiteral("BridgeZoomSpeed"), v); }
 void DaemonLink::setBridgeEnabled(bool on) { setDaemonProperty(QStringLiteral("BridgeEnabled"), on); }
 void DaemonLink::setBridgeAllowedOrigins(const QStringList &origins) { setDaemonProperty(QStringLiteral("BridgeAllowedOrigins"), origins); }
 void DaemonLink::setBridgeAllowedClients(const QStringList &names) { setDaemonProperty(QStringLiteral("BridgeAllowedClients"), names); }
