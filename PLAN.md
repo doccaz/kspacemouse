@@ -5,22 +5,23 @@ On Linux the SpaceMouse stack is three disjoint pieces: `spacenavd` (userspace d
 
 Decisions (confirmed with user): keep `spacenavd` as the device/HID layer (libspnav 1.2 protocol, Blender/FreeCAD/etc. stay compatible); C++ / Qt6 / KF6; scope = full parity incl. radial menus + macros; user plugs hardware in at checkpoints, everything else tested against a fake spnav source.
 
-## Status (updated 2026-12-02, evening)
-**Release:** v0.2.0 (2026-12-03; the web bridge, verified in Onshape), after v0.1.1 (teardown crash fix) and v0.1.0 (first, 2026-12-02); signed tags and GitHub releases. **Repo:** public, https://github.com/doccaz/kspacemouse (`origin/main`, HEAD `105583e`, everything committed and pushed; commits are GPG-signed, no Claude trailers). **Licence:** KDE's form — source `GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL`, CMake `BSD-3-Clause`, data/notes `CC0-1.0` (via `REUSE.toml`); `uvx reuse lint` passes. Made public on 2026-12-02 after a full-history scan (clean); commits carry the owner's git email by their choice.
-**Tests:** 14 QtTest binaries, all green: spnavclient, spnavconfig, daemoncore, daemondbus, settingsmodel, kcmqml (~40 cases, offscreen), profiles, profileapplier, profilesmodel, daemonlink, savecoordinator, kwintracker, trackerscript + the ECM appstream test. Every behaviour layer is mutation-checked (break the code, see a test fail). Run: `ctest --test-dir build` (kcmqml/daemondbus/daemonlink/savecoordinator need a session bus; ctest wraps them in `dbus-run-session`).
+## Status (updated 2026-12-03, after v0.2.0)
+**Release:** v0.2.0 (2026-12-03; the web bridge, verified in Onshape), after v0.1.1 (teardown crash fix) and v0.1.0 (first, 2026-12-02); signed tags and GitHub releases. **Repo:** public, https://github.com/doccaz/kspacemouse (`origin/main`, everything committed and pushed at v0.2.0 / `8ff4f93`; commits are GPG-signed, no Claude trailers). **Licence:** KDE's form — source `GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL`, CMake `BSD-3-Clause`, data/notes `CC0-1.0` (via `REUSE.toml`); `uvx reuse lint` passes. Made public on 2026-12-02 after a full-history scan (clean); commits carry the owner's git email by their choice.
+**Tests:** 21 QtTest binaries, ~500 cases, green in Debug and Release and on CI (Tumbleweed): spnavclient, spnavconfig, daemoncore, daemondbus, settingsmodel, kcmqml, profiles, profileapplier, profilesmodel, daemonlink, savecoordinator, kwintracker, trackerscript, and the bridge: wamp, viewmath, bridgecontroller, bridgecertificate, bridgeserver, bridgeservice + install_layout and the ECM appstream test. Every behaviour layer is mutation-checked (break the code, see a test fail). Run: `ctest --test-dir build` (kcmqml/daemondbus/daemonlink run under `dbus-run-session`; kcmqml needs `QT_NO_XDG_DESKTOP_PORTAL=1`).
 **Verified on the real device (SpaceMouse Wireless over Bluetooth) by the user:** every KCM tab, live motion, the 3D view, saving to `/etc/spnavrc`, and per-application profiles end to end (focusing OrcaSlicer changes the live sensitivity and the tray label).
 
 | Phase | State | Notes |
 |---|---|---|
 | 0 Bootstrap | done | KF6 6.32 devel + LayerShellQt installed; project at `~/Projetos/kspacemouse` |
 | 1 Core lib | done | `SpnavClient`, `SpnavConfig`, `FakeSpnavServer`; verified live against spacenavd 1.4 |
-| 2 Daemon + tray | done | `DaemonCore`, `DaemonDBus`, tray (`KStatusNotifierItem`), notifications. **Install target, autostart and the systemd unit are not exercised yet** |
-| 3 KCM | done except 3 pages | Tabs: Test, 3D View (Qt Quick 3D test object + live device model), Motion, Buttons, Profiles, Device. **Open:** Overview, Bridge and About pages |
+| 2 Daemon + tray | done | `DaemonCore`, `DaemonDBus`, tray (`KStatusNotifierItem`), notifications. Install target, autostart and the systemd user unit are in use (v0.1.0+) |
+| 3 KCM | done except 2 pages | Tabs: Test, 3D View (Qt Quick 3D test object + live device model), Motion, Buttons, Profiles, Device, Bridge. **Open:** Overview and About pages |
 | 4 Profiles + window tracking | done | Matcher, JSON store, engine (watches the file), KWin script, `ProfileApplier` (live motion overrides + base restore), Profiles tab with "Use the Window I'm In", `SaveCoordinator` (Save never leaks a profile's values). **Open:** per-profile *button actions* (needs Phase 5), spnavrc `[app]` import |
-| 5 Action engine + macros | **next** | See "Phase 5 plan" below |
+| 5 Action engine + macros | not started | See "Phase 5 plan" below |
+| 7b Bridge buttons | **next (design drafted 2026-12-03)** | Puck buttons run the web app's own commands (Onshape's and the game's command trees). See "Phase 7b plan" below |
 | 6 Radial menu | not started | |
 | 7 Onshape bridge | **done (v0.2.0)** | Plan: (1) protocol core on an abstract transport — **done: WAMP v1 codec + session (23 tests), view maths (27, checked against golden numbers from the reference's maths via tests/gen_viewmath_golden.py), BridgeController (44: handshake replayed from the 3Dconnexion recording, focus/subscription gating, name allow-list incl. DRIFT//LOCK, motion coalescing, motion=true/false bursts like the real proxy, front-view button, failure/timeout/close handling; all mutation-checked)**; (2) **done: HTTPS+WSS server on 127.51.68.120:8181 (BridgeServer: QSslServer + QWebSocketServer.handleConnection after peeking the request head; info endpoint with exact-match CORS and Chrome's private-network preflight, root page for accepting the certificate, `wamp` subprotocol, origin allow-list, connection cap, request timeouts/size limits; tst_bridgeserver 33) and a self-signed EC certificate for the address made with openssl (BridgeCertificate: ~/.local/share/kspacemouse/bridge, 0700/0600, 10 years, renewed 90 days before expiry, rebuilt when key mismatches; tst_bridgecertificate 12). Browsers accept it once via https://127.51.68.120:8181 like spacenav-ws does. Optional later: a local CA + `certutil` trust install button (user decided: exception route first)**; (3) **done: BridgeService in the daemon (settings in ~/.config/kspacemouse/bridge.json, off by default, retry when the port is busy, origin/app lists sanitised: https only, no wildcards/paths, max 32), D-Bus properties + ResetBridgeAllowed, DaemonLink mirror, tray toggle, Bridge tab (StringListEditor, certificate hint, live status); tests tst_bridgeservice 33, daemondbus/daemonlink/kcmqml extended, all mutation-checked**; (4) live checks with **DRIFT//LOCK** (https://driftlock.online, a SpaceMouse training game that speaks the same protocol, owns its camera like Onshape and needs no userscript) and Onshape. Origins are allow-listed (Onshape, 3dconnexion.com, optional test site). Future: web apps register *command trees* with the driver (Onshape and DRIFT//LOCK both do): assignable to buttons like the Windows driver |
-| 8 Packaging & polish | started | **Done:** install target (7 files under /usr), systemd user unit enabled with `systemctl --user enable --now`, `uninstall`, install-layout test, CI, README/docs, v0.1.0 and v0.1.1 releases. **Open:** udev rule for the action engine, RPM (OBS), AppStream metadata, Overview/Bridge/About pages |
+| 8 Packaging & polish | started | **Done:** install target (7 files under /usr), systemd user unit enabled with `systemctl --user enable --now`, `uninstall`, install-layout test, CI, README/docs, v0.1.0 and v0.1.1 releases. **Open:** udev rule for the action engine, RPM (OBS), AppStream metadata, Overview/About pages |
 
 **Deviations from the original plan (all intentional):**
 - Native Qt implementation of the spnav socket protocol instead of wrapping libspnav (blocking, fixed socket path, untestable against a fake).
@@ -31,11 +32,35 @@ Decisions (confirmed with user): keep `spacenavd` as the device/HID layer (libsp
 - The 3D views need Qt Quick 3D at runtime (`qt6-quick3d`); they load lazily and fall back to a flat drawing without it.
 
 **Hard-won facts (don't rediscover):**
+- **Web bridge (found in real browsers):** pages differ. DRIFT//LOCK never acknowledges `self:update` (waiting for acks stalls each frame for the timeout; updates are posted, not awaited) and keeps `view.affine` with the translation at elements 3/7/11 (Onshape and the reference: 12-14; detected from the matrix, `rowMajorOrder` in the metadata is only a hint). Onshape needs each update inside `transaction N … transaction 0` (as in the 3Dconnexion recording) or it stutters; `motion=false` must be debounced (~250 ms); step sizes must follow model size and elapsed time (the reference's constants assume ~2-unit models at 60 Hz). Onshape needs no userscript. Trace: `QT_LOGGING_RULES="kspacemouse.bridge.debug=true;kspacemouse.bridge.wamp.debug=true"`.
 - spacenavd streams device events to a new client *before* it answers the protocol handshake; the client must tell event packets from the 4-byte reply by its tag.
 - A button bound to an action/key is consumed by spacenavd: no processed press event reaches clients. Ask for raw button events (`SetEvMask` with `EvRawButton`) — also needed by the action engine. The default mask also omits config-change events.
 - System Settings opens a KCM at ~673 px and ignores the page's requested width: every tab must fit ~640 px.
 - Qt short-cuts in-process D-Bus calls and ignores delayed replies: test those from another process (`qdbus6`).
 - Offscreen QML tests: the window is clamped to the small virtual screen, so far-down controls are "clicked" by emitting their signals; software rendering has no 3D, real-GPU screenshots need `QT_QPA_PLATFORM=wayland`.
+
+## Phase 7b plan (bridge buttons: run the web app's own commands)
+*Draft from protocol evidence; check each unknown live before building on it.*
+
+**What the pages give us.** Both Onshape and DRIFT//LOCK register their commands after the handshake with
+`3dx_rpc:update <controller> {"commands":{"activeSet":"Part Studio","tree":{"nodes":[...]}}}`: a tree of categories (`type` 0), action
+groups (1) and commands (2) with `id`, `label`, `description`, plus icons as `{"images":[{"id":…,"type":3,"data":<base64 SVG>}]}`. Onshape
+changes `activeSet` as the user moves between Part Studio, Sketch, Assembly, … (and re-sends a tree). DRIFT's own code shows how a driver
+runs one: write `commands.activeCommand = <id>` (and it also reacts to `events.keyPress` with key codes).
+
+**Design.**
+1. Parse and keep each page's command tree (activeSet, flattened list with category path and label; ignore images at first).
+2. Bindings per (application name, button): `bridge.json` gets `"buttons": {"Onshape": {"0": "<command id>"}}`; ids that are not in the
+   current tree are ignored, never sent. An unbound button keeps today's behaviour (reset to the front view), which becomes a named built-in
+   action so it can be chosen explicitly too.
+3. A button press on a focused, allowed page with a bound command posts `commands.activeCommand = id` (not awaited, not in a transaction).
+4. KCM Bridge tab: a Buttons section, one combo per device button, listing "Reset view" and the commands of the connected page's active set
+   (grouped by category); bindings of an application that is not connected are shown by their remembered label.
+5. D-Bus: `BridgeCommands` (current tree, for the UI), `BridgeButtonBindings` (rw).
+
+**Unknowns to settle first (live, with the trace on):** does Onshape act on `commands.activeCommand`? what exactly does its tree contain
+(full ids/labels, how big, how often re-sent)? does it want `events.keyPress` instead? should bindings depend on `activeSet`?
+Order: capture Onshape's real tree (raise the trace's 400-char limit or dump it) -> tests for the parser -> controller/binding logic -> persistence/D-Bus -> UI -> live check.
 
 ## Phase 5 plan (action engine + macros)
 **Decision (recommended, awaiting nothing else):** send input through uinput behind a small `InputSender` interface; add a libei/portal backend later. Facts on this machine: `/dev/uinput` is accessible to the user via an ACL, `libei` and the portal's RemoteDesktop interface are present. uinput needs no prompt and works in any session; a udev rule will grant access when packaged.
