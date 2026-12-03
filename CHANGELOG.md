@@ -5,6 +5,11 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+### Changed
+- The 3D test view uses CAD's conventions, as in Onshape's default view: Z up (blue), X towards you and to the lower right
+  (red), Y away to the upper right (green), seen from the isometric camera. The axis arrows are longer so none hides
+  behind the cube.
+
 ## [0.1.0] - 2026-12-02
 
 First release. It works on real hardware (a SpaceMouse Wireless over Bluetooth) and is meant for early adopters.

@@ -25,6 +25,7 @@
 #include <QJsonObject>
 #include <QQuaternion>
 #include <QSignalSpy>
+#include <QtMath>
 #include <QVector3D>
 #include <memory>
 #include <QTest>
@@ -401,6 +402,51 @@ private Q_SLOTS:
             const QVector3D a = q.rotatedVector(probe), b = expected.rotatedVector(probe); // q and -q are the same rotation
             QVERIFY2((a - b).length() < 1e-3f, qPrintable(QStringLiteral("%1,%2,%3 vs %4,%5,%6").arg(a.x()).arg(a.y()).arg(a.z()).arg(b.x()).arg(b.y()).arg(b.z())));
         }
+    }
+
+    // ---- the test view looks like a CAD program's default view (Onshape: Z up, isometric) ----
+    static QVector3D vec(const QVariant &v) { return v.value<QVector3D>(); }
+    QVector3D cadAxis(QObject *nav, const char *name)
+    {
+        QVariant r;
+        QMetaObject::invokeMethod(nav, "cadAxis", Q_RETURN_ARG(QVariant, r), Q_ARG(QVariant, QString::fromLatin1(name)));
+        return vec(r);
+    }
+    /// Where a world direction points on screen: (right, up), from the camera's position alone.
+    QPointF onScreen(QObject *nav, const QVector3D &dir)
+    {
+        const QVector3D pos = nav->property("cameraPosition").value<QVector3D>();
+        const QVector3D forward = (-pos).normalized();
+        const QVector3D right = QVector3D::crossProduct(forward, QVector3D(0, 1, 0)).normalized();
+        const QVector3D up = QVector3D::crossProduct(right, forward);
+        return {QVector3D::dotProduct(dir, right), QVector3D::dotProduct(dir, up)};
+    }
+
+    void cadAxesAreRightHandedWithZUp()
+    {
+        std::unique_ptr<QObject> nav(makeNavigator());
+        QVERIFY(nav);
+        const QVector3D x = cadAxis(nav.get(), "X"), y = cadAxis(nav.get(), "Y"), z = cadAxis(nav.get(), "Z");
+        QVERIFY((QVector3D::crossProduct(x, y) - z).length() < 1e-5f); // X cross Y = Z
+        QCOMPARE(z, QVector3D(0, 1, 0));                                // Z is up in the scene
+        QVERIFY(qAbs(x.length() - 1) < 1e-5f && qAbs(y.length() - 1) < 1e-5f);
+    }
+
+    void theDefaultViewIsIsometricLikeOnshapes()
+    {
+        std::unique_ptr<QObject> nav(makeNavigator());
+        QVERIFY(nav);
+        const QVector3D pos = nav->property("cameraPosition").value<QVector3D>();
+        const double elevation = qRadiansToDegrees(qAtan2(pos.y(), qSqrt(pos.x() * pos.x() + pos.z() * pos.z())));
+        QVERIFY2(qAbs(elevation - 35.26) < 0.5, qPrintable(QString::number(elevation))); // isometric elevation
+        QVERIFY2(qAbs(qAbs(pos.x()) - pos.z()) < 1e-4f, "equal angles to the two horizontal axes");
+
+        // X comes towards you and to the lower right, Y goes away to the upper right, Z straight up.
+        const QPointF sx = onScreen(nav.get(), cadAxis(nav.get(), "X")), sy = onScreen(nav.get(), cadAxis(nav.get(), "Y")),
+                      sz = onScreen(nav.get(), cadAxis(nav.get(), "Z"));
+        QVERIFY2(sx.x() > 0.3 && sx.y() < -0.1, qPrintable(QStringLiteral("X on screen: %1, %2").arg(sx.x()).arg(sx.y())));
+        QVERIFY2(sy.x() > 0.3 && sy.y() > 0.1, qPrintable(QStringLiteral("Y on screen: %1, %2").arg(sy.x()).arg(sy.y())));
+        QVERIFY2(qAbs(sz.x()) < 1e-3 && sz.y() > 0.5, qPrintable(QStringLiteral("Z on screen: %1, %2").arg(sz.x()).arg(sz.y())));
     }
 
     void theFloorIsBelowEverywhereTheObjectCanGoWhicheverWayTheCameraLooks()
@@ -910,8 +956,8 @@ private Q_SLOTS:
         QTest::qWait(700);
         auto *nav = view->rootObject()->findChild<QObject *>(QStringLiteral("viewNavigator"));
         QVERIFY(nav);
-        nav->setProperty("position", QVector3D(0.4f, 0.15f, 0.0f));
-        nav->setProperty("rotation", QQuaternion::fromEulerAngles(16.0f, -34.0f, 7.0f));
+        nav->setProperty("position", QVector3D(0.0f, 0.0f, 0.0f));
+        nav->setProperty("rotation", QQuaternion()); // the default isometric view, as a CAD program resets to
         QTest::qWait(150);
         save("tab-3d-view");
         server.sendMotion(0, 0, 0, 0, 0, 0);

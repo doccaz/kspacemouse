@@ -28,7 +28,7 @@ View3D {
 
     PerspectiveCamera {
         id: camera
-        position: view.navigator ? view.navigator.cameraPosition : Qt.vector3d(2.1, 4.0, 5.4) // above and off to the side, so all three arrows and the floor read
+        position: view.navigator ? view.navigator.cameraPosition : Qt.vector3d(-4.5, 4.5, 4.5) // the isometric view a CAD program resets to
         clipNear: 1; clipFar: 400
         Component.onCompleted: { lookAt(Qt.vector3d(0, 0, 0)); view.syncView() }
     }
@@ -50,8 +50,9 @@ View3D {
         id: arrow
         property color color: "white"
         PrincipledMaterial { id: mat; baseColor: arrow.color; roughness: 0.35; metalness: 0.1 }
-        Model { source: "#Cylinder"; materials: mat; position: Qt.vector3d(0, 1.55, 0); scale: Qt.vector3d(0.0013, 0.011, 0.0013) } // primitives are 100 units: 0.09 wide, 1.1 long
-        Model { source: "#Cone"; materials: mat; position: Qt.vector3d(0, 2.35, 0); scale: Qt.vector3d(0.0036, 0.0035, 0.0036) }
+        // primitives are 100 units: a shaft 2 long from the cube's face, then a cone, reaching 3.4 from the centre
+        Model { source: "#Cylinder"; materials: mat; position: Qt.vector3d(0, 2.0, 0); scale: Qt.vector3d(0.0013, 0.02, 0.0013) }
+        Model { source: "#Cone"; materials: mat; position: Qt.vector3d(0, 3.2, 0); scale: Qt.vector3d(0.0036, 0.0035, 0.0036) }
     }
 
     Node {
@@ -64,12 +65,13 @@ View3D {
             scale: Qt.vector3d(0.02, 0.02, 0.02) // a 2-unit cube
             materials: PrincipledMaterial { baseColor: "#c8ccd0"; roughness: 0.5; metalness: 0.15 }
         }
-        Arrow { color: "#ed1515"; eulerRotation: Qt.vector3d(0, 0, -90) }  // +X
-        Arrow { color: "#11d116"; eulerRotation: Qt.vector3d(0, 0, 0) }    // +Y
-        Arrow { color: "#3daee9"; eulerRotation: Qt.vector3d(90, 0, 0) }   // +Z (towards the viewer)
-        Node { id: tipX; position: Qt.vector3d(2.9, 0, 0) }
-        Node { id: tipY; position: Qt.vector3d(0, 2.9, 0) }
-        Node { id: tipZ; position: Qt.vector3d(0, 0, 2.9) }
+        // CAD's axes, as in Onshape: X red (towards you, lower right), Y green (away, upper right), Z blue (up).
+        Arrow { color: "#ed1515"; eulerRotation: Qt.vector3d(90, 0, 0) }   // X: scene +z
+        Arrow { color: "#11d116"; eulerRotation: Qt.vector3d(0, 0, -90) }  // Y: scene +x
+        Arrow { color: "#3daee9"; eulerRotation: Qt.vector3d(0, 0, 0) }    // Z: scene +y, up
+        Node { id: tipX; position: Qt.vector3d(0, 0, 3.7) }
+        Node { id: tipY; position: Qt.vector3d(3.7, 0, 0) }
+        Node { id: tipZ; position: Qt.vector3d(0, 3.7, 0) }
     }
 
     // Axis names follow the arrow tips (Qt Quick 3D has no 3D text, so they are 2D items).

@@ -20,11 +20,19 @@ QtObject {
     property real depthFar: 14.0
     property real depthNear: 2.2
     /// How far the test object (arrows included) reaches from its centre.
-    readonly property real objectRadius: 2.9
+    readonly property real objectRadius: 3.5
 
-    /// Where the camera sits (it looks at the origin): above and to the side, so the floor reads like a slicer's bed.
-    readonly property vector3d cameraPosition: Qt.vector3d(2.1, 4.0, 5.4)
-    readonly property real cameraDistance: Math.sqrt(2.1 * 2.1 + 4.0 * 4.0 + 5.4 * 5.4)
+    /// Where the camera sits (it looks at the origin): the isometric view a CAD program resets to (Onshape: Z up, X
+    /// towards you and to the lower right, Y away to the upper right), 35.26 degrees above the horizon.
+    readonly property vector3d cameraPosition: Qt.vector3d(-4.5, 4.5, 4.5)
+    readonly property real cameraDistance: Math.sqrt(cameraPosition.x * cameraPosition.x + cameraPosition.y * cameraPosition.y
+                                                     + cameraPosition.z * cameraPosition.z)
+
+    /// The scene's own axes are the graphics ones (x right, y up, z towards the viewer); CAD names them differently.
+    /// This is where CAD's X, Y and Z point in the scene (right-handed, Z up).
+    function cadAxis(name) {
+        return name === "X" ? Qt.vector3d(0, 0, 1) : name === "Y" ? Qt.vector3d(1, 0, 0) : Qt.vector3d(0, 1, 0)
+    }
 
     /// Height of the ground plane: below the lowest the object (arrows included) can reach anywhere in the
     /// camera's box, whichever way the camera looks, so the object never cuts through it.

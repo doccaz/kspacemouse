@@ -38,7 +38,7 @@ settings that follow the application you are working in, and later radial menus,
 - 🎛️ **A real System Settings module, "3D Mouse"**: sensitivity, dead zones, inversion, axis remapping, Swap Y/Z, button
   mapping, LED, key repeat. Try changes live, then save them to spacenavd's own config file. No root helper needed.
 - 🧊 **A live 3D test view**: fly a cube with the puck as a CAD program would (slide to move it across the screen,
-  push and pull to send it away or bring it closer, tilt and twist to turn it) over a ground plane like a slicer's bed,
+  push and pull to send it away or bring it closer, tilt and twist to turn it) in the isometric view a CAD program resets to (Z up, same axes and colours as Onshape) over a ground plane like a slicer's bed,
   next to a 3D model of your device that tilts with the real puck and lights its buttons. Feel what a setting does
   *before* you apply it.
 - 🪟 **Per-application profiles**: Blender gets one sensitivity, Orca Slicer another. A profile changes only the motion
