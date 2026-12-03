@@ -70,6 +70,10 @@ else()
     add_test(NAME tst_savecoordinator COMMAND tst_savecoordinator)
 endif()
 
+add_executable(tst_wamp tst_wamp.cpp faketransport.h)
+target_link_libraries(tst_wamp PRIVATE kspacemouse_bridge Qt6::Test)
+add_test(NAME tst_wamp COMMAND tst_wamp)
+
 add_executable(tst_kwintracker tst_kwintracker.cpp)
 target_link_libraries(tst_kwintracker PRIVATE kspacemouse_daemoncore Qt6::Test Qt6::DBus)
 if(DBUS_RUN_SESSION)

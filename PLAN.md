@@ -19,7 +19,7 @@ Decisions (confirmed with user): keep `spacenavd` as the device/HID layer (libsp
 | 4 Profiles + window tracking | done | Matcher, JSON store, engine (watches the file), KWin script, `ProfileApplier` (live motion overrides + base restore), Profiles tab with "Use the Window I'm In", `SaveCoordinator` (Save never leaks a profile's values). **Open:** per-profile *button actions* (needs Phase 5), spnavrc `[app]` import |
 | 5 Action engine + macros | **next** | See "Phase 5 plan" below |
 | 6 Radial menu | not started | |
-| 7 Onshape bridge | not started | |
+| 7 Onshape bridge | **started** | Plan: (1) protocol core on an abstract transport — **WAMP v1 codec + session done** (23 tests), next the view maths and the controller (golden tests from the Python reference as oracle, motion coalescing); (2) HTTPS/WebSocket server on 127.51.68.120:8181 + local CA/leaf certificate (CA key destroyed after signing) + trust install via `certutil`; (3) daemon integration (off by default) + Bridge page; (4) live checks with **DRIFT//LOCK** (https://driftlock.online, a SpaceMouse training game that speaks the same protocol, owns its camera like Onshape and needs no userscript) and Onshape. Origins are allow-listed (Onshape, 3dconnexion.com, optional test site). Future: web apps register *command trees* with the driver (Onshape and DRIFT//LOCK both do): assignable to buttons like the Windows driver |
 | 8 Packaging & polish | started | **Done:** install target (7 files under /usr), systemd user unit enabled with `systemctl --user enable --now`, `uninstall`, install-layout test, CI, README/docs, v0.1.0 and v0.1.1 releases. **Open:** udev rule for the action engine, RPM (OBS), AppStream metadata, Overview/Bridge/About pages |
 
 **Deviations from the original plan (all intentional):**
@@ -53,7 +53,7 @@ Scope: per-button actions (key combo, mouse click, scroll, run command, D-Bus ca
 - SpaceMouse Wireless over Bluetooth is attached (`/dev/input/event31`; not in `lsusb`); `build/bin/spnavprobe` talks to it.
 - `/dev/uinput` accessible to the user (ACL); `libei` installed; `org.freedesktop.portal.RemoteDesktop` available.
 - Reference clones live in `reference/` (gitignored): spacenavd, spnavcfg, libspnav, spacenav-ws.
-- Licensing: spacenavd/spnavcfg are GPL-3.0-or-later, libspnav BSD, spacenav-ws MIT. No code was copied from them; the protocol is implemented independently, so kspacemouse uses KDE's licence form (see above).
+- Licensing: spacenavd/spnavcfg are GPL-3.0-or-later, libspnav BSD, **spacenav-ws GPL-3.0** (its LICENSE is the GPLv3 text and GitHub reports GPL-3.0; only its 13-line userscript says MIT — an earlier version of this plan wrongly said MIT). No code was copied from them; the protocol is implemented independently, so kspacemouse uses KDE's licence form (see above). The Onshape bridge (Phase 7) is therefore written clean-room: protocol facts come from the recorded traffic in `reference/spacenav-ws/additional/har_captures`, the WAMP v1 spec and the public DRIFT//LOCK client; spacenav-ws is used only as a numeric oracle for tests and credited in the docs. (Alternative if ever wanted: port it and mark those files GPL-3.0-only.)
 
 ## Architecture (3 processes + 1 plugin)
 ```
