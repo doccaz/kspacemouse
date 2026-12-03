@@ -85,3 +85,7 @@ if(Qt6Qml_FOUND)
     target_compile_definitions(tst_trackerscript PRIVATE TRACKER_SCRIPT="${CMAKE_SOURCE_DIR}/data/kspacemouse-tracker.js")
     add_test(NAME tst_trackerscript COMMAND tst_trackerscript)
 endif()
+
+# Install into a scratch directory, check the layout and the systemd unit, then uninstall again.
+add_test(NAME install_layout COMMAND ${CMAKE_COMMAND} -DBUILD_DIR=${CMAKE_BINARY_DIR} -DSTAGE=${CMAKE_BINARY_DIR}/stage-test
+         -DPREFIX=${CMAKE_INSTALL_PREFIX} -P ${CMAKE_CURRENT_SOURCE_DIR}/check_install.cmake)

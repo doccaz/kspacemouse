@@ -1,9 +1,13 @@
 # Changelog
 
 All notable changes are listed here, newest first. The format follows
-[Keep a Changelog](https://keepachangelog.com/en/1.1.0/); there are no tagged releases yet.
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
 ## [Unreleased]
+
+## [0.1.0] - 2026-12-02
+
+First release. It works on real hardware (a SpaceMouse Wireless over Bluetooth) and is meant for early adopters.
 
 ### Added
 - Native Qt client for the spacenavd socket protocol, and typed configuration access.
@@ -12,4 +16,17 @@ All notable changes are listed here, newest first. The format follows
 - Per-application profiles with live motion overrides, a window picker, and a Save that never leaks a profile's
   values into `/etc/spnavrc`.
 - 3D device model and 3D test view (Qt Quick 3D, with a flat fallback).
-- KDE-style licensing (REUSE-compliant) and documentation.
+- KDE-style licensing (REUSE-compliant), documentation with screenshots, and a banner.
+- Install target, systemd user service (`kspacemouse-daemon.service`), the standard `uninstall` target, and a test that
+  installs into a scratch directory, checks the layout and uninstalls again.
+- GitHub Actions: build and run all tests on openSUSE Tumbleweed, plus a REUSE licence check.
+
+### Fixed during development (worth knowing about)
+- spacenavd streams device events before it answers the protocol handshake; the client now tells them apart by tag
+  (this made the module come up empty when opened while moving the puck).
+- Buttons bound to an action are swallowed by spacenavd; the module reads raw button events so they still light up.
+- The 3D test view moves the object in the camera's axes (push/pull is depth, with the sign that matches a real
+  device), over a ground plane that never cuts through it.
+
+[Unreleased]: https://github.com/doccaz/kspacemouse/compare/v0.1.0...HEAD
+[0.1.0]: https://github.com/doccaz/kspacemouse/releases/tag/v0.1.0

@@ -4,6 +4,7 @@
 
 <p align="center">
   <a href="https://github.com/doccaz/kspacemouse/actions/workflows/ci.yml"><img alt="CI" src="https://github.com/doccaz/kspacemouse/actions/workflows/ci.yml/badge.svg"></a>
+  <a href="https://github.com/doccaz/kspacemouse/releases"><img alt="Latest release" src="https://img.shields.io/github/v/release/doccaz/kspacemouse?include_prereleases&sort=semver"></a>
   <a href="https://github.com/doccaz/kspacemouse/commits/main"><img alt="Last commit" src="https://img.shields.io/github/last-commit/doccaz/kspacemouse"></a>
   <img alt="status: work in progress" src="https://img.shields.io/badge/status-work%20in%20progress-orange">
   <img alt="KDE Plasma 6" src="https://img.shields.io/badge/KDE%20Plasma-6-1d99f3?logo=kde&logoColor=white">
@@ -28,16 +29,18 @@ On Linux the SpaceMouse story is three separate pieces: a driver daemon (`spacen
 experience of the Windows 3Dconnexion driver, but done the Plasma way: a page in System Settings, a tray icon,
 settings that follow the application you are working in, and later radial menus, macros and a built-in Onshape bridge.
 
-> **Status: work in progress.** The settings module, the daemon and the per-application profiles work and are tested on
-> real hardware (a SpaceMouse Wireless over Bluetooth). Button actions, macros, the radial menu, the Onshape bridge and
-> packaging are still ahead; see the [roadmap](#roadmap).
+> **Status: early (0.1).** The settings module, the daemon and the per-application profiles work, install with
+> `cmake --install`, and are tested on real hardware (a SpaceMouse Wireless over Bluetooth). Button actions, macros,
+> the radial menu, the Onshape bridge and distribution packages are still ahead; see the [roadmap](#roadmap).
 
 ## What works today
 
 - 🎛️ **A real System Settings module, "3D Mouse"**: sensitivity, dead zones, inversion, axis remapping, Swap Y/Z, button
   mapping, LED, key repeat. Try changes live, then save them to spacenavd's own config file. No root helper needed.
-- 🧊 **A live 3D test view**: fly a cube with the puck as a CAD program would, next to a 3D model of your device that tilts
-  with the real puck and lights its buttons. Feel what a setting does *before* you apply it.
+- 🧊 **A live 3D test view**: fly a cube with the puck as a CAD program would (slide to move it across the screen,
+  push and pull to send it away or bring it closer, tilt and twist to turn it) over a ground plane like a slicer's bed,
+  next to a 3D model of your device that tilts with the real puck and lights its buttons. Feel what a setting does
+  *before* you apply it.
 - 🪟 **Per-application profiles**: Blender gets one sensitivity, Orca Slicer another. A profile changes only the motion
   settings you tick while its application has focus, then puts everything back. "Use the Window I'm In…" picks the
   application for you.
@@ -85,24 +88,45 @@ Some choices worth knowing about:
 - **Profiles are live only.** They never write to spacenavd's config; stopping the daemon puts your settings back.
 - **Wayland first.** The focused window comes from a small KWin script, not X11.
 
-## Try it
+## Install
 
 You need Qt 6, KDE Frameworks 6 (KCMUtils, Kirigami, StatusNotifierItem, Notifications, I18n, CoreAddons, DBusAddons),
-extra-cmake-modules and xkbcommon. The 3D views use Qt Quick 3D at runtime (`qt6-quick3d`) and fall back to a flat
-drawing without it. spacenavd must be installed and running.
+extra-cmake-modules and xkbcommon to build, and spacenavd installed and running. The 3D views use Qt Quick 3D at runtime
+(`qt6-quick3d`) and fall back to a flat drawing without it. On openSUSE Tumbleweed see the package list in
+[`.github/workflows/ci.yml`](.github/workflows/ci.yml); it is exactly what the automated build installs.
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Debug
+cmake -S . -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr
 cmake --build build -j
-ctest --test-dir build
+ctest --test-dir build            # optional: about 250 tests, none need a SpaceMouse
 
-# run the daemon (tray icon, profiles), then open the module without installing anything
-build/bin/kspacemouse-daemon &
-QT_PLUGIN_PATH=$PWD/build/bin kcmshell6 kcm_kspacemouse
+sudo cmake --install build        # the daemon, the System Settings module, the KWin script, a systemd user unit
+systemctl --user enable --now kspacemouse-daemon.service
 ```
 
-There is no install target, autostart unit or package yet; that is on the roadmap. `build/bin/spnavprobe` prints what
-spacenavd reports about your device, which is handy when something looks off.
+Then open **System Settings** and search for **3D Mouse** (restart System Settings if it was open). The daemon starts
+with your session from now on; its tray icon shows the active profile.
+
+The prefix should be `/usr` so Plasma finds the module and the notification definitions without extra environment
+settings. To update, rebuild, `sudo cmake --install build` again and `systemctl --user restart kspacemouse-daemon`.
+To remove everything:
+
+```sh
+systemctl --user disable --now kspacemouse-daemon.service
+sudo cmake --build build --target uninstall
+```
+
+(`uninstall` removes exactly the files listed in `build/install_manifest.txt`; an automated test checks the install
+layout and the uninstall, including that the systemd unit points at the installed binary.)
+
+### Without installing
+
+```sh
+build/bin/kspacemouse-daemon &                                  # tray icon and profiles
+QT_PLUGIN_PATH=$PWD/build/bin kcmshell6 kcm_kspacemouse         # the module, straight from the build tree
+```
+
+`build/bin/spnavprobe` prints what spacenavd reports about your device, which is handy when something looks off.
 
 ## Roadmap
 
@@ -113,7 +137,8 @@ spacenavd reports about your device, which is handy when something looks off.
 - [ ] Action engine and macros: key combinations, clicks, scrolling, commands, D-Bus calls, per-profile button actions
 - [ ] Radial menu driven by the puck
 - [ ] Built-in Onshape bridge (replacing the Python bridge and userscript)
-- [ ] Overview, Bridge and About pages; install target, autostart, udev rule, packages
+- [x] Install target, systemd user service, uninstall, CI
+- [ ] Overview, Bridge and About pages; udev rule for the action engine; distribution packages (RPM first)
 
 Details and the reasoning behind each step are in [`PLAN.md`](PLAN.md).
 
