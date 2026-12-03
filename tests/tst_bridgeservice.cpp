@@ -407,7 +407,7 @@ private Q_SLOTS:
         const double normal = std::abs((*matFromJson(b.lastWrite(QStringLiteral("view.affine"))))[13]);
         QVERIFY(normal > 0);
         Q_EMIT core->motion(0, 0, 0, 0, 0, 0, 16);
-        QTest::qWait(100);
+        QTest::qWait(450); // the gesture only ends once the puck has rested a little
         s->setFeel(Feel{3.0, 1.0, 1.0});
         b.props[QStringLiteral("view.affine")] = matToJson(identity());
         Q_EMIT core->motion(0, 100, 0, 0, 0, 0, 16);

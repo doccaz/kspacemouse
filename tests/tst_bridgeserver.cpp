@@ -392,7 +392,7 @@ private Q_SLOTS:
         a.writes.clear();
         a.props[QStringLiteral("view.affine")] = matToJson(identity());
         s->motion(Motion{0, 0, 0, 0, 0, 0}); // let go, so the next push is a fresh gesture
-        QTest::qWait(100);
+        QTest::qWait(450);                   // longer than the pause that keeps a gesture going
         a.writes.clear();
         s->motion(Motion{100, 0, 0, 0, 0, 0});
         QTRY_VERIFY_WITH_TIMEOUT(!a.lastWrite(QStringLiteral("view.affine")).isUndefined(), 3000);
@@ -403,7 +403,7 @@ private Q_SLOTS:
         late.open(s->port());
         QTRY_COMPARE_WITH_TIMEOUT(s->activeClientCount(), 2, 3000);
         s->motion(Motion{0, 0, 0, 0, 0, 0});
-        QTest::qWait(100);
+        QTest::qWait(450);
         s->motion(Motion{100, 0, 0, 0, 0, 0});
         QTRY_VERIFY_WITH_TIMEOUT(!late.lastWrite(QStringLiteral("view.affine")).isUndefined(), 3000);
         QVERIFY(std::abs(std::abs((*matFromJson(late.lastWrite(QStringLiteral("view.affine"))))[12]) - quadrupled) < 1e-9);

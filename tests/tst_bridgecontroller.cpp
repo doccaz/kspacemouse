@@ -27,6 +27,7 @@ struct FakeBrowser {
     bool answerBackwards = false;
     bool mute = false; ///< never answer (to test timeouts)
     bool ackWrites = true; ///< some pages (DRIFT//LOCK) apply updates without ever answering them
+    bool knowsTransactions = true; ///< pages that do not (the three.js sample, DRIFT//LOCK) answer with an error
     int handled = 0;
 
     /// Answer everything the server has sent since the last call; returns how many calls were answered.
@@ -48,7 +49,8 @@ struct FakeBrowser {
             } else {
                 writes.append({prop, c.size() > 5 ? c.at(5) : QJsonValue()});
                 if (prop == QStringLiteral("view.affine") && c.size() > 5) props[prop] = c.at(5); // the page applies it at once
-                if (ackWrites) t->inject(QJsonArray{3, id, QJsonValue::Null});
+                if (prop == QStringLiteral("transaction") && !knowsTransactions) t->inject(QJsonArray{4, id, QStringLiteral("self:update#generic"), QStringLiteral("transaction unknown property")});
+                else if (ackWrites) t->inject(QJsonArray{3, id, QJsonValue::Null});
             }
         }
         return calls.size();
@@ -56,6 +58,16 @@ struct FakeBrowser {
     /// Keep answering until the server has nothing more to say.
     void settle() { while (pump() > 0) {} }
 
+    /// The names of the writes, in order, with transaction ids reduced to "begin"/"end".
+    QStringList sequence() const
+    {
+        QStringList out;
+        for (const auto &w : writes) {
+            if (w.first == QStringLiteral("transaction")) out << (w.second.toInt() != 0 ? QStringLiteral("begin") : QStringLiteral("end"));
+            else out << w.first;
+        }
+        return out;
+    }
     QJsonValue lastWrite(const QString &prop) const
     {
         for (int i = writes.size() - 1; i >= 0; --i) if (writes.at(i).first == prop) return writes.at(i).second;
@@ -116,7 +128,8 @@ private Q_SLOTS:
         clockMs = 1000;
         feel = Feel{};
         c->setClock([this] { return clockMs; });
-        b = FakeBrowser{t, {}, {}, {}, false, false, true, 0};
+        c->setRestDelay(0); // most tests want the end of a gesture reported at once; the debounce has its own tests
+        b = FakeBrowser{t, {}, {}, {}, false, false, true, true, 0};
         viewAffine = identity();
         b.props = {{QStringLiteral("view.perspective"), true},
                    {QStringLiteral("view.affine"), matToJson(viewAffine)},
@@ -322,8 +335,8 @@ private Q_SLOTS:
         // the three reads leave together, not one after another
         QCOMPARE(t->sent.size(), 3);
         b.settle();
-        QCOMPARE(b.writes.size(), 2); // motion=true, view.affine (perspective: view.extents is left alone)
-        QCOMPARE(b.writes.at(0).first, QStringLiteral("motion"));
+        // motion=true, then the frame inside a transaction (perspective: view.extents is left alone)
+        QCOMPARE(b.sequence(), (QStringList{QStringLiteral("motion"), QStringLiteral("begin"), QStringLiteral("view.affine"), QStringLiteral("end")}));
         QCOMPARE(b.writes.at(0).second, QJsonValue(true));
         const Mat4 want = stepped(identity(), m);
         const auto got = matFromJson(b.lastWrite(QStringLiteral("view.affine")));
@@ -788,6 +801,187 @@ private Q_SLOTS:
         QCOMPARE(b.writes.last().second, QJsonValue(false));
     }
 
+    // ---- each update is one transaction, as 3Dconnexion's own driver sends it ----
+    void everyFrameIsWrappedInATransaction()
+    {
+        handshake();
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        QCOMPARE(b.sequence(), (QStringList{QStringLiteral("motion"), QStringLiteral("begin"), QStringLiteral("view.affine"), QStringLiteral("end"),
+                                            QStringLiteral("begin"), QStringLiteral("view.affine"), QStringLiteral("end")}));
+    }
+
+    void transactionIdsAreNonZeroAndDifferFromFrameToFrame()
+    {
+        handshake();
+        for (int i = 0; i < 3; ++i) { c->motion(Motion{0, 0, 0, 100, 0, 0}); b.settle(); }
+        QList<int> ids;
+        for (const auto &w : b.writes) if (w.first == QStringLiteral("transaction") && w.second.toInt() != 0) ids << w.second.toInt();
+        QCOMPARE(ids.size(), 3);
+        QVERIFY(ids.at(0) > 0 && ids.at(1) > ids.at(0) && ids.at(2) > ids.at(1));
+        QCOMPARE(b.writes.at(b.writes.size() - 1).second, QJsonValue(0)); // and the last thing sent closes it
+    }
+
+    void anOrthographicFrameWritesTheExtentsInsideTheSameTransaction()
+    {
+        handshake();
+        b.props[QStringLiteral("view.perspective")] = false;
+        b.props[QStringLiteral("view.extents")] = extentsToJson({-3, -2, -1000, 3, 2, 1000});
+        c->motion(Motion{0, 100, 0, 0, 0, 0}); // push: zooms
+        b.settle();
+        QCOMPARE(b.sequence(), (QStringList{QStringLiteral("motion"), QStringLiteral("begin"), QStringLiteral("view.extents"), QStringLiteral("view.affine"), QStringLiteral("end")}));
+    }
+
+    void anUnchangedViewBoxIsNotRewrittenEveryFrame()
+    {
+        handshake();
+        b.props[QStringLiteral("view.perspective")] = false;
+        b.props[QStringLiteral("view.extents")] = extentsToJson({-3, -2, -1000, 3, 2, 1000});
+        c->motion(Motion{50, 0, 0, 0, 0, 80}); // slide and roll, but no push or pull
+        b.settle();
+        QCOMPARE(b.writeCount(QStringLiteral("view.extents")), 0);
+        QCOMPARE(b.writeCount(QStringLiteral("view.affine")), 1);
+    }
+
+    void aButtonResetIsOneTransactionToo()
+    {
+        handshake();
+        c->button(0, true);
+        b.settle();
+        QCOMPARE(b.sequence(), (QStringList{QStringLiteral("begin"), QStringLiteral("view.affine"), QStringLiteral("view.extents"), QStringLiteral("end")}));
+    }
+
+    void theEndOfAGestureIsNotInATransaction()
+    {
+        handshake();
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        c->motion(Motion{});
+        b.settle();
+        QCOMPARE(b.sequence().last(), QStringLiteral("motion"));
+        QCOMPARE(b.sequence().mid(b.sequence().size() - 2).first(), QStringLiteral("end"));
+    }
+
+    void aPageThatDoesNotKnowTransactionsIsNotBothered()
+    {
+        handshake();
+        b.knowsTransactions = false; // answers "unknown property", as the game and the three.js sample do
+        QSignalSpy failed(c, &BridgeController::frameFailed);
+        for (int i = 0; i < 3; ++i) { c->motion(Motion{0, 0, 0, 100, 0, 0}); b.settle(); }
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(b.writeCount(QStringLiteral("view.affine")), 3);
+        QVERIFY(!c->busy());
+    }
+
+    // ---- a gesture does not end every time the puck passes through rest ----
+    void restDelayDefaultsToAQuarterSecond()
+    {
+        BridgeController fresh(s);
+        QCOMPARE(fresh.restDelay(), 250);
+    }
+
+    void aBriefPauseInsideAGestureDoesNotEndIt()
+    {
+        handshake();
+        c->setRestDelay(150);
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        c->motion(Motion{});                       // the hand crosses the dead zone...
+        QTest::qWait(40);
+        b.settle();
+        c->motion(Motion{0, 0, 0, 100, 0, 0});     // ...and keeps going
+        b.settle();
+        QTest::qWait(250);                         // well past the delay of the first rest report
+        b.settle();
+        QCOMPARE(b.writeCount(QStringLiteral("motion")), 1);       // started once
+        QVERIFY(!b.writes.contains({QStringLiteral("motion"), QJsonValue(false)}));
+        QCOMPARE(b.writeCount(QStringLiteral("view.affine")), 2);
+    }
+
+    void theGestureEndsOnlyAfterTheDelayAndOnlyOnce()
+    {
+        handshake();
+        c->setRestDelay(120);
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        c->motion(Motion{});
+        c->motion(Motion{});
+        c->motion(Motion{}); // the puck keeps reporting rest
+        QTest::qWait(40);
+        b.settle();
+        QVERIFY(!b.writes.contains({QStringLiteral("motion"), QJsonValue(false)})); // not yet
+        QTRY_VERIFY_WITH_TIMEOUT((b.settle(), b.writes.contains({QStringLiteral("motion"), QJsonValue(false)})), 1500);
+        QTest::qWait(300);
+        b.settle();
+        int falses = 0;
+        for (const auto &w : b.writes) falses += w.first == QStringLiteral("motion") && w.second == QJsonValue(false);
+        QCOMPARE(falses, 1);
+    }
+
+    void restReportsKeepPushingTheEndBack()
+    {
+        handshake();
+        c->setRestDelay(120);
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        for (int i = 0; i < 6; ++i) { c->motion(Motion{}); QTest::qWait(30); } // 180 ms of rest reports, each within the delay of the last
+        b.settle();
+        QVERIFY(!b.writes.contains({QStringLiteral("motion"), QJsonValue(false)}));
+    }
+
+    void aNewGestureAfterTheEndStartsWithMotionTrueAgain()
+    {
+        handshake();
+        c->setRestDelay(40);
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        c->motion(Motion{});
+        QTRY_VERIFY_WITH_TIMEOUT((b.settle(), b.writes.contains({QStringLiteral("motion"), QJsonValue(false)})), 1500);
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        QCOMPARE(b.writeCount(QStringLiteral("motion")), 3); // true, false, true
+    }
+
+    void lettingGoWhileTheBrowserIsBusyDropsTheStaleMoveButStillEnds()
+    {
+        handshake();
+        c->setRestDelay(40);
+        c->motion(Motion{0, 0, 0, 100, 0, 0}); // frame under way
+        c->motion(Motion{0, 0, 0, 200, 0, 0}); // queued behind it
+        c->motion(Motion{});                   // let go: the queued move is stale
+        b.settle();
+        QCOMPARE(b.writeCount(QStringLiteral("view.affine")), 1);
+        QTRY_VERIFY_WITH_TIMEOUT((b.settle(), b.writes.contains({QStringLiteral("motion"), QJsonValue(false)})), 1500);
+    }
+
+    void noEndIsSentToAPageThatWentAwayInTheMeantime()
+    {
+        handshake();
+        c->setRestDelay(40);
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        c->motion(Motion{});
+        t->close();
+        const int before = t->sent.size();
+        QTest::qWait(150);
+        QCOMPARE(t->sent.size(), before);
+    }
+
+    void noEndIsSentOnceThePageLostFocus()
+    {
+        handshake();
+        c->setRestDelay(40);
+        c->motion(Motion{0, 0, 0, 100, 0, 0});
+        b.settle();
+        c->motion(Motion{});
+        t->inject(QJsonArray{2, QStringLiteral("u2"), QStringLiteral("3dx_rpc:update"), kTopic, QJsonObject{{QStringLiteral("focus"), false}}});
+        const int before = t->sent.size();
+        QTest::qWait(150);
+        QCOMPARE(t->sent.size(), before);
+    }
+
     // ---- buttons ----
     void aButtonPressFramesTheModelInTheFrontView()
     {
@@ -824,7 +1018,7 @@ private Q_SLOTS:
         c->button(0, true);
         b.settle();
         QCOMPARE(b.writeCount(QStringLiteral("view.affine")), 2); // the motion's and the reset's
-        QCOMPARE(b.writes.last().first, QStringLiteral("view.extents")); // the reset ran last
+        QCOMPARE(b.sequence().mid(b.sequence().size() - 4), (QStringList{QStringLiteral("begin"), QStringLiteral("view.affine"), QStringLiteral("view.extents"), QStringLiteral("end")})); // the reset ran last
     }
 
     void aFailingFrontViewReadDoesNotLeaveTheViewHalfReset()

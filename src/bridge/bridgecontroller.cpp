@@ -31,6 +31,8 @@ BridgeController::BridgeController(WampSession *session, QObject *parent) : QObj
         static QElapsedTimer t = [] { QElapsedTimer x; x.start(); return x; }();
         return double(t.nsecsElapsed()) / 1e6;
     };
+    m_restTimer.setSingleShot(true);
+    connect(&m_restTimer, &QTimer::timeout, this, &BridgeController::requestRest);
     session->onCall(kBase + QStringLiteral("#create"), [this](const QJsonArray &a) { return onCreate(a); });
     session->onCall(kBase + QStringLiteral("#update"), [this](const QJsonArray &a) { return onUpdate(a); });
     connect(session, &WampSession::closed, this, [this] {
@@ -38,6 +40,9 @@ BridgeController::BridgeController(WampSession *session, QObject *parent) : QObj
         m_busy = false;
         m_pendingMotion.reset();
         m_pendingButton = false;
+        m_restPending = false;
+        m_motionFrame = false;
+        m_restTimer.stop();
         Q_EMIT stateChanged();
     });
 }
@@ -109,6 +114,13 @@ void BridgeController::motion(const ViewMath::Motion &m)
         if (m_controllerCreated && !m_allowed.contains(m_clientName)) reportRefusal();
         return;
     }
+    const bool atRest = m.x == 0 && m.y == 0 && m.z == 0 && m.pitch == 0 && m.yaw == 0 && m.roll == 0;
+    if (atRest) {
+        reportRest();
+        return;
+    }
+    m_restTimer.stop(); // the gesture goes on
+    m_restPending = false;
     if (m_busy) {
         m_pendingMotion = m; // the latest wins: the puck reports a position, not a delta to be summed
         ++m_eventsWaiting;
@@ -168,23 +180,26 @@ void BridgeController::writeMany(const QList<std::pair<QString, QJsonValue>> &wr
     for (const auto &w : writes) m_session->post(kTopicCurie, QStringLiteral("self:update"), {w.first, w.second});
 }
 
+void BridgeController::writeTransaction(const QList<std::pair<QString, QJsonValue>> &writes)
+{
+    // 3Dconnexion's own driver wraps every update like this: "transaction" set to a fresh non-zero id, the changes, then 0.
+    // Without it a page applies (and may redraw for) each property on its own. Pages that do not know the property
+    // answer with an error, which nobody waits for.
+    QList<std::pair<QString, QJsonValue>> all;
+    all.append({QStringLiteral("transaction"), ++m_transactionId});
+    all.append(writes);
+    all.append({QStringLiteral("transaction"), 0});
+    writeMany(all);
+}
+
 void BridgeController::startMotion(const ViewMath::Motion &m)
 {
     using namespace ViewMath;
     m_frameClock.start();
     m_eventsInFrame = m_eventsWaiting;
     m_eventsWaiting = 0;
-    const bool atRest = m.x == 0 && m.y == 0 && m.z == 0 && m.pitch == 0 && m.yaw == 0 && m.roll == 0;
-    if (atRest) {
-        if (!m_moving) return;
-        m_busy = true;
-        m_moving = false;
-        writeMany({{QStringLiteral("motion"), false}});
-        finish(true, {});
-        return;
-    }
-
     m_busy = true;
+    m_motionFrame = true;
     // Time since the previous update of this gesture; a gesture's first update is a normal one, not "since last Tuesday".
     const double now = m_clock();
     const double dt = m_moving ? (now - m_lastUpdateMs) / 1000.0 : 1.0 / 60.0;
@@ -205,12 +220,14 @@ void BridgeController::startMotion(const ViewMath::Motion &m)
 
                  auto send = [this, self, m, dt, model = *model, view = *view, layout = m_layout, feel = m_feel](const std::optional<Extents> &visible) {
                      if (!self) return;
-                     QList<std::pair<QString, QJsonValue>> writes;
-                     if (!m_moving) writes.append({QStringLiteral("motion"), true});
+                     if (!m_moving) writeMany({{QStringLiteral("motion"), true}});
                      m_moving = true;
-                     if (visible) writes.append({QStringLiteral("view.extents"), extentsToJson(zoomExtentsBy(*visible, zoomAmount(m.y, dt, feel)))});
+                     QList<std::pair<QString, QJsonValue>> writes;
+                     // An orthographic view zooms by its extents; leave them alone when nothing was pushed or pulled
+                     const double zoom = zoomAmount(m.y, dt, feel);
+                     if (visible && zoom != 0) writes.append({QStringLiteral("view.extents"), extentsToJson(zoomExtentsBy(*visible, zoom))});
                      writes.append({QStringLiteral("view.affine"), matToJson(navigate(view, shapeMotion(m, model, dt, feel), model, layout))});
-                     writeMany(writes);
+                     writeTransaction(writes);
                      finish(true, {});
                  };
                  if (perspective) return send(std::nullopt);
@@ -221,6 +238,31 @@ void BridgeController::startMotion(const ViewMath::Motion &m)
                      send(visible);
                  });
              });
+}
+
+void BridgeController::reportRest()
+{
+    m_pendingMotion.reset(); // a move queued behind the frame in flight is stale now that the hand has let go
+    if (!m_moving && !m_motionFrame) return;
+    if (m_restDelayMs <= 0) requestRest();
+    else m_restTimer.start(m_restDelayMs);
+}
+
+void BridgeController::requestRest()
+{
+    if ((!m_moving && !m_motionFrame) || !active()) return;
+    if (m_busy) {
+        m_restPending = true; // after the frame under way, so the page sees its last move first
+        return;
+    }
+    sendRest();
+}
+
+void BridgeController::sendRest()
+{
+    m_restPending = false;
+    m_moving = false;
+    writeMany({{QStringLiteral("motion"), false}});
 }
 
 void BridgeController::startButton()
@@ -236,7 +278,7 @@ void BridgeController::startButton()
         const auto model = extentsFromJson(v.value(QStringLiteral("model.extents")));
         const auto front = matFromJson(v.value(QStringLiteral("views.front")));
         if (!model || !front) return finish(false, tr("The browser sent a view we cannot use"));
-        writeMany({{QStringLiteral("view.affine"), matToJson(*front)}, {QStringLiteral("view.extents"), extentsToJson(framedExtents(*model))}});
+        writeTransaction({{QStringLiteral("view.affine"), matToJson(*front)}, {QStringLiteral("view.extents"), extentsToJson(framedExtents(*model))}});
         finish(true, {});
     });
 }
@@ -244,6 +286,7 @@ void BridgeController::startButton()
 void BridgeController::finish(bool ok, const QString &why)
 {
     m_busy = false;
+    m_motionFrame = false;
     if (why != QStringLiteral("closed") && !m_closed && m_frameClock.isValid()) Q_EMIT frameFinished(int(m_frameClock.elapsed()), m_eventsInFrame, ok);
     if (why == QStringLiteral("closed") || m_closed) {
         m_pendingMotion.reset();
@@ -251,6 +294,10 @@ void BridgeController::finish(bool ok, const QString &why)
         return;
     }
     if (!ok) Q_EMIT frameFailed(why);
+    if (m_restPending && !m_pendingMotion) {
+        if (active() && m_moving) sendRest();
+        m_restPending = false;
+    }
     runNext();
 }
 

@@ -8,6 +8,7 @@
 #include <QElapsedTimer>
 #include <QObject>
 #include <QStringList>
+#include <QTimer>
 #include <functional>
 #include <optional>
 
@@ -43,6 +44,11 @@ public:
     /// Milliseconds from any steady clock; tests replace it.
     void setClock(std::function<double()> nowMs) { m_clock = std::move(nowMs); }
 
+    /// How long the puck must stay at rest before the page is told the gesture is over (0: at once). A hand crossing the
+    /// dead zone mid-gesture reports rest for a moment; ending and restarting the gesture each time made Onshape stutter.
+    void setRestDelay(int ms) { m_restDelayMs = ms; }
+    int restDelay() const { return m_restDelayMs; }
+
     void motion(const ViewMath::Motion &m);
     void button(int id, bool pressed);
 
@@ -57,7 +63,12 @@ private:
     using Values = QHash<QString, QJsonValue>;
     void readMany(const QStringList &props, std::function<void(bool ok, const Values &, const QString &why)> done);
     void writeMany(const QList<std::pair<QString, QJsonValue>> &writes);
+    /// The writes of one update, bracketed by a transaction so the page applies them together.
+    void writeTransaction(const QList<std::pair<QString, QJsonValue>> &writes);
     void startMotion(const ViewMath::Motion &m);
+    void reportRest();
+    void requestRest();
+    void sendRest();
     void startButton();
     void finish(bool ok, const QString &why);
     void runNext();
@@ -74,6 +85,11 @@ private:
     bool m_busy = false, m_moving = false, m_refusalReported = false;
     std::optional<ViewMath::Motion> m_pendingMotion;
     ViewMath::Layout m_layout = ViewMath::Layout::TranslationInRow; ///< how this page lays out its view matrix
+    QTimer m_restTimer;
+    int m_restDelayMs = 250;
+    bool m_restPending = false;
+    int m_transactionId = 0;
+    bool m_motionFrame = false; ///< the round trip under way is a motion frame, which will start the gesture
     ViewMath::Feel m_feel;
     std::function<double()> m_clock;
     double m_lastUpdateMs = 0;
