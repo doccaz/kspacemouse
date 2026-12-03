@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+#include "bridgeservice.h"
 #include "daemoncore.h"
 #include "daemondbus.h"
 #include "kwintracker.h"
@@ -17,6 +18,7 @@
 #include <KStatusNotifierItem>
 
 #include <QAction>
+#include <QSignalBlocker>
 #include <QApplication>
 #include <QCommandLineParser>
 #include <QFile>
@@ -86,6 +88,8 @@ int main(int argc, char **argv)
     DaemonDBus dbus(&core);
     dbus.setProfileEngine(&engine);
     dbus.setProfileApplier(&applier);
+    BridgeService bridge(&core); // off unless the user turned it on; see the KCM's Bridge page
+    dbus.setBridgeService(&bridge);
     if (!dbus.exportObject(QDBusConnection::sessionBus())) {
         qWarning("could not export /KSpaceMouse on the session bus");
     }
@@ -105,6 +109,8 @@ int main(int argc, char **argv)
     menu->addSeparator();
     QAction *pauseAction = menu->addAction(QIcon::fromTheme(QStringLiteral("media-playback-pause")), i18n("Pause 3D mouse"));
     pauseAction->setCheckable(true);
+    QAction *bridgeAction = menu->addAction(QIcon::fromTheme(QStringLiteral("applications-internet")), i18n("Web bridge for browser CAD"));
+    bridgeAction->setCheckable(true);
     QAction *reconnectAction = menu->addAction(QIcon::fromTheme(QStringLiteral("view-refresh")), i18n("Reconnect to spacenavd"));
     menu->addSeparator();
     QAction *quitAction = menu->addAction(QIcon::fromTheme(QStringLiteral("application-exit")), i18n("Quit"));
@@ -113,6 +119,20 @@ int main(int argc, char **argv)
     QObject::connect(pauseAction, &QAction::toggled, &core, &DaemonCore::setPaused);
     QObject::connect(&core, &DaemonCore::pausedChanged, pauseAction, &QAction::setChecked);
     QObject::connect(reconnectAction, &QAction::triggered, &core, &DaemonCore::reconnect);
+    QObject::connect(bridgeAction, &QAction::toggled, &bridge, &BridgeService::setEnabled);
+    auto showBridge = [&] {
+        QSignalBlocker block(bridgeAction);
+        bridgeAction->setChecked(bridge.enabled());
+        switch (bridge.state()) {
+        case BridgeService::State::Off: bridgeAction->setText(i18n("Web bridge for browser CAD")); break;
+        case BridgeService::State::Listening:
+            bridgeAction->setText(bridge.activeClientCount() > 0 ? i18n("Web bridge: driving %1 page(s)", bridge.activeClientCount()) : i18n("Web bridge: ready"));
+            break;
+        case BridgeService::State::Failed: bridgeAction->setText(i18n("Web bridge: cannot start")); break;
+        }
+        bridgeAction->setToolTip(bridge.error());
+    };
+    QObject::connect(&bridge, &BridgeService::changed, &app, showBridge);
     QObject::connect(quitAction, &QAction::triggered, &app, &QApplication::quit);
     // Middle-click toggles pause, like a quick "mute".
     QObject::connect(&tray, &KStatusNotifierItem::secondaryActivateRequested, pauseAction, &QAction::toggle);
@@ -165,6 +185,8 @@ int main(int argc, char **argv)
     });
 
     updateTray(&tray, statusAction, profileAction, core, engine);
+    bridge.load();
+    showBridge();
     core.start();
     return app.exec();
 }

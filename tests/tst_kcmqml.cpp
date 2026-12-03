@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 // Loads the real KCM QML offscreen against the fake spacenavd and exercises the Buttons tab.
+#include "bridgeservice.h"
+#include "bridgetesthelpers.h"
 #include "daemoncore.h"
 #include "daemondbus.h"
 #include "daemonlink.h"
@@ -33,6 +35,8 @@
 
 using namespace Spnav;
 
+#define NEED_BUS() if (!QDBusConnection::sessionBus().isConnected()) QSKIP("no session bus (run via dbus-run-session)")
+
 struct FakeKcm : QObject
 {
     Q_OBJECT
@@ -49,6 +53,14 @@ public:
     SettingsModel *m_model;
     ProfilesModel *m_profiles;
     DaemonLink *m_daemon;
+};
+
+struct BridgeRig {
+    QTemporaryDir dir;
+    std::unique_ptr<DaemonDBus> dbus;
+    std::unique_ptr<BridgeService> bridge;
+    QString svc;
+    ~BridgeRig() { QDBusConnection::sessionBus().unregisterService(svc); }
 };
 
 class TstKcmQml : public QObject
@@ -237,13 +249,218 @@ private Q_SLOTS:
         std::unique_ptr<QObject> guObj(guComp.create());
         QVERIFY(guObj);
         const int limit = guObj->property("gu").toInt() * 34; // the window is 36 grid units; leave room for scrollbar and margins
-        const char *tabs[] = {"motionPage", "devicePage", "buttonsPage", "profilesPage"};
+        const char *tabs[] = {"motionPage", "devicePage", "buttonsPage", "profilesPage", "bridgePage"};
         for (const char *name : tabs) {
             auto *page = v->rootObject()->findChild<QQuickItem *>(QString::fromLatin1(name));
             QVERIFY2(page, name);
             qInfo() << "page width" << name << page->implicitWidth() << "limit" << limit;
             QVERIFY2(page->implicitWidth() <= limit, qPrintable(QStringLiteral("%1 needs %2 px, the limit is %3").arg(QString::fromLatin1(name)).arg(page->implicitWidth()).arg(limit)));
         }
+    }
+
+    // ---- Bridge tab ----
+    std::unique_ptr<BridgeRig> startBridgeDaemon(bool withBridge = true)
+    {
+        auto r = std::make_unique<BridgeRig>();
+        r->svc = QStringLiteral("org.kde.kspacemouse.bridgetab%1").arg(QCoreApplication::applicationPid());
+        r->dbus = std::make_unique<DaemonDBus>(core);
+        if (withBridge) {
+            r->bridge = std::make_unique<BridgeService>(core);
+            r->bridge->setSettingsPath(r->dir.filePath(QStringLiteral("bridge.json")));
+            r->bridge->setCertificateDir(r->dir.filePath(QStringLiteral("certs")));
+            r->bridge->setListenAddress(QHostAddress::LocalHost, 0);
+            r->bridge->load();
+            r->dbus->setBridgeService(r->bridge.get());
+        }
+        if (!r->dbus->registerOn(QDBusConnection::sessionBus(), r->svc)) return nullptr;
+        daemonLink->setService(r->svc);
+        daemonLink->start();
+        return r;
+    }
+    void selectBridgeTab()
+    {
+        auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
+        QVERIFY(tabs->setProperty("currentIndex", 6));
+        QTest::qWait(100);
+    }
+    QQuickItem *editorItem(const char *editor, const QString &part, int i = -1)
+    {
+        auto *e = byName(editor);
+        if (!e) return nullptr;
+        if (i < 0) return e->findChild<QQuickItem *>(QString::fromLatin1(editor) + part);
+        QQuickItem *row = nullptr;
+        QMetaObject::invokeMethod(e->findChild<QQuickItem *>(QString::fromLatin1(editor) + QStringLiteral("Rows")), "itemAt", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, i));
+        return row;
+    }
+    void flipSwitch(QQuickItem *sw, bool on)
+    {
+        QVERIFY(sw);
+        QVERIFY(sw->setProperty("checked", on));
+        QMetaObject::invokeMethod(sw, "toggled");
+    }
+
+    void bridgeTabSaysSoWhenTheDaemonIsNotRunning()
+    {
+        selectBridgeTab();
+        QVERIFY(byName("bridgePage"));
+        QTRY_VERIFY(byName("bridgeDaemonMissing")->property("visible").toBool());
+        QVERIFY(!byName("bridgeSwitch")->property("enabled").toBool());
+    }
+
+    void bridgeTabSaysSoWhenTheDaemonHasNoBridge()
+    {
+        NEED_BUS();
+        auto rig = startBridgeDaemon(false);
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->isRunning());
+        selectBridgeTab();
+        QTRY_VERIFY(byName("bridgeUnavailable")->property("visible").toBool());
+        QVERIFY(!byName("bridgeDaemonMissing")->property("visible").toBool());
+        QVERIFY(!byName("bridgeSwitch")->property("enabled").toBool());
+    }
+
+    void bridgeTabStartsOffAndTurnsOnFromTheSwitch()
+    {
+        NEED_BUS();
+        auto rig = startBridgeDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->bridgeAvailable());
+        selectBridgeTab();
+        auto *sw = byName("bridgeSwitch");
+        QTRY_VERIFY(sw->property("enabled").toBool());
+        QVERIFY(!sw->property("checked").toBool());
+        QVERIFY(byName("bridgeStatus")->property("text").toString().contains(QStringLiteral("Off")));
+        QVERIFY(!byName("bridgeCertHint")->property("visible").toBool());
+
+        flipSwitch(sw, true);
+        QTRY_VERIFY(rig->bridge->enabled());
+        QTRY_VERIFY(byName("bridgeStatus")->property("text").toString().contains(QStringLiteral("Ready")));
+        QVERIFY(byName("bridgeStatus")->property("text").toString().contains(QStringLiteral("no web page")));
+        QVERIFY(sw->property("checked").toBool());
+        QVERIFY(byName("bridgeCertHint")->property("visible").toBool());
+        QVERIFY(byName("bridgeCertHint")->property("text").toString().contains(rig->bridge->url()));
+        QVERIFY(byName("openCertButton")->property("enabled").toBool());
+
+        flipSwitch(sw, false);
+        QTRY_VERIFY(!rig->bridge->enabled());
+        QTRY_VERIFY(byName("bridgeStatus")->property("text").toString().contains(QStringLiteral("Off")));
+        QVERIFY(!byName("bridgeCertHint")->property("visible").toBool());
+    }
+
+    void bridgeTabExplainsAFailureToStart()
+    {
+        NEED_BUS();
+        auto rig = startBridgeDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->bridgeAvailable());
+        selectBridgeTab();
+        qputenv("KSPACEMOUSE_OPENSSL", "/nonexistent/openssl");
+        rig->bridge->setEnabled(true);
+        qunsetenv("KSPACEMOUSE_OPENSSL");
+        QTRY_VERIFY(byName("bridgeErrorMessage")->property("visible").toBool());
+        QVERIFY(byName("bridgeErrorMessage")->property("text").toString().contains(QStringLiteral("openssl")));
+        QVERIFY(byName("bridgeSwitch")->property("checked").toBool()); // still what the user asked for
+        QVERIFY(!byName("openCertButton")->property("enabled").toBool());
+    }
+
+    void bridgeTabListsTheConnectedPages()
+    {
+        NEED_BUS();
+        auto rig = startBridgeDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->bridgeAvailable());
+        selectBridgeTab();
+        rig->bridge->setEnabled(true);
+        Browser b(QStringLiteral("https://driftlock.online"));
+        b.open(rig->bridge->port());
+        QTRY_VERIFY(byName("bridgeStatus")->property("text").toString().contains(QStringLiteral("DRIFT//LOCK")));
+        b.ws.close();
+        QTRY_VERIFY(!byName("bridgeStatus")->property("text").toString().contains(QStringLiteral("DRIFT//LOCK")));
+    }
+
+    void bridgeTabShowsAndEditsTheAllowedWebsites()
+    {
+        NEED_BUS();
+        auto rig = startBridgeDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->bridgeAvailable());
+        selectBridgeTab();
+        const QStringList defaults = BridgeService::defaultOrigins();
+        QTRY_COMPARE(byName("originsEditor")->property("count").toInt(), int(defaults.size()));
+
+        // remove one from the middle: the right one must go
+        QStringList expected = defaults;
+        expected.removeAt(2);
+        auto *remove = editorItem("originsEditor", QString(), 2)->findChild<QQuickItem *>(QStringLiteral("removeButton"));
+        QVERIFY(remove);
+        QMetaObject::invokeMethod(remove, "clicked");
+        QTRY_COMPARE(rig->bridge->allowedOrigins(), expected);
+        QTRY_COMPARE(byName("originsEditor")->property("count").toInt(), int(defaults.size() - 1));
+
+        // add a valid one
+        auto *field = editorItem("originsEditor", QStringLiteral("Field"));
+        auto *add = editorItem("originsEditor", QStringLiteral("AddButton"));
+        QVERIFY(field && add);
+        QVERIFY(!add->property("enabled").toBool()); // nothing typed yet
+        field->setProperty("text", QStringLiteral("https://my.cad.example"));
+        QVERIFY(add->property("enabled").toBool());
+        QMetaObject::invokeMethod(add, "clicked");
+        QTRY_VERIFY(rig->bridge->allowedOrigins().contains(QStringLiteral("https://my.cad.example")));
+        QCOMPARE(field->property("text").toString(), QString()); // cleared after adding
+    }
+
+    void bridgeTabRefusesNonsenseWebsitesBeforeSendingThem()
+    {
+        NEED_BUS();
+        auto rig = startBridgeDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->bridgeAvailable());
+        selectBridgeTab();
+        auto *field = editorItem("originsEditor", QStringLiteral("Field"));
+        auto *add = editorItem("originsEditor", QStringLiteral("AddButton"));
+        for (const QString &bad : {QStringLiteral("*"), QStringLiteral("http://x.example"), QStringLiteral("https://x.example/path"), QStringLiteral("x.example"), QStringLiteral("https://")}) {
+            field->setProperty("text", bad);
+            QVERIFY2(!add->property("enabled").toBool(), qPrintable(bad));
+            QVERIFY2(!editorItem("originsEditor", QStringLiteral("Problem"))->property("text").toString().isEmpty(), qPrintable(bad));
+        }
+        field->setProperty("text", QStringLiteral("https://cad.onshape.com")); // already there
+        QVERIFY(!add->property("enabled").toBool());
+        QCOMPARE(rig->bridge->allowedOrigins(), BridgeService::defaultOrigins());
+    }
+
+    void bridgeTabEditsTheAllowedApps()
+    {
+        NEED_BUS();
+        auto rig = startBridgeDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->bridgeAvailable());
+        selectBridgeTab();
+        QTRY_COMPARE(byName("clientsEditor")->property("count").toInt(), int(BridgeService::defaultClients().size()));
+        auto *field = editorItem("clientsEditor", QStringLiteral("Field"));
+        auto *add = editorItem("clientsEditor", QStringLiteral("AddButton"));
+        field->setProperty("text", QStringLiteral("My CAD"));
+        QMetaObject::invokeMethod(add, "clicked");
+        QTRY_VERIFY(rig->bridge->allowedClients().contains(QStringLiteral("My CAD")));
+        QTRY_COMPARE(byName("clientsEditor")->property("count").toInt(), int(BridgeService::defaultClients().size() + 1)); // the page has caught up
+        field->setProperty("text", QStringLiteral("My CAD"));
+        QVERIFY(!add->property("enabled").toBool()); // no duplicates
+        field->setProperty("text", QString(80, QLatin1Char('x')));
+        QVERIFY(!add->property("enabled").toBool()); // too long
+    }
+
+    void bridgeTabCanRestoreTheDefaults()
+    {
+        NEED_BUS();
+        auto rig = startBridgeDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->bridgeAvailable());
+        selectBridgeTab();
+        rig->bridge->setAllowedOrigins({QStringLiteral("https://x.example")});
+        rig->bridge->setAllowedClients({QStringLiteral("X")});
+        QTRY_COMPARE(byName("originsEditor")->property("count").toInt(), 1);
+        QMetaObject::invokeMethod(byName("restoreAllowedButton"), "clicked");
+        QTRY_COMPARE(rig->bridge->allowedOrigins(), BridgeService::defaultOrigins());
+        QCOMPARE(rig->bridge->allowedClients(), BridgeService::defaultClients());
     }
 
     void motionTabHasOneRowPerAxis()

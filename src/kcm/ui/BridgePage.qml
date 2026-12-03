@@ -1,0 +1,156 @@
+// SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+// The web bridge: lets browser-based CAD (Onshape) and web apps that speak 3Dconnexion's web protocol use the
+// 3D mouse. It lives in the daemon, so changes here take effect at once; they are not part of Apply.
+import QtQuick
+import QtQuick.Controls as QQC2
+import QtQuick.Layouts
+import org.kde.kirigami as Kirigami
+
+ColumnLayout {
+    id: page
+
+    required property var daemon // DaemonLink
+    readonly property string state: daemon.bridgeState
+    readonly property bool usable: daemon.running && daemon.bridgeAvailable
+
+    spacing: Kirigami.Units.largeSpacing
+
+    function validOrigin(text) {
+        const t = text.trim().toLowerCase()
+        if (t.indexOf("*") >= 0) return i18n("Wildcards are not allowed")
+        if (t.indexOf("https://") !== 0) return i18n("Must start with https://")
+        const m = /^https:\/\/([a-z0-9]([a-z0-9.-]*[a-z0-9])?)(:([0-9]{1,5}))?$/.exec(t)
+        if (!m) return i18n("Use only the site, for example https://cad.example.com")
+        if (m[4] !== undefined && (Number(m[4]) < 1 || Number(m[4]) > 65535)) return i18n("Not a valid port")
+        return ""
+    }
+
+    Kirigami.InlineMessage {
+        objectName: "bridgeDaemonMissing"
+        Layout.fillWidth: true
+        visible: !page.daemon.running
+        type: Kirigami.MessageType.Warning
+        text: i18n("The kspacemouse daemon is not running, so the web bridge is not available.")
+    }
+    Kirigami.InlineMessage {
+        objectName: "bridgeUnavailable"
+        Layout.fillWidth: true
+        visible: page.daemon.running && !page.daemon.bridgeAvailable
+        type: Kirigami.MessageType.Warning
+        text: i18n("This version of the daemon has no web bridge.")
+    }
+
+    QQC2.Label {
+        Layout.fillWidth: true
+        Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+        wrapMode: Text.WordWrap
+        text: i18n("The web bridge lets CAD programs that run in your browser, such as Onshape, move their view with your 3D mouse. It is off until you turn it on, and it only talks to this computer.")
+    }
+
+    RowLayout {
+        spacing: Kirigami.Units.largeSpacing
+        QQC2.Switch {
+            objectName: "bridgeSwitch"
+            text: i18n("Enable the web bridge")
+            enabled: page.usable
+            checked: page.daemon.bridgeEnabled
+            onToggled: page.daemon.setBridgeEnabled(checked)
+        }
+    }
+
+    QQC2.Label {
+        objectName: "bridgeStatus"
+        Layout.fillWidth: true
+        Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+        wrapMode: Text.WordWrap
+        font.bold: true
+        text: {
+            if (!page.usable) return i18n("Not available")
+            if (page.state === "listening") {
+                const names = page.daemon.bridgeClients
+                if (names.length === 0) return i18n("Ready: no web page is connected yet")
+                return i18n("Ready: connected to %1", names.join(", "))
+            }
+            if (page.state === "failed") return i18n("Cannot start")
+            return i18n("Off")
+        }
+    }
+    Kirigami.InlineMessage {
+        objectName: "bridgeErrorMessage"
+        Layout.fillWidth: true
+        visible: page.usable && page.state === "failed"
+        type: Kirigami.MessageType.Error
+        text: page.daemon.bridgeError
+    }
+    Kirigami.InlineMessage {
+        objectName: "bridgeCertHint"
+        Layout.fillWidth: true
+        visible: page.usable && page.state === "listening"
+        type: Kirigami.MessageType.Information
+        text: i18n("Browsers must trust the bridge once: open %1, accept the security warning for this address, then reload your CAD page. The certificate was made on this computer and is only valid for the bridge.", page.daemon.bridgeUrl)
+        actions: [
+            Kirigami.Action {
+                objectName: "openCertAction"
+                text: i18n("Open in browser")
+                icon.name: "internet-web-browser"
+                onTriggered: Qt.openUrlExternally(page.daemon.bridgeUrl)
+            }
+        ]
+    }
+    QQC2.Button {
+        objectName: "openCertButton"
+        text: i18n("Open the bridge address in the browser")
+        icon.name: "internet-web-browser"
+        enabled: page.usable && page.state === "listening"
+        onClicked: Qt.openUrlExternally(page.daemon.bridgeUrl)
+    }
+
+    Kirigami.Separator { Layout.fillWidth: true }
+
+    QQC2.Label { text: i18n("Websites allowed to connect"); font.bold: true }
+    StringListEditor {
+        objectName: "originsEditor"
+        Layout.fillWidth: true
+        enabled: page.usable
+        model: page.daemon.bridgeAllowedOrigins
+        placeholder: i18n("https://cad.example.com")
+        check: page.validOrigin
+        onListEdited: list => page.daemon.setBridgeAllowedOrigins(list)
+    }
+
+    QQC2.Label { text: i18n("Applications allowed to be driven"); font.bold: true }
+    QQC2.Label {
+        Layout.fillWidth: true
+        Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+        wrapMode: Text.WordWrap
+        opacity: 0.7
+        text: i18n("The name a web page gives itself when it asks for the 3D mouse.")
+    }
+    StringListEditor {
+        objectName: "clientsEditor"
+        Layout.fillWidth: true
+        enabled: page.usable
+        maxLength: 64
+        model: page.daemon.bridgeAllowedClients
+        placeholder: i18n("Application name")
+        onListEdited: list => page.daemon.setBridgeAllowedClients(list)
+    }
+
+    RowLayout {
+        QQC2.Button {
+            objectName: "restoreAllowedButton"
+            text: i18n("Restore the default lists")
+            icon.name: "edit-undo"
+            enabled: page.usable
+            onClicked: page.daemon.resetBridgeAllowed()
+        }
+    }
+    QQC2.Label {
+        Layout.fillWidth: true
+        Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+        wrapMode: Text.WordWrap
+        opacity: 0.7
+        text: i18n("Changes on this page apply immediately. Pages from a website that is removed are disconnected.")
+    }
+}

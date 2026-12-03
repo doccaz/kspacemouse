@@ -7,6 +7,7 @@
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
+#include <QDBusVariant>
 #include <QTimer>
 
 static const QString Path = QStringLiteral("/KSpaceMouse");
@@ -39,8 +40,10 @@ void DaemonLink::setRunning(bool r)
         if (m_picking) { m_picking = false; Q_EMIT pickingChanged(); }
         if (!m_window.isEmpty()) { m_window.clear(); Q_EMIT activeWindowChanged(); }
         if (!m_profile.isEmpty()) { m_profile.clear(); Q_EMIT activeProfileChanged(); }
+        if (!m_bridge.isEmpty()) { m_bridge.clear(); }
     }
     Q_EMIT runningChanged();
+    Q_EMIT bridgeChanged();
 }
 
 void DaemonLink::refresh()
@@ -59,6 +62,8 @@ void DaemonLink::refresh()
         const QString profile = props.value(QStringLiteral("ActiveProfile")).toString();
         if (profile != m_profile) { m_profile = profile; Q_EMIT activeProfileChanged(); }
         applyWindow(props.value(QStringLiteral("ActiveWindow")).toStringList());
+        m_bridge.clear();
+        applyBridge(props);
     });
 }
 
@@ -91,6 +96,40 @@ void DaemonLink::onPropertiesChanged(const QString &iface, const QVariantMap &ch
         Q_EMIT activeProfileChanged();
     }
     if (changed.contains(QStringLiteral("ActiveWindow"))) applyWindow(changed.value(QStringLiteral("ActiveWindow")).toStringList());
+    applyBridge(changed);
+}
+
+void DaemonLink::applyBridge(const QVariantMap &props)
+{
+    bool any = false;
+    for (auto it = props.cbegin(); it != props.cend(); ++it) {
+        if (!it.key().startsWith(QLatin1String("Bridge"))) continue;
+        m_bridge.insert(it.key(), it.value());
+        any = true;
+    }
+    if (any) Q_EMIT bridgeChanged();
+}
+
+void DaemonLink::setDaemonProperty(const QString &name, const QVariant &value)
+{
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!m_running || !bus.interface() || !bus.interface()->isServiceRegistered(m_service)) return;
+    QDBusMessage set = QDBusMessage::createMethodCall(m_service, Path, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("Set"));
+    set << Iface << name << QVariant::fromValue(QDBusVariant(value));
+    auto *w = new QDBusPendingCallWatcher(bus.asyncCall(set), this);
+    connect(w, &QDBusPendingCallWatcher::finished, w, &QObject::deleteLater);
+}
+
+void DaemonLink::setBridgeEnabled(bool on) { setDaemonProperty(QStringLiteral("BridgeEnabled"), on); }
+void DaemonLink::setBridgeAllowedOrigins(const QStringList &origins) { setDaemonProperty(QStringLiteral("BridgeAllowedOrigins"), origins); }
+void DaemonLink::setBridgeAllowedClients(const QStringList &names) { setDaemonProperty(QStringLiteral("BridgeAllowedClients"), names); }
+
+void DaemonLink::resetBridgeAllowed()
+{
+    QDBusConnection bus = QDBusConnection::sessionBus();
+    if (!m_running) return;
+    auto *w = new QDBusPendingCallWatcher(bus.asyncCall(QDBusMessage::createMethodCall(m_service, Path, Iface, QStringLiteral("ResetBridgeAllowed"))), this);
+    connect(w, &QDBusPendingCallWatcher::finished, w, &QObject::deleteLater);
 }
 
 void DaemonLink::startPicking()

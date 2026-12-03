@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 #include "daemoncore.h"
+#include "bridgeservice.h"
 #include "daemondbus.h"
 #include "fakespnavserver.h"
 #include "profileapplier.h"
@@ -219,6 +220,75 @@ private Q_SLOTS:
         i.asyncCall(QStringLiteral("SuspendProfiles"), true);
         QTRY_COMPARE(server.config.sens, 1.0f);
         QTRY_COMPARE(server.config.sens, 2.5f); // timed out: the profile is back
+    }
+
+    // ---- the web bridge ----
+    void withoutABridgeServiceTheBridgeIsUnavailableNotBroken()
+    {
+        QDBusInterface i(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.kde.kspacemouse.Daemon"));
+        QCOMPARE(i.property("BridgeState").toString(), QStringLiteral("unavailable"));
+        QCOMPARE(i.property("BridgeEnabled").toBool(), false);
+        QVERIFY(i.setProperty("BridgeEnabled", true)); // accepted and ignored
+        QCOMPARE(i.property("BridgeEnabled").toBool(), false);
+        QVERIFY(i.property("BridgeAllowedOrigins").toStringList().isEmpty());
+    }
+
+    void theBridgeIsControlledOverDBus()
+    {
+        QTemporaryDir dir;
+        BridgeService bridge(core);
+        bridge.setSettingsPath(dir.filePath(QStringLiteral("bridge.json")));
+        bridge.setCertificateDir(dir.filePath(QStringLiteral("certs")));
+        bridge.setListenAddress(QHostAddress::LocalHost, 0);
+        bridge.load();
+        dbus->setBridgeService(&bridge);
+
+        QDBusInterface i(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.kde.kspacemouse.Daemon"));
+        QCOMPARE(i.property("BridgeState").toString(), QStringLiteral("off"));
+        QCOMPARE(i.property("BridgeEnabled").toBool(), false);
+        QCOMPARE(i.property("BridgeAllowedOrigins").toStringList(), BridgeService::defaultOrigins());
+        QCOMPARE(i.property("BridgeAllowedClients").toStringList(), BridgeService::defaultClients());
+
+        PropertiesListener listener;
+        QDBusConnection::sessionBus().connect(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.freedesktop.DBus.Properties"),
+                                              QStringLiteral("PropertiesChanged"), &listener, SLOT(onChanged(QString, QVariantMap, QStringList)));
+        QVERIFY(i.setProperty("BridgeEnabled", true));
+        QTRY_COMPARE(i.property("BridgeState").toString(), QStringLiteral("listening"));
+        QVERIFY(i.property("BridgeUrl").toString().startsWith(QStringLiteral("https://")));
+        QVERIFY(i.property("BridgeError").toString().isEmpty());
+        QTRY_VERIFY(listener.names.contains(QStringLiteral("BridgeState")));
+        QVERIFY(listener.names.contains(QStringLiteral("BridgeEnabled")));
+
+        QVERIFY(i.setProperty("BridgeAllowedOrigins", QStringList{QStringLiteral("https://my.cad.example"), QStringLiteral("*")}));
+        QCOMPARE(i.property("BridgeAllowedOrigins").toStringList(), QStringList{QStringLiteral("https://my.cad.example")}); // cleaned
+        QVERIFY(i.setProperty("BridgeAllowedClients", QStringList{QStringLiteral("My CAD")}));
+        QCOMPARE(i.property("BridgeAllowedClients").toStringList(), QStringList{QStringLiteral("My CAD")});
+
+        QDBusReply<void> reset = i.call(QStringLiteral("ResetBridgeAllowed"));
+        QVERIFY(reset.isValid());
+        QCOMPARE(i.property("BridgeAllowedOrigins").toStringList(), BridgeService::defaultOrigins());
+
+        QVERIFY(i.setProperty("BridgeEnabled", false));
+        QTRY_COMPARE(i.property("BridgeState").toString(), QStringLiteral("off"));
+        dbus->setBridgeService(nullptr);
+    }
+
+    void aBridgeThatCannotStartSaysWhy()
+    {
+        QTemporaryDir dir;
+        BridgeService bridge(core);
+        bridge.setSettingsPath(dir.filePath(QStringLiteral("bridge.json")));
+        bridge.setCertificateDir(dir.filePath(QStringLiteral("certs")));
+        bridge.setListenAddress(QHostAddress::LocalHost, 0);
+        bridge.load();
+        dbus->setBridgeService(&bridge);
+        qputenv("KSPACEMOUSE_OPENSSL", "/nonexistent/openssl");
+        QDBusInterface i(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.kde.kspacemouse.Daemon"));
+        QVERIFY(i.setProperty("BridgeEnabled", true));
+        qunsetenv("KSPACEMOUSE_OPENSSL");
+        QCOMPARE(i.property("BridgeState").toString(), QStringLiteral("failed"));
+        QVERIFY(i.property("BridgeError").toString().contains(QStringLiteral("openssl")));
+        dbus->setBridgeService(nullptr);
     }
 
     void suspendProfilesWithoutAnApplierSaysSo()

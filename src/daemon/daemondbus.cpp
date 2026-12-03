@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 #include "daemondbus.h"
+#include "bridgeservice.h"
 #include "profileapplier.h"
 
 #include <QDBusMessage>
@@ -89,3 +90,33 @@ bool DaemonDBus::SuspendProfiles(bool suspend)
     m_applier->setSuspended(suspend);
     return true; // ignored: the reply is delayed
 }
+
+void DaemonDBus::setBridgeService(BridgeService *bridge)
+{
+    if (m_bridge) disconnect(m_bridge, nullptr, this, nullptr);
+    m_bridge = bridge;
+    if (!bridge) return;
+    connect(bridge, &BridgeService::changed, this, [this] {
+        notify({{QStringLiteral("BridgeEnabled"), bridgeEnabled()},
+                {QStringLiteral("BridgeState"), bridgeState()},
+                {QStringLiteral("BridgeError"), bridgeError()},
+                {QStringLiteral("BridgeUrl"), bridgeUrl()},
+                {QStringLiteral("BridgeClients"), bridgeClients()},
+                {QStringLiteral("BridgeActiveClients"), bridgeActiveClients()},
+                {QStringLiteral("BridgeAllowedOrigins"), bridgeAllowedOrigins()},
+                {QStringLiteral("BridgeAllowedClients"), bridgeAllowedClients()}});
+    });
+}
+
+bool DaemonDBus::bridgeEnabled() const { return m_bridge && m_bridge->enabled(); }
+void DaemonDBus::setBridgeEnabled(bool on) { if (m_bridge) m_bridge->setEnabled(on); }
+QString DaemonDBus::bridgeState() const { return m_bridge ? m_bridge->stateName() : QStringLiteral("unavailable"); }
+QString DaemonDBus::bridgeError() const { return m_bridge ? m_bridge->error() : QString(); }
+QString DaemonDBus::bridgeUrl() const { return m_bridge ? m_bridge->url() : QString(); }
+QStringList DaemonDBus::bridgeClients() const { return m_bridge ? m_bridge->clientNames() : QStringList(); }
+int DaemonDBus::bridgeActiveClients() const { return m_bridge ? m_bridge->activeClientCount() : 0; }
+QStringList DaemonDBus::bridgeAllowedOrigins() const { return m_bridge ? m_bridge->allowedOrigins() : QStringList(); }
+void DaemonDBus::setBridgeAllowedOrigins(const QStringList &o) { if (m_bridge) m_bridge->setAllowedOrigins(o); }
+QStringList DaemonDBus::bridgeAllowedClients() const { return m_bridge ? m_bridge->allowedClients() : QStringList(); }
+void DaemonDBus::setBridgeAllowedClients(const QStringList &n) { if (m_bridge) m_bridge->setAllowedClients(n); }
+void DaemonDBus::ResetBridgeAllowed() { if (m_bridge) m_bridge->resetAllowed(); }

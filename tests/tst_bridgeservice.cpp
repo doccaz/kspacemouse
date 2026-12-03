@@ -1,0 +1,373 @@
+// SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+// The daemon's side of the bridge: off by default, remembered across restarts, fed by the real puck.
+#include "bridgecontroller.h"
+#include "bridgeservice.h"
+#include "bridgetesthelpers.h"
+#include "daemoncore.h"
+
+#include <QDir>
+#include <QFile>
+#include <QSignalSpy>
+#include <QTcpServer>
+#include <QTemporaryDir>
+#include <QTest>
+
+static QStringList sl(std::initializer_list<const char *> items)
+{
+    QStringList out;
+    for (const char *i : items) out << QString::fromLatin1(i);
+    return out;
+}
+
+class TstBridgeService : public QObject
+{
+    Q_OBJECT
+    QTemporaryDir dir;
+    QString settings, certs;
+    std::unique_ptr<DaemonCore> core;
+
+    std::unique_ptr<BridgeService> make(quint16 port = 0)
+    {
+        auto s = std::make_unique<BridgeService>(core.get());
+        s->setSettingsPath(settings);
+        s->setCertificateDir(certs);
+        s->setListenAddress(QHostAddress::LocalHost, port);
+        s->setRetryInterval(60);
+        return s;
+    }
+    static QByteArray slurp(const QString &p)
+    {
+        QFile f(p);
+        return f.open(QIODevice::ReadOnly) ? f.readAll() : QByteArray();
+    }
+
+private Q_SLOTS:
+    void init()
+    {
+        QDir(dir.path()).removeRecursively();
+        QDir().mkpath(dir.path());
+        settings = dir.filePath(QStringLiteral("bridge.json"));
+        certs = dir.filePath(QStringLiteral("certs"));
+        core = std::make_unique<DaemonCore>();
+    }
+
+    // ---- off by default, and quiet about it ----
+    void startsOffAndTouchesNothing()
+    {
+        auto s = make();
+        s->load();
+        QVERIFY(!s->enabled());
+        QCOMPARE(s->state(), BridgeService::State::Off);
+        QCOMPARE(s->stateName(), QStringLiteral("off"));
+        QVERIFY(!QFile::exists(settings));
+        QVERIFY(!QFile::exists(certs));
+        QCOMPARE(s->clientCount(), 0);
+        QCOMPARE(s->allowedOrigins(), BridgeService::defaultOrigins());
+        QCOMPARE(s->allowedClients(), BridgeService::defaultClients());
+    }
+
+    void enablingStartsTheServerAndRemembersIt()
+    {
+        auto s = make();
+        s->load();
+        s->setEnabled(true);
+        QCOMPARE(s->state(), BridgeService::State::Listening);
+        QVERIFY(s->enabled());
+        QVERIFY(QFile::exists(certs + QStringLiteral("/cert.pem")));
+        QVERIFY(s->url().startsWith(QStringLiteral("https://127.0.0.1:")));
+        QCOMPARE(https(s->port(), get(QStringLiteral("/"))).status, 200);
+        QVERIFY(slurp(settings).contains("\"enabled\": true") || slurp(settings).contains("\"enabled\":true"));
+
+        // a new daemon run picks it up by itself
+        s.reset();
+        auto again = make();
+        again->load();
+        QCOMPARE(again->state(), BridgeService::State::Listening);
+    }
+
+    void disablingStopsItAndRemembersThat()
+    {
+        auto s = make();
+        s->load();
+        s->setEnabled(true);
+        const quint16 p = s->port();
+        s->setEnabled(false);
+        QCOMPARE(s->state(), BridgeService::State::Off);
+        QCOMPARE(https(p, get(QStringLiteral("/")), 500).status, 0); // nobody home
+        auto again = make();
+        again->load();
+        QVERIFY(!again->enabled());
+        QCOMPARE(again->state(), BridgeService::State::Off);
+    }
+
+    void enablingTwiceIsHarmless()
+    {
+        auto s = make();
+        s->load();
+        s->setEnabled(true);
+        const quint16 p = s->port();
+        s->setEnabled(true);
+        QCOMPARE(s->port(), p);
+        s->setEnabled(false);
+        s->setEnabled(false);
+        QCOMPARE(s->state(), BridgeService::State::Off);
+    }
+
+    // ---- settings file ----
+    void aDamagedSettingsFileMeansDefaultsAndIsLeftAlone()
+    {
+        QFile f(settings);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("{ this is not json");
+        f.close();
+        auto s = make();
+        s->load();
+        QVERIFY(!s->enabled());
+        QCOMPARE(s->allowedOrigins(), BridgeService::defaultOrigins());
+        QCOMPARE(slurp(settings), QByteArray("{ this is not json")); // the user can still fix it by hand
+        s->setEnabled(true); // a deliberate change replaces it with a good file
+        QVERIFY(QJsonDocument::fromJson(slurp(settings)).isObject());
+    }
+
+    void wrongTypesFallBackKeyByKey()
+    {
+        QFile f(settings);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("{\"enabled\":\"yes\",\"allowedOrigins\":\"nope\",\"allowedClients\":[\"My CAD\",5,\"\"]}");
+        f.close();
+        auto s = make();
+        s->load();
+        QVERIFY(!s->enabled());
+        QCOMPARE(s->allowedOrigins(), BridgeService::defaultOrigins());
+        QCOMPARE(s->allowedClients(), QStringList{QStringLiteral("My CAD")});
+    }
+
+    void listsSurviveARestart()
+    {
+        auto s = make();
+        s->load();
+        s->setAllowedOrigins({QStringLiteral("https://my.cad.example")});
+        s->setAllowedClients({QStringLiteral("My CAD")});
+        s.reset();
+        auto again = make();
+        again->load();
+        QCOMPARE(again->allowedOrigins(), QStringList{QStringLiteral("https://my.cad.example")});
+        QCOMPARE(again->allowedClients(), QStringList{QStringLiteral("My CAD")});
+    }
+
+    void aSettingsFileThatCannotBeWrittenDoesNotStopTheBridge()
+    {
+        auto s = make();
+        s->setSettingsPath(QStringLiteral("/proc/nope/bridge.json"));
+        s->load();
+        s->setEnabled(true);
+        QCOMPARE(s->state(), BridgeService::State::Listening);
+    }
+
+    // ---- things going wrong ----
+    void aBusyPortFailsWithAReasonAndIsRetried()
+    {
+        QTcpServer holder;
+        QVERIFY(holder.listen(QHostAddress::LocalHost, 0));
+        auto s = make(holder.serverPort());
+        s->load();
+        s->setEnabled(true);
+        QCOMPARE(s->state(), BridgeService::State::Failed);
+        QVERIFY(!s->error().isEmpty());
+        QVERIFY(s->enabled()); // still what the user asked for
+        QCOMPARE(s->stateName(), QStringLiteral("failed"));
+        holder.close();
+        QTRY_COMPARE_WITH_TIMEOUT(s->state(), BridgeService::State::Listening, 2000);
+        QVERIFY(s->error().isEmpty());
+    }
+
+    void turningItOffStopsTheRetrying()
+    {
+        QTcpServer holder;
+        QVERIFY(holder.listen(QHostAddress::LocalHost, 0));
+        auto s = make(holder.serverPort());
+        s->load();
+        s->setEnabled(true);
+        s->setEnabled(false);
+        holder.close();
+        QTest::qWait(300);
+        QCOMPARE(s->state(), BridgeService::State::Off);
+    }
+
+    void missingOpensslIsReportedNotFatal()
+    {
+        qputenv("KSPACEMOUSE_OPENSSL", "/nonexistent/openssl");
+        auto s = make();
+        s->load();
+        s->setEnabled(true);
+        qunsetenv("KSPACEMOUSE_OPENSSL");
+        QCOMPARE(s->state(), BridgeService::State::Failed);
+        QVERIFY(s->error().contains(QStringLiteral("openssl")));
+    }
+
+    // ---- status changes are announced ----
+    void announcesEveryChangeThatTheUiShows()
+    {
+        auto s = make();
+        s->load();
+        QSignalSpy changed(s.get(), &BridgeService::changed);
+        s->setEnabled(true);
+        QVERIFY(changed.count() >= 1);
+        changed.clear();
+        Browser b(QStringLiteral("https://driftlock.online"));
+        b.open(s->port());
+        QTRY_VERIFY_WITH_TIMEOUT(changed.count() >= 1, 3000);
+        QTRY_COMPARE_WITH_TIMEOUT(s->activeClientCount(), 1, 3000);
+        QCOMPARE(s->clientCount(), 1);
+        QCOMPARE(s->clientNames(), QStringList{QStringLiteral("DRIFT//LOCK")});
+        changed.clear();
+        b.ws.close();
+        QTRY_VERIFY_WITH_TIMEOUT(changed.count() >= 1, 3000);
+        QCOMPARE(s->clientCount(), 0);
+        QVERIFY(s->clientNames().isEmpty());
+    }
+
+    // ---- the puck ----
+    void theDevicesMotionMovesThePage()
+    {
+        auto s = make();
+        s->load();
+        s->setEnabled(true);
+        Browser b(QStringLiteral("https://driftlock.online"));
+        b.open(s->port());
+        QTRY_COMPARE_WITH_TIMEOUT(s->activeClientCount(), 1, 3000);
+
+        Q_EMIT core->motion(10, 20, 30, 40, 50, 60, 16);
+        QTRY_VERIFY_WITH_TIMEOUT(!b.lastWrite(QStringLiteral("view.affine")).isUndefined(), 3000);
+        const Mat4 want = navigate(identity(), BridgeController::fromDevice(10, 20, 30, 40, 50, 60), Extents{-1, -1, -1, 1, 1, 1});
+        const auto got = matFromJson(b.lastWrite(QStringLiteral("view.affine")));
+        QVERIFY(got);
+        for (size_t i = 0; i < 16; ++i) QVERIFY(std::abs((*got)[i] - want[i]) < 1e-9);
+    }
+
+    void theDevicesButtonResetsThePage()
+    {
+        auto s = make();
+        s->load();
+        s->setEnabled(true);
+        Browser b(QStringLiteral("https://driftlock.online"));
+        b.props[QStringLiteral("views.front")] = QJsonArray{1, 0, 0, 0, 0, 1, 0, 0, 0, 0, 1, 0, 3, 2, 1, 1};
+        b.open(s->port());
+        QTRY_COMPARE_WITH_TIMEOUT(s->activeClientCount(), 1, 3000);
+        Q_EMIT core->button(0, true);
+        QTRY_VERIFY_WITH_TIMEOUT(!b.lastWrite(QStringLiteral("view.extents")).isUndefined(), 3000);
+        QCOMPARE(b.lastWrite(QStringLiteral("view.affine")), b.props.value(QStringLiteral("views.front")));
+    }
+
+    void inputWhileOffGoesNowhereAndHurtsNothing()
+    {
+        auto s = make();
+        s->load();
+        Q_EMIT core->motion(1, 2, 3, 4, 5, 6, 16);
+        Q_EMIT core->button(0, true);
+        QCOMPARE(s->state(), BridgeService::State::Off);
+    }
+
+    // ---- who may connect ----
+    void origins_data()
+    {
+        QTest::addColumn<QStringList>("given");
+        QTest::addColumn<QStringList>("kept");
+        QTest::newRow("good ones stay") << sl({"https://a.example", "https://b.example:8443"}) << sl({"https://a.example", "https://b.example:8443"});
+        QTest::newRow("wildcards are not allowed") << sl({"*", "https://*.example", "https://*"}) << sl({});
+        QTest::newRow("only https") << sl({"http://a.example", "ftp://a.example", "a.example"}) << sl({});
+        QTest::newRow("no paths, queries, users") << sl({"https://a.example/path", "https://a.example?x=1", "https://u@a.example", "https://a.example/"}) << sl({});
+        QTest::newRow("whitespace trimmed, case folded") << sl({"  https://A.Example  "}) << sl({"https://a.example"});
+        QTest::newRow("duplicates removed, order kept") << sl({"https://b.example", "https://a.example", "https://b.example"}) << sl({"https://b.example", "https://a.example"});
+        QTest::newRow("empty entries dropped") << sl({"", "   "}) << sl({});
+        QTest::newRow("bad ports") << sl({"https://a.example:0", "https://a.example:99999", "https://a.example:x", "https://a.example:"}) << sl({});
+        QTest::newRow("no host") << sl({"https://", "https://:443"}) << sl({});
+        QTest::newRow("spaces inside") << sl({"https://a b.example"}) << sl({});
+    }
+    void origins()
+    {
+        QFETCH(QStringList, given);
+        QFETCH(QStringList, kept);
+        auto s = make();
+        s->load();
+        s->setAllowedOrigins(given);
+        QCOMPARE(s->allowedOrigins(), kept);
+    }
+
+    void thereIsALimitOnHowManyEntriesAreKept()
+    {
+        QStringList many;
+        for (int i = 0; i < 100; ++i) many << QStringLiteral("https://site%1.example").arg(i);
+        QCOMPARE(BridgeService::sanitizeOrigins(many).size(), 32);
+        QStringList names;
+        for (int i = 0; i < 100; ++i) names << QStringLiteral("App %1").arg(i);
+        QCOMPARE(BridgeService::sanitizeClients(names).size(), 32);
+        QCOMPARE(BridgeService::sanitizeClients({QString(500, QLatin1Char('x'))}).size(), 0);
+    }
+
+    void clientNamesAreTrimmedAndKeepTheirCase()
+    {
+        QCOMPARE(BridgeService::sanitizeClients({QStringLiteral("  Onshape "), QStringLiteral("onshape"), QStringLiteral("Onshape"), QString(), QStringLiteral("DRIFT//LOCK")}),
+                 (QStringList{QStringLiteral("Onshape"), QStringLiteral("onshape"), QStringLiteral("DRIFT//LOCK")}));
+    }
+
+    void changingTheSitesDisconnectsThosePagesAndRefusesNewOnes()
+    {
+        auto s = make();
+        s->load();
+        s->setEnabled(true);
+        Browser b(QStringLiteral("https://driftlock.online"));
+        b.open(s->port());
+        QTRY_COMPARE_WITH_TIMEOUT(s->clientCount(), 1, 3000);
+        s->setAllowedOrigins({QStringLiteral("https://cad.onshape.com")});
+        QCOMPARE(s->state(), BridgeService::State::Listening); // still serving, for the others
+        QTRY_COMPARE_WITH_TIMEOUT(s->clientCount(), 0, 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(b.ws.state() == QAbstractSocket::UnconnectedState, 3000);
+        Browser again(QStringLiteral("https://driftlock.online"));
+        again.handshake = false;
+        again.open(s->port());
+        QTest::qWait(500);
+        QCOMPARE(s->clientCount(), 0);
+        Browser ok(QStringLiteral("https://cad.onshape.com"));
+        ok.name = QStringLiteral("Onshape");
+        ok.open(s->port());
+        QTRY_COMPARE_WITH_TIMEOUT(s->activeClientCount(), 1, 3000);
+    }
+
+    void changingTheAppNamesTakesEffectForNewConnections()
+    {
+        auto s = make();
+        s->load();
+        s->setEnabled(true);
+        s->setAllowedClients({QStringLiteral("My CAD")});
+        Browser b(QStringLiteral("https://driftlock.online"));
+        b.name = QStringLiteral("My CAD");
+        b.open(s->port());
+        QTRY_COMPARE_WITH_TIMEOUT(s->activeClientCount(), 1, 3000);
+    }
+
+    void resettingBringsBackTheDefaults()
+    {
+        auto s = make();
+        s->load();
+        s->setAllowedOrigins({QStringLiteral("https://x.example")});
+        s->setAllowedClients({QStringLiteral("X")});
+        s->resetAllowed();
+        QCOMPARE(s->allowedOrigins(), BridgeService::defaultOrigins());
+        QCOMPARE(s->allowedClients(), BridgeService::defaultClients());
+    }
+
+    void goingAwayStopsTheServer()
+    {
+        auto s = make();
+        s->load();
+        s->setEnabled(true);
+        const quint16 p = s->port();
+        s.reset();
+        QCOMPARE(https(p, get(QStringLiteral("/")), 500).status, 0);
+    }
+};
+
+QTEST_GUILESS_MAIN(TstBridgeService)
+#include "tst_bridgeservice.moc"

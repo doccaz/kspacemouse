@@ -12,6 +12,7 @@
 
 /// Exposes DaemonCore on the session bus as org.kde.kspacemouse.Daemon at /KSpaceMouse.
 class ProfileApplier;
+class BridgeService;
 
 class DaemonDBus : public QObject, public QDBusContext
 {
@@ -25,6 +26,15 @@ class DaemonDBus : public QObject, public QDBusContext
     Q_PROPERTY(bool Paused READ paused WRITE setPaused)
     Q_PROPERTY(QString ActiveProfile READ activeProfile)
     Q_PROPERTY(QStringList ActiveWindow READ activeWindow) // [appId, windowClass, title]
+    // The web bridge (browser CAD such as Onshape). "unavailable" when the daemon was built or started without it.
+    Q_PROPERTY(bool BridgeEnabled READ bridgeEnabled WRITE setBridgeEnabled)
+    Q_PROPERTY(QString BridgeState READ bridgeState) // off | listening | failed | unavailable
+    Q_PROPERTY(QString BridgeError READ bridgeError)
+    Q_PROPERTY(QString BridgeUrl READ bridgeUrl)
+    Q_PROPERTY(QStringList BridgeClients READ bridgeClients) // names of connected pages' apps
+    Q_PROPERTY(int BridgeActiveClients READ bridgeActiveClients)
+    Q_PROPERTY(QStringList BridgeAllowedOrigins READ bridgeAllowedOrigins WRITE setBridgeAllowedOrigins)
+    Q_PROPERTY(QStringList BridgeAllowedClients READ bridgeAllowedClients WRITE setBridgeAllowedClients)
 public:
     explicit DaemonDBus(DaemonCore *core, QObject *parent = nullptr);
     /// Claims \a service and exports the object; false if the name is already owned.
@@ -45,6 +55,19 @@ public:
     void setSuspendTimeout(int ms) { m_suspendTimer.setInterval(ms); }
     void setPaused(bool p) { m_core->setPaused(p); }
 
+    void setBridgeService(BridgeService *bridge);
+    bool bridgeEnabled() const;
+    void setBridgeEnabled(bool on);
+    QString bridgeState() const;
+    QString bridgeError() const;
+    QString bridgeUrl() const;
+    QStringList bridgeClients() const;
+    int bridgeActiveClients() const;
+    QStringList bridgeAllowedOrigins() const;
+    void setBridgeAllowedOrigins(const QStringList &origins);
+    QStringList bridgeAllowedClients() const;
+    void setBridgeAllowedClients(const QStringList &names);
+
 public Q_SLOTS:
     Q_SCRIPTABLE void Reconnect() { m_core->reconnect(); }
     /// Called by the KWin tracker script whenever the focused window (or its title) changes.
@@ -53,12 +76,15 @@ public Q_SLOTS:
     /// once spacenavd really holds the base, so a caller can save right after. Suspension ends by itself
     /// after a timeout in case the caller dies. Returns false if profiles are not available.
     Q_SCRIPTABLE bool SuspendProfiles(bool suspend);
+    /// Back to the built-in lists of allowed websites and apps.
+    Q_SCRIPTABLE void ResetBridgeAllowed();
 
 private:
     void notify(const QVariantMap &changed);
     DaemonCore *m_core;
     ProfileEngine *m_engine = nullptr;
     ProfileApplier *m_applier = nullptr;
+    BridgeService *m_bridge = nullptr;
     QTimer m_suspendTimer;
     QDBusConnection m_bus;
 };

@@ -268,6 +268,29 @@ void BridgeServer::remove(Connection *c)
     Q_EMIT clientsChanged();
 }
 
+void BridgeServer::setAllowedOrigins(const QStringList &origins)
+{
+    m_config.allowedOrigins = origins;
+    const auto all = m_connections;
+    for (Connection *c : all)
+        if (!originAllowed(c->socket->origin())) c->socket->close(QWebSocketProtocol::CloseCodePolicyViolated);
+}
+
+void BridgeServer::setAllowedClients(const QStringList &names)
+{
+    m_config.allowedClients = names;
+    for (Connection *c : std::as_const(m_connections)) c->controller->setAllowedClients(names);
+    Q_EMIT clientsChanged();
+}
+
+QStringList BridgeServer::clientNames() const
+{
+    QStringList names;
+    for (const Connection *c : m_connections)
+        if (!c->controller->clientName().isEmpty()) names << c->controller->clientName();
+    return names;
+}
+
 void BridgeServer::motion(const ViewMath::Motion &m)
 {
     for (Connection *c : std::as_const(m_connections)) c->controller->motion(m);

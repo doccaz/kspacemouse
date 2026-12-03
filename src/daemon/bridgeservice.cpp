@@ -1,0 +1,238 @@
+// SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
+// SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+#include "bridgeservice.h"
+
+#include "bridgecertificate.h"
+#include "bridgecontroller.h"
+
+#include <QDir>
+#include <QFile>
+#include <QFileInfo>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
+#include <QRegularExpression>
+#include <QSaveFile>
+#include <QStandardPaths>
+
+namespace {
+const int kMaxEntries = 32;
+const int kMaxName = 64;
+
+QStringList strings(const QJsonValue &v)
+{
+    QStringList out;
+    for (const QJsonValue &x : v.toArray())
+        if (x.isString()) out << x.toString();
+    return out;
+}
+} // namespace
+
+QString BridgeService::defaultSettingsPath()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericConfigLocation) + QStringLiteral("/kspacemouse/bridge.json");
+}
+
+QString BridgeService::defaultCertificateDir()
+{
+    return QStandardPaths::writableLocation(QStandardPaths::GenericDataLocation) + QStringLiteral("/kspacemouse/bridge");
+}
+
+QStringList BridgeService::defaultOrigins()
+{
+    return BridgeServerConfig().allowedOrigins;
+}
+
+QStringList BridgeService::defaultClients()
+{
+    return BridgeServerConfig().allowedClients;
+}
+
+QStringList BridgeService::sanitizeOrigins(const QStringList &origins)
+{
+    static const QRegularExpression valid(QStringLiteral("^https://([a-z0-9]([a-z0-9.-]*[a-z0-9])?)(:([0-9]{1,5}))?$"));
+    QStringList out;
+    for (const QString &raw : origins) {
+        const QString o = raw.trimmed().toLower();
+        const auto m = valid.match(o);
+        if (!m.hasMatch() || o.size() > 253) continue;
+        if (!m.captured(4).isEmpty()) {
+            const int port = m.captured(4).toInt();
+            if (port < 1 || port > 65535) continue;
+        }
+        if (!out.contains(o)) out << o;
+        if (out.size() == kMaxEntries) break;
+    }
+    return out;
+}
+
+QStringList BridgeService::sanitizeClients(const QStringList &names)
+{
+    QStringList out;
+    for (const QString &raw : names) {
+        const QString n = raw.trimmed();
+        if (n.isEmpty() || n.size() > kMaxName) continue;
+        if (!out.contains(n)) out << n;
+        if (out.size() == kMaxEntries) break;
+    }
+    return out;
+}
+
+BridgeService::BridgeService(DaemonCore *core, QObject *parent)
+    : QObject(parent), m_core(core), m_settingsPath(defaultSettingsPath()), m_certDir(defaultCertificateDir()), m_origins(defaultOrigins()), m_clients(defaultClients())
+{
+    m_retry.setInterval(30000);
+    m_retry.setSingleShot(false);
+    connect(&m_retry, &QTimer::timeout, this, [this] {
+        if (m_enabled && m_state == State::Failed) startServer();
+    });
+    connect(core, &DaemonCore::motion, this, [this](int x, int y, int z, int rx, int ry, int rz, int) {
+        if (m_server) m_server->motion(BridgeController::fromDevice(x, y, z, rx, ry, rz));
+    });
+    connect(core, &DaemonCore::button, this, [this](int n, bool pressed) {
+        if (m_server) m_server->button(n, pressed);
+    });
+}
+
+BridgeService::~BridgeService()
+{
+    stopServer();
+}
+
+QString BridgeService::stateName() const
+{
+    switch (m_state) {
+    case State::Off: return QStringLiteral("off");
+    case State::Listening: return QStringLiteral("listening");
+    case State::Failed: return QStringLiteral("failed");
+    }
+    return QStringLiteral("off");
+}
+
+QString BridgeService::url() const
+{
+    return QStringLiteral("https://%1:%2").arg(m_address.toString()).arg(port());
+}
+
+void BridgeService::load()
+{
+    m_enabled = false;
+    m_origins = defaultOrigins();
+    m_clients = defaultClients();
+    QFile f(m_settingsPath);
+    if (f.exists()) {
+        QJsonParseError err;
+        const QJsonDocument doc = f.open(QIODevice::ReadOnly) ? QJsonDocument::fromJson(f.readAll(), &err) : QJsonDocument();
+        if (!doc.isObject()) {
+            qWarning("bridge: %s is not usable, using defaults", qPrintable(m_settingsPath));
+        } else {
+            const QJsonObject o = doc.object();
+            m_enabled = o.value(QStringLiteral("enabled")).toBool(false);
+            if (o.value(QStringLiteral("allowedOrigins")).isArray()) m_origins = sanitizeOrigins(strings(o.value(QStringLiteral("allowedOrigins"))));
+            if (o.value(QStringLiteral("allowedClients")).isArray()) m_clients = sanitizeClients(strings(o.value(QStringLiteral("allowedClients"))));
+        }
+    }
+    if (m_enabled) startServer();
+    Q_EMIT changed();
+}
+
+void BridgeService::save() const
+{
+    QDir().mkpath(QFileInfo(m_settingsPath).absolutePath());
+    QSaveFile f(m_settingsPath);
+    if (!f.open(QIODevice::WriteOnly)) {
+        qWarning("bridge: cannot save %s: %s", qPrintable(m_settingsPath), qPrintable(f.errorString()));
+        return;
+    }
+    const QJsonObject o{{QStringLiteral("version"), 1},
+                        {QStringLiteral("enabled"), m_enabled},
+                        {QStringLiteral("allowedOrigins"), QJsonArray::fromStringList(m_origins)},
+                        {QStringLiteral("allowedClients"), QJsonArray::fromStringList(m_clients)}};
+    f.write(QJsonDocument(o).toJson(QJsonDocument::Indented));
+    if (!f.commit()) qWarning("bridge: cannot save %s: %s", qPrintable(m_settingsPath), qPrintable(f.errorString()));
+}
+
+void BridgeService::setEnabled(bool on)
+{
+    if (on == m_enabled && (on == (m_state != State::Off))) return;
+    m_enabled = on;
+    save();
+    if (on) {
+        startServer();
+    } else {
+        m_retry.stop();
+        stopServer();
+        m_error.clear();
+        m_state = State::Off;
+        Q_EMIT changed();
+    }
+}
+
+void BridgeService::fail(const QString &why)
+{
+    m_server.reset();
+    m_state = State::Failed;
+    m_error = why;
+    if (m_enabled) m_retry.start();
+    Q_EMIT changed();
+}
+
+void BridgeService::stopServer()
+{
+    m_server.reset();
+}
+
+void BridgeService::startServer()
+{
+    m_server.reset();
+    QString err;
+    const auto cert = BridgeCertificate::ensure(m_certDir, &err);
+    if (!cert) return fail(err);
+
+    BridgeServerConfig cfg;
+    cfg.address = m_address;
+    cfg.port = m_port;
+    cfg.certificate = cert->certificate;
+    cfg.key = cert->key;
+    cfg.allowedOrigins = m_origins;
+    cfg.allowedClients = m_clients;
+    auto server = std::make_unique<BridgeServer>(cfg);
+    if (!server->start(&err)) return fail(err);
+    connect(server.get(), &BridgeServer::clientsChanged, this, &BridgeService::changed);
+    connect(server.get(), &BridgeServer::clientRefused, this, [](const QString &name) {
+        qInfo("bridge: a page called \"%s\" asked for the 3D mouse but is not on the list of allowed apps", qPrintable(name));
+    });
+    m_server = std::move(server);
+    m_retry.stop();
+    m_error.clear();
+    m_state = State::Listening;
+    Q_EMIT changed();
+}
+
+void BridgeService::setAllowedOrigins(const QStringList &origins)
+{
+    m_origins = sanitizeOrigins(origins);
+    if (m_server) m_server->setAllowedOrigins(m_origins);
+    save();
+    Q_EMIT changed();
+}
+
+void BridgeService::setAllowedClients(const QStringList &names)
+{
+    m_clients = sanitizeClients(names);
+    if (m_server) m_server->setAllowedClients(m_clients);
+    save();
+    Q_EMIT changed();
+}
+
+void BridgeService::resetAllowed()
+{
+    m_origins = defaultOrigins();
+    m_clients = defaultClients();
+    if (m_server) {
+        m_server->setAllowedOrigins(m_origins);
+        m_server->setAllowedClients(m_clients);
+    }
+    save();
+    Q_EMIT changed();
+}

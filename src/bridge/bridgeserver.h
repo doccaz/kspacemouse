@@ -43,6 +43,12 @@ public:
     int clientCount() const;       ///< connected pages
     int activeClientCount() const; ///< of those, the ones being driven right now
 
+    /// Take effect at once: pages whose site is no longer allowed are disconnected, and the app names are
+    /// re-checked for everyone already connected.
+    void setAllowedOrigins(const QStringList &origins);
+    void setAllowedClients(const QStringList &names);
+    QStringList clientNames() const; ///< what the connected pages call themselves
+
     void motion(const ViewMath::Motion &m);
     void button(int id, bool pressed);
 

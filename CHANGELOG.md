@@ -5,6 +5,14 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Web bridge (off by default, not yet verified against Onshape).** Lets browser-based CAD that speaks 3Dconnexion's web
+  protocol move its view with the puck: a local HTTPS/WebSocket service on `127.51.68.120:8181` inside the daemon, a
+  certificate made on your computer (`~/.local/share/kspacemouse/bridge`), a list of websites and application names that
+  may connect, a toggle in the tray menu, and a new **Bridge** tab in the module. Accept the certificate once by opening the
+  bridge address in your browser. Tested end to end over real TLS and WebSockets with a scripted browser; the first
+  real-browser check is the DRIFT//LOCK game, then Onshape.
+
 ## [0.1.1] - 2026-12-03
 
 A fix for a crash in 0.1.0, plus a clearer 3D test view. Everyone on 0.1.0 should update.

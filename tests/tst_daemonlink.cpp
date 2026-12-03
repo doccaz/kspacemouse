@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 // DaemonLink: how the KCM talks to kspacemouse-daemon (window feed, window picking, suspending profiles).
+#include "bridgeservice.h"
 #include "daemoncore.h"
 #include "daemondbus.h"
 #include "daemonlink.h"
@@ -10,6 +11,7 @@
 
 #include <QDBusConnection>
 #include <QSignalSpy>
+#include <filesystem>
 #include <QTemporaryDir>
 #include <QTest>
 
@@ -201,6 +203,118 @@ private Q_SLOTS:
         QDBusConnection::sessionBus().unregisterService(service);
         QTRY_VERIFY(!link->isRunning());
         QVERIFY(!link->isPicking());
+    }
+
+    // ---- the web bridge, as the KCM sees it ----
+    std::unique_ptr<BridgeService> attachBridge()
+    {
+        auto b = std::make_unique<BridgeService>(core);
+        b->setSettingsPath(dir.filePath(QStringLiteral("bridge.json")));
+        b->setCertificateDir(dir.filePath(QStringLiteral("certs")));
+        b->setListenAddress(QHostAddress::LocalHost, 0);
+        b->load();
+        dbus->setBridgeService(b.get());
+        return b;
+    }
+
+    void theBridgeIsNotAvailableWithoutADaemon()
+    {
+        link->start();
+        QTest::qWait(100);
+        QVERIFY(!link->bridgeAvailable());
+        link->setBridgeEnabled(true); // harmless
+        link->setBridgeAllowedOrigins({QStringLiteral("https://x.example")});
+        link->resetBridgeAllowed();
+        QCOMPARE(link->bridgeState(), QStringLiteral("unavailable"));
+    }
+
+    void aDaemonWithoutABridgeSaysUnavailable()
+    {
+        startDaemon();
+        link->start();
+        QTRY_VERIFY(link->isRunning());
+        QVERIFY(!link->bridgeAvailable());
+    }
+
+    void readsTheBridgeStateWhenItConnects()
+    {
+        auto bridge = attachBridge();
+        startDaemon();
+        link->start();
+        QTRY_VERIFY(link->bridgeAvailable());
+        QCOMPARE(link->bridgeState(), QStringLiteral("off"));
+        QVERIFY(!link->bridgeEnabled());
+        QCOMPARE(link->bridgeAllowedOrigins(), BridgeService::defaultOrigins());
+        QCOMPARE(link->bridgeAllowedClients(), BridgeService::defaultClients());
+    }
+
+    void turningTheBridgeOnAndOffFromTheKcm()
+    {
+        auto bridge = attachBridge();
+        startDaemon();
+        link->start();
+        QTRY_VERIFY(link->bridgeAvailable());
+        QSignalSpy spy(link, &DaemonLink::bridgeChanged);
+        link->setBridgeEnabled(true);
+        QTRY_COMPARE(link->bridgeState(), QStringLiteral("listening"));
+        QVERIFY(link->bridgeEnabled());
+        QVERIFY(link->bridgeUrl().startsWith(QStringLiteral("https://")));
+        QVERIFY(spy.count() >= 1);
+        QVERIFY(bridge->enabled()); // really reached the daemon
+        link->setBridgeEnabled(false);
+        QTRY_COMPARE(link->bridgeState(), QStringLiteral("off"));
+        QVERIFY(!link->bridgeEnabled());
+    }
+
+    void connectedPagesAndFailuresShowUp()
+    {
+        auto bridge = attachBridge();
+        startDaemon();
+        link->start();
+        QTRY_VERIFY(link->bridgeAvailable());
+        link->setBridgeEnabled(true);
+        QTRY_COMPARE(link->bridgeState(), QStringLiteral("listening"));
+        QCOMPARE(link->bridgeClients().size(), 0);
+        QCOMPARE(link->bridgeActiveClients(), 0);
+        bridge->setEnabled(false);
+        qputenv("KSPACEMOUSE_OPENSSL", "/nonexistent/openssl");
+        std::filesystem::remove_all(dir.filePath(QStringLiteral("certs")).toStdString());
+        bridge->setEnabled(true);
+        qunsetenv("KSPACEMOUSE_OPENSSL");
+        QTRY_COMPARE(link->bridgeState(), QStringLiteral("failed"));
+        QVERIFY(link->bridgeError().contains(QStringLiteral("openssl")));
+    }
+
+    void editingTheAllowedListsReachesTheDaemonAndComesBackCleaned()
+    {
+        auto bridge = attachBridge();
+        startDaemon();
+        link->start();
+        QTRY_VERIFY(link->bridgeAvailable());
+        link->setBridgeAllowedOrigins({QStringLiteral("https://a.example"), QStringLiteral("*")});
+        QTRY_COMPARE(link->bridgeAllowedOrigins(), QStringList{QStringLiteral("https://a.example")});
+        QCOMPARE(bridge->allowedOrigins(), QStringList{QStringLiteral("https://a.example")});
+        link->setBridgeAllowedClients({QStringLiteral("My CAD")});
+        QTRY_COMPARE(link->bridgeAllowedClients(), QStringList{QStringLiteral("My CAD")});
+        link->resetBridgeAllowed();
+        QTRY_COMPARE(link->bridgeAllowedOrigins(), BridgeService::defaultOrigins());
+        QCOMPARE(link->bridgeAllowedClients(), BridgeService::defaultClients());
+    }
+
+    void theBridgeStateIsForgottenWhenTheDaemonGoesAway()
+    {
+        auto bridge = attachBridge();
+        startDaemon();
+        link->start();
+        QTRY_VERIFY(link->bridgeAvailable());
+        link->setBridgeEnabled(true);
+        QTRY_COMPARE(link->bridgeState(), QStringLiteral("listening"));
+        QDBusConnection::sessionBus().unregisterService(service);
+        QTRY_VERIFY(!link->isRunning());
+        QVERIFY(!link->bridgeAvailable());
+        QCOMPARE(link->bridgeState(), QStringLiteral("unavailable"));
+        QVERIFY(link->bridgeUrl().isEmpty());
+        QVERIFY(!link->bridgeEnabled());
     }
 
     void suspendingWithoutADaemonAnswersFalseAsynchronously()

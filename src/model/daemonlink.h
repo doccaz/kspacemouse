@@ -17,6 +17,15 @@ class DaemonLink : public QObject
     Q_PROPERTY(QString activeTitle READ activeTitle NOTIFY activeWindowChanged)
     Q_PROPERTY(QString activeProfile READ activeProfile NOTIFY activeProfileChanged)
     Q_PROPERTY(bool picking READ isPicking NOTIFY pickingChanged)
+    Q_PROPERTY(bool bridgeAvailable READ bridgeAvailable NOTIFY bridgeChanged)
+    Q_PROPERTY(bool bridgeEnabled READ bridgeEnabled NOTIFY bridgeChanged)
+    Q_PROPERTY(QString bridgeState READ bridgeState NOTIFY bridgeChanged)
+    Q_PROPERTY(QString bridgeError READ bridgeError NOTIFY bridgeChanged)
+    Q_PROPERTY(QString bridgeUrl READ bridgeUrl NOTIFY bridgeChanged)
+    Q_PROPERTY(QStringList bridgeClients READ bridgeClients NOTIFY bridgeChanged)
+    Q_PROPERTY(int bridgeActiveClients READ bridgeActiveClients NOTIFY bridgeChanged)
+    Q_PROPERTY(QStringList bridgeAllowedOrigins READ bridgeAllowedOrigins NOTIFY bridgeChanged)
+    Q_PROPERTY(QStringList bridgeAllowedClients READ bridgeAllowedClients NOTIFY bridgeChanged)
 public:
     explicit DaemonLink(QObject *parent = nullptr);
 
@@ -32,6 +41,21 @@ public:
     QString activeProfile() const { return m_profile; }
     bool isPicking() const { return m_picking; }
 
+    // The web bridge lives in the daemon; these mirror it and send changes there.
+    bool bridgeAvailable() const { return m_running && bridgeState() != QLatin1String("unavailable"); }
+    bool bridgeEnabled() const { return m_bridge.value(QStringLiteral("BridgeEnabled")).toBool(); }
+    QString bridgeState() const { return m_running ? m_bridge.value(QStringLiteral("BridgeState"), QStringLiteral("unavailable")).toString() : QStringLiteral("unavailable"); }
+    QString bridgeError() const { return m_bridge.value(QStringLiteral("BridgeError")).toString(); }
+    QString bridgeUrl() const { return m_bridge.value(QStringLiteral("BridgeUrl")).toString(); }
+    QStringList bridgeClients() const { return m_bridge.value(QStringLiteral("BridgeClients")).toStringList(); }
+    int bridgeActiveClients() const { return m_bridge.value(QStringLiteral("BridgeActiveClients")).toInt(); }
+    QStringList bridgeAllowedOrigins() const { return m_bridge.value(QStringLiteral("BridgeAllowedOrigins")).toStringList(); }
+    QStringList bridgeAllowedClients() const { return m_bridge.value(QStringLiteral("BridgeAllowedClients")).toStringList(); }
+    Q_INVOKABLE void setBridgeEnabled(bool on);
+    Q_INVOKABLE void setBridgeAllowedOrigins(const QStringList &origins);
+    Q_INVOKABLE void setBridgeAllowedClients(const QStringList &names);
+    Q_INVOKABLE void resetBridgeAllowed();
+
     /// Wait for focus to move to another application and report it through windowPicked().
     Q_INVOKABLE void startPicking();
     Q_INVOKABLE void cancelPicking();
@@ -45,6 +69,7 @@ Q_SIGNALS:
     void activeWindowChanged();
     void activeProfileChanged();
     void pickingChanged();
+    void bridgeChanged();
     void windowPicked(const QString &appId, const QString &windowClass, const QString &title);
 
 private Q_SLOTS:
@@ -54,12 +79,15 @@ private:
     void refresh();
     void setRunning(bool r);
     void applyWindow(const QStringList &w);
+    void setDaemonProperty(const QString &name, const QVariant &value);
+    void applyBridge(const QVariantMap &props);
     bool isOwn(const QStringList &w) const;
 
     QString m_service = QStringLiteral("org.kde.kspacemouse");
     QStringList m_ownIds;
     QStringList m_window;
     QString m_profile;
+    QVariantMap m_bridge;
     QDBusServiceWatcher m_watcher;
     bool m_running = false, m_picking = false, m_started = false;
 };
