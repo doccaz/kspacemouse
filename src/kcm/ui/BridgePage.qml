@@ -89,14 +89,6 @@ ColumnLayout {
         visible: page.usable && page.state === "listening"
         type: Kirigami.MessageType.Information
         text: i18n("Browsers must trust the bridge once: open %1, accept the security warning for this address, then reload your CAD page. The certificate was made on this computer and is only valid for the bridge.", page.daemon.bridgeUrl)
-        actions: [
-            Kirigami.Action {
-                objectName: "openCertAction"
-                text: i18n("Open in browser")
-                icon.name: "internet-web-browser"
-                onTriggered: Qt.openUrlExternally(page.daemon.bridgeUrl)
-            }
-        ]
     }
     QQC2.Button {
         objectName: "openCertButton"

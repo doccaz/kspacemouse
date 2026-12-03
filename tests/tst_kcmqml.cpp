@@ -1192,6 +1192,21 @@ private Q_SLOTS:
         docEngine.setActiveWindow({QStringLiteral("orca-slicer"), QStringLiteral("orca-slicer"), QStringLiteral("Plate 1")});
         QTRY_COMPARE(daemonLink->activeProfile(), QStringLiteral("orca-slicer"));
 
+        // The web bridge as a user sees it: on, and driving Onshape. Uses the real address, so it needs 127.51.68.120:8181 free.
+        QTemporaryDir bridgeDir;
+        BridgeService docBridge(core);
+        docBridge.setSettingsPath(bridgeDir.filePath(QStringLiteral("bridge.json")));
+        docBridge.setCertificateDir(bridgeDir.filePath(QStringLiteral("certs")));
+        docDbus.setBridgeService(&docBridge);
+        docBridge.load();
+        docBridge.setEnabled(true);
+        QCOMPARE(docBridge.state(), BridgeService::State::Listening);
+        Browser docPage(QStringLiteral("https://cad.onshape.com"));
+        docPage.name = QStringLiteral("Onshape");
+        docPage.open(docBridge.port(), true, QStringLiteral("127.51.68.120"));
+        QTRY_COMPARE(docBridge.activeClientCount(), 1);
+        QTRY_VERIFY(daemonLink->bridgeAvailable() && daemonLink->bridgeActiveClients() == 1);
+
         auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
         auto shot = [&](const char *, int tab, int height) {
             view->resize(700, height);
@@ -1231,6 +1246,8 @@ private Q_SLOTS:
         server.sendMotion(0, 0, 0, 90, 40, -60);
         shot("device", 5, 520);
         save("tab-device");
+        shot("bridge", 6, 1110);
+        save("tab-bridge");
         server.sendMotion(0, 0, 0, 0, 0, 0);
         QDBusConnection::sessionBus().unregisterService(svc);
     }

@@ -44,9 +44,12 @@ settings that follow the application you are working in, and later radial menus,
 - 🪟 **Per-application profiles**: Blender gets one sensitivity, Orca Slicer another. A profile changes only the motion
   settings you tick while its application has focus, then puts everything back. "Use the Window I'm In…" picks the
   application for you.
+- 🌐 **A web bridge for browser CAD**: move the view in **Onshape** with the puck, with no Python service, userscript or
+  browser extension. Off until you switch it on; only the websites and applications you list can connect. See
+  [Using it with Onshape](#using-it-with-onshape).
 - 🔔 **A tray daemon** that follows spacenavd across restarts and hot-plugging, shows the active profile, notifies you
   when the device connects or goes away, and exposes its state on D-Bus (`org.kde.kspacemouse`).
-- 🧪 **Tested, not hoped for**: about 250 automated test cases against a fake spacenavd, many of them checked by
+- 🧪 **Tested, not hoped for**: nearly 500 automated test cases against a fake spacenavd, many of them checked by
   deliberately breaking the code and seeing a test fail.
 
 ## A look around
@@ -62,7 +65,35 @@ settings that follow the application you are working in, and later radial menus,
     <td><a href="docs/images/tab-buttons.png"><img src="docs/images/tab-buttons.png" alt="Buttons tab"></a><br><sub><b>Buttons</b>: remap, built-in actions, keys</sub></td>
     <td><a href="docs/images/tab-device.png"><img src="docs/images/tab-device.png" alt="Device tab"></a><br><sub><b>Device</b>: LED, grab, key repeat, save and restore</sub></td>
   </tr>
+  <tr>
+    <td><a href="docs/images/tab-bridge.png"><img src="docs/images/tab-bridge.png" alt="Bridge tab"></a><br><sub><b>Bridge</b>: browser CAD such as Onshape, allowed sites, speeds</sub></td>
+    <td></td>
+    <td></td>
+  </tr>
 </table>
+
+## Using it with Onshape
+
+Browser-based CAD programs talk to a local "3Dconnexion service". kspacemouse includes one, built into its daemon.
+
+1. Open **System Settings → 3D Mouse → Bridge** and switch **Enable the web bridge** on (or tick it in the tray menu).
+2. Click **Open the bridge address in the browser** and accept the security warning once. The page it opens says
+   "KSpaceMouse bridge". The certificate was made on your computer (in `~/.local/share/kspacemouse/bridge`) and is only
+   valid for the bridge's own address, `127.51.68.120`. Do this in each browser you use; some browsers ask again after a while.
+3. Reload your Onshape document, click in the model view and move the puck. Push and pull zoom, lift slides the view,
+   tilt and twist turn it. Any button resets to the front view.
+
+Good to know:
+
+- **It only talks to this computer**, on `127.51.68.120:8181`, and only to the websites listed on the Bridge tab (Onshape
+  by default; wildcards are refused). Removing a site disconnects its pages at once.
+- **Speeds follow the size of your model.** Three sliders (moving, turning, zooming) let you tune them; they apply live.
+- **To practise**, a free browser game such as [DRIFT//LOCK](https://driftlock.online) (made by someone else) uses the same
+  connection and is on the default list.
+- Other web apps that use 3Dconnexion's web protocol may work too; add the website under *Websites allowed to connect* and
+  the name the page announces under *Applications allowed to be driven*.
+- If something misbehaves, `QT_LOGGING_RULES="kspacemouse.bridge.debug=true;kspacemouse.bridge.wamp.debug=true"` (set for the
+  daemon, for example with `systemctl --user set-environment`) logs timings and the whole conversation with the page.
 
 ## How it fits together
 
@@ -132,13 +163,13 @@ QT_PLUGIN_PATH=$PWD/build/bin kcmshell6 kcm_kspacemouse         # the module, st
 
 - [x] Native spnav protocol client and typed configuration access
 - [x] Daemon with tray icon, notifications and D-Bus interface
-- [x] System Settings module: Test, 3D View, Motion, Buttons, Profiles, Device
+- [x] System Settings module: Test, 3D View, Motion, Buttons, Profiles, Device, Bridge
 - [x] Per-application profiles with live motion overrides
 - [ ] Action engine and macros: key combinations, clicks, scrolling, commands, D-Bus calls, per-profile button actions
 - [ ] Radial menu driven by the puck
 - [x] Built-in web bridge for Onshape and other browser CAD (replacing the Python bridge and its userscript): works in Onshape and the DRIFT//LOCK game, off by default
 - [x] Install target, systemd user service, uninstall, CI
-- [ ] Overview, Bridge and About pages; udev rule for the action engine; distribution packages (RPM first)
+- [ ] Overview and About pages; udev rule for the action engine; distribution packages (RPM first)
 
 Details and the reasoning behind each step are in [`PLAN.md`](PLAN.md).
 

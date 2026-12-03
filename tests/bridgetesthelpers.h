@@ -87,11 +87,11 @@ public:
                  {QStringLiteral("model.extents"), extentsToJson({-1, -1, -1, 1, 1, 1})},
                  {QStringLiteral("views.front"), matToJson(identity())}};
     }
-    void open(quint16 port, bool wamp = true)
+    void open(quint16 port, bool wamp = true, const QString &host = QStringLiteral("127.0.0.1"))
     {
         QWebSocketHandshakeOptions o;
         if (wamp) o.setSubprotocols({QStringLiteral("wamp")});
-        ws.open(QNetworkRequest(QUrl(QStringLiteral("wss://127.0.0.1:%1/").arg(port))), o);
+        ws.open(QNetworkRequest(QUrl(QStringLiteral("wss://%1:%2/").arg(host).arg(port))), o);
     }
     void send(const QJsonArray &a) { ws.sendTextMessage(QString::fromUtf8(QJsonDocument(a).toJson(QJsonDocument::Compact))); }
     QJsonValue lastWrite(const QString &p) const

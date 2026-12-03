@@ -5,14 +5,33 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-03
+
+The web bridge: move the view in Onshape (and other browser CAD) with the puck, with no extra services or userscripts.
+
 ### Added
-- **Web bridge (off by default).** Lets browser-based CAD that speaks 3Dconnexion's web
-  protocol move its view with the puck: a local HTTPS/WebSocket service on `127.51.68.120:8181` inside the daemon, a
-  certificate made on your computer (`~/.local/share/kspacemouse/bridge`), a list of websites and application names that
-  may connect, a toggle in the tray menu, and a new **Bridge** tab in the module. Accept the certificate once by opening the
-  bridge address in your browser. Works with Onshape (no userscript or extension needed, unlike the Python bridge) and
-  with the DRIFT//LOCK training game. Speeds follow the size of your model and can be tuned with three sliders on the
-  Bridge tab. Tested end to end over real TLS and WebSockets with a scripted browser, then checked by hand in both.
+- **Web bridge for browser CAD, off by default.** A local HTTPS/WebSocket service built into the daemon speaks the
+  protocol 3Dconnexion's web clients expect. It listens only on `127.51.68.120:8181`, with a certificate made on your
+  computer (`~/.local/share/kspacemouse/bridge`, key readable only by you), and only answers the websites and application
+  names you list (Onshape and the DRIFT//LOCK training game by default; wildcards are refused). Accept the certificate
+  once by opening the bridge address in your browser. Works in Onshape without a userscript or extension, unlike the
+  Python bridge. See the README's "Using it with Onshape".
+- **Bridge tab** in the module: on/off switch, live status (which pages are connected), the allowed websites and
+  applications, and three live speed sliders (moving, turning, zooming). Changes apply at once and are remembered in
+  `~/.config/kspacemouse/bridge.json`. A tray menu entry turns the bridge on and off too.
+- D-Bus properties for all of it (`BridgeEnabled`, `BridgeState`, `BridgeAllowedOrigins`, `BridgePanSpeed`, ...).
+- A protocol trace for diagnosing a misbehaving page: `QT_LOGGING_RULES="kspacemouse.bridge.debug=true;kspacemouse.bridge.wamp.debug=true"`.
+
+### How it behaves (found by testing in a real browser)
+- Speeds follow the size of your model and the time between updates, so small parts are not flung across the screen.
+- Each update is one transaction, as 3Dconnexion's own driver sends it; without that Onshape stuttered badly.
+- The end of a gesture is only reported after the puck has rested for a quarter of a second, so a hand passing
+  through the dead zone does not restart Onshape's interactive mode.
+- Pages that never acknowledge updates (the game) are not waited for, and pages that lay their view matrix out
+  differently are detected and handled.
+
+### Changed
+- `tst_kcmqml` runs under `dbus-run-session` with the desktop portal disabled. CI installs `qt6-websockets-devel` and `openssl`.
 
 ## [0.1.1] - 2026-12-03
 
@@ -54,6 +73,7 @@ First release. It works on real hardware (a SpaceMouse Wireless over Bluetooth) 
 - The 3D test view moves the object in the camera's axes (push/pull is depth, with the sign that matches a real
   device), over a ground plane that never cuts through it.
 
-[Unreleased]: https://github.com/doccaz/kspacemouse/compare/v0.1.1...HEAD
+[Unreleased]: https://github.com/doccaz/kspacemouse/compare/v0.2.0...HEAD
+[0.2.0]: https://github.com/doccaz/kspacemouse/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/doccaz/kspacemouse/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/doccaz/kspacemouse/releases/tag/v0.1.0
