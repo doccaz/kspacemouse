@@ -150,3 +150,20 @@ inline QJsonObject sampleCommands(const QString &activeSet = QStringLiteral("Par
                             cat(QStringLiteral("Sketch"), {cmd(QStringLiteral("Sketch"), QStringLiteral("LINESEGMENT"), QStringLiteral("Line"))}),
                             cat(QStringLiteral("Part Studio"), {cmd(QStringLiteral("Part Studio"), QStringLiteral("extrude"), QStringLiteral("Extrude")), cmd(QStringLiteral("Part Studio"), QStringLiteral("fillet"), QStringLiteral("Fillet"))})}}}}};
 }
+
+/// Like sampleCommands(), with the commands Onshape's suggested buttons point at (Sketch, Dimension, Insert).
+inline QJsonObject sampleOnshapeCommands(const QString &activeSet = QStringLiteral("Part Studio"))
+{
+    auto cmd = [](const QString &cat, const QString &id, const QString &label) {
+        return QJsonObject{{QStringLiteral("id"), QString(cat + QLatin1Char('-') + id)}, {QStringLiteral("label"), label}, {QStringLiteral("type"), 2}};
+    };
+    auto cat = [](const QString &name, const QJsonArray &cmds) {
+        return QJsonObject{{QStringLiteral("id"), name}, {QStringLiteral("label"), name}, {QStringLiteral("type"), 0},
+                           {QStringLiteral("nodes"), QJsonArray{QJsonObject{{QStringLiteral("id"), QString(QStringLiteral("Action_Id_") + name)}, {QStringLiteral("label"), QStringLiteral("Commands")}, {QStringLiteral("type"), 1}, {QStringLiteral("nodes"), cmds}}}}};
+    };
+    return QJsonObject{{QStringLiteral("activeSet"), activeSet},
+                       {QStringLiteral("tree"), QJsonObject{{QStringLiteral("nodes"), QJsonArray{
+                            cat(QStringLiteral("Sketch"), {cmd(QStringLiteral("Sketch"), QStringLiteral("LINESEGMENT"), QStringLiteral("Line")), cmd(QStringLiteral("Sketch"), QStringLiteral("DIMENSION"), QStringLiteral("Dimension"))}),
+                            cat(QStringLiteral("Part Studio"), {cmd(QStringLiteral("Part Studio"), QStringLiteral("newSketch"), QStringLiteral("Sketch")), cmd(QStringLiteral("Part Studio"), QStringLiteral("extrude"), QStringLiteral("Extrude"))}),
+                            cat(QStringLiteral("Assembly"), {cmd(QStringLiteral("Assembly"), QStringLiteral("insertPartOrAssembly"), QStringLiteral("Insert"))})}}}}};
+}

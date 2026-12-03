@@ -549,6 +549,143 @@ private Q_SLOTS:
         QCOMPARE(cats.at(0).toObject().value(QStringLiteral("commands")).toArray().size(), 1);
     }
 
+    // ---- suggested buttons for applications we know ----
+    void connectOnshape(BridgeService &s, std::unique_ptr<Browser> &page, const QJsonObject &commands = sampleOnshapeCommands())
+    {
+        page = std::make_unique<Browser>(QStringLiteral("https://cad.onshape.com"));
+        page->name = QStringLiteral("Onshape");
+        page->commands = commands;
+        page->open(s.port());
+        QTRY_VERIFY_WITH_TIMEOUT(s.commands().contains(QStringLiteral("Onshape")), 3000);
+    }
+
+    void theFirstTimeOnshapeIsSeenItsButtonOneGetsAUsefulCommandPerContext()
+    {
+        auto s = make();
+        s->load();
+        s->setEnabled(true);
+        std::unique_ptr<Browser> page;
+        connectOnshape(*s, page);
+        QTRY_VERIFY(!s->buttonBindings().isEmpty());
+        QCOMPARE(s->buttonBindings().get(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 0)->baseId, QStringLiteral("newSketch"));
+        QCOMPARE(s->buttonBindings().get(QStringLiteral("Onshape"), QStringLiteral("Sketch"), 0)->baseId, QStringLiteral("DIMENSION"));
+        QCOMPARE(s->buttonBindings().get(QStringLiteral("Onshape"), QStringLiteral("Assembly"), 0)->baseId, QStringLiteral("insertPartOrAssembly"));
+        // button two is left alone: it keeps resetting the view
+        QVERIFY(!s->buttonBindings().get(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 1));
+        // and the seeded buttons really run
+        QTRY_COMPARE_WITH_TIMEOUT(s->activeClientCount(), 1, 3000);
+        Q_EMIT core->button(0, true);
+        QTRY_VERIFY_WITH_TIMEOUT(!page->lastWrite(QStringLiteral("commands.activeCommand")).isUndefined(), 3000);
+        QCOMPARE(page->lastWrite(QStringLiteral("commands.activeCommand")), QJsonValue(QStringLiteral("Part Studio-newSketch")));
+    }
+
+    void suggestionsAreSeededOnlyOnce()
+    {
+        auto s = make();
+        s->load();
+        s->setEnabled(true);
+        {
+            std::unique_ptr<Browser> page;
+            connectOnshape(*s, page);
+            QTRY_VERIFY(!s->buttonBindings().isEmpty());
+        }
+        QTRY_COMPARE(s->clientCount(), 0);
+        // the user clears them all; seeing Onshape again must not bring them back, even after a restart
+        for (const char *ctx : {"Part Studio", "Sketch", "Assembly"}) s->clearButton(QStringLiteral("Onshape"), QString::fromLatin1(ctx), 0);
+        QVERIFY(s->buttonBindings().isEmpty());
+        s.reset();
+        auto again = make();
+        again->load();
+        again->setEnabled(true);
+        std::unique_ptr<Browser> page;
+        page = std::make_unique<Browser>(QStringLiteral("https://cad.onshape.com"));
+        page->name = QStringLiteral("Onshape");
+        page->commands = sampleOnshapeCommands(QStringLiteral("Sketch")); // a different tree, so the cache sees a change
+        page->open(again->port());
+        QTRY_COMPARE_WITH_TIMEOUT(again->activeClientCount(), 1, 3000);
+        QTest::qWait(300);
+        QVERIFY(again->buttonBindings().isEmpty());
+    }
+
+    void anApplicationWithBindingsAlreadyIsNotSeededAndIsRememberedAsConsidered()
+    {
+        auto s = make();
+        s->load();
+        s->setButton(QStringLiteral("Onshape"), QStringLiteral("Sketch"), 1, CommandRef{QStringLiteral("Sketch"), QStringLiteral("LINESEGMENT")}); // the user's own choice
+        s->setEnabled(true);
+        std::unique_ptr<Browser> page;
+        connectOnshape(*s, page);
+        QTest::qWait(300);
+        QCOMPARE(s->buttonBindings().toJson().value(QStringLiteral("Onshape")).toObject().keys(), QStringList{QStringLiteral("Sketch")}); // untouched
+        QVERIFY(!s->buttonBindings().get(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 0));
+        // clearing it later does not trigger seeding either
+        s->clearButton(QStringLiteral("Onshape"), QStringLiteral("Sketch"), 1);
+        page->commands = {};
+        page->ws.close();
+        QTRY_COMPARE(s->clientCount(), 0);
+        std::unique_ptr<Browser> second;
+        connectOnshape(*s, second, sampleOnshapeCommands(QStringLiteral("Assembly")));
+        QTest::qWait(300);
+        QVERIFY(s->buttonBindings().isEmpty());
+    }
+
+    void suggestionsWhoseCommandsAreNotInTheTreeAreSkippedAndWaitForABetterTree()
+    {
+        auto s = make();
+        s->load();
+        s->setEnabled(true);
+        std::unique_ptr<Browser> poor;
+        connectOnshape(*s, poor, sampleCommands()); // has neither Sketch/newSketch, Dimension nor Insert
+        QTest::qWait(200);
+        QVERIFY(s->buttonBindings().isEmpty());
+        poor->ws.close();
+        QTRY_COMPARE(s->clientCount(), 0);
+        std::unique_ptr<Browser> rich;
+        connectOnshape(*s, rich, sampleOnshapeCommands(QStringLiteral("Sketch")));
+        QTRY_VERIFY(!s->buttonBindings().isEmpty()); // now it can
+    }
+
+    void applicationsWithoutSuggestionsAreLeftAlone()
+    {
+        auto s = make();
+        s->load();
+        s->setEnabled(true);
+        Browser b(QStringLiteral("https://driftlock.online"));
+        b.commands = sampleOnshapeCommands(); // same commands, but this application has no suggestions
+        b.open(s->port());
+        QTRY_VERIFY_WITH_TIMEOUT(s->commands().contains(QStringLiteral("DRIFT//LOCK")), 3000);
+        QTest::qWait(200);
+        QVERIFY(s->buttonBindings().isEmpty());
+        QVERIFY(!s->useSuggestedButtons(QStringLiteral("DRIFT//LOCK")));
+        QCOMPARE(BridgeService::suggestedApplications(), QStringList{QStringLiteral("Onshape")});
+    }
+
+    void theUserCanAskForTheSuggestionsAgain()
+    {
+        auto s = make();
+        s->load();
+        s->setEnabled(true);
+        std::unique_ptr<Browser> page;
+        connectOnshape(*s, page);
+        QTRY_VERIFY(!s->buttonBindings().isEmpty());
+        s->setButton(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 0, CommandRef{QStringLiteral("Part Studio"), QStringLiteral("extrude")}); // changed their mind
+        s->setButton(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 1, CommandRef{QStringLiteral("Part Studio"), QStringLiteral("extrude")}); // and used the second button
+        s->clearButton(QStringLiteral("Onshape"), QStringLiteral("Assembly"), 0);
+        QVERIFY(s->useSuggestedButtons(QStringLiteral("Onshape")));
+        QCOMPARE(s->buttonBindings().get(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 0)->baseId, QStringLiteral("newSketch")); // restored
+        QCOMPARE(s->buttonBindings().get(QStringLiteral("Onshape"), QStringLiteral("Assembly"), 0)->baseId, QStringLiteral("insertPartOrAssembly"));
+        QCOMPARE(s->buttonBindings().get(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 1)->baseId, QStringLiteral("extrude")); // button two untouched
+        QVERIFY(!s->useSuggestedButtons(QStringLiteral("Onshape"))); // already as suggested: nothing changed
+    }
+
+    void withoutAKnownCommandListNothingCanBeSuggested()
+    {
+        auto s = make();
+        s->load();
+        QVERIFY(!s->useSuggestedButtons(QStringLiteral("Onshape")));
+        QVERIFY(s->buttonBindings().isEmpty());
+    }
+
     void goingAwayStopsTheServer()
     {
         auto s = make();

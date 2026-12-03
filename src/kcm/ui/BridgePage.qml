@@ -108,37 +108,6 @@ ColumnLayout {
 
     Kirigami.Separator { Layout.fillWidth: true }
 
-    QQC2.Label { text: i18n("Websites allowed to connect"); font.bold: true }
-    StringListEditor {
-        objectName: "originsEditor"
-        Layout.fillWidth: true
-        enabled: page.usable
-        model: page.daemon.bridgeAllowedOrigins
-        placeholder: i18n("https://cad.example.com")
-        check: page.validOrigin
-        onListEdited: list => page.daemon.setBridgeAllowedOrigins(list)
-    }
-
-    QQC2.Label { text: i18n("Applications allowed to be driven"); font.bold: true }
-    QQC2.Label {
-        Layout.fillWidth: true
-        Layout.preferredWidth: Kirigami.Units.gridUnit * 10
-        wrapMode: Text.WordWrap
-        opacity: 0.7
-        text: i18n("The name a web page gives itself when it asks for the 3D mouse.")
-    }
-    StringListEditor {
-        objectName: "clientsEditor"
-        Layout.fillWidth: true
-        enabled: page.usable
-        maxLength: 64
-        model: page.daemon.bridgeAllowedClients
-        placeholder: i18n("Application name")
-        onListEdited: list => page.daemon.setBridgeAllowedClients(list)
-    }
-
-    Kirigami.Separator { Layout.fillWidth: true }
-
     // ---- what the buttons do -------------------------------------------------------------------------------------
     QQC2.Label { text: i18n("What the buttons do"); font.bold: true }
     readonly property var appNames: Object.keys(daemon.bridgeCommands)
@@ -224,12 +193,19 @@ ColumnLayout {
                 }
             }
         }
+        QQC2.Button {
+            objectName: "useSuggestedButton"
+            visible: page.daemon.bridgeSuggestedApps.indexOf(appCombo.currentText) >= 0
+            text: i18n("Use the suggested buttons for %1", appCombo.currentText)
+            icon.name: "edit-undo"
+            onClicked: page.daemon.useSuggestedButtons(appCombo.currentText)
+        }
         QQC2.Label {
             Layout.fillWidth: true
             Layout.preferredWidth: Kirigami.Units.gridUnit * 10
             wrapMode: Text.WordWrap
             opacity: 0.7
-            text: i18n("Each context has its own buttons: sketching can do something different from modelling. A button with no command resets the view to the front.")
+            text: i18n("Each context has its own buttons: sketching can do something different from modelling. A button with no command resets the view to the front. The suggested buttons put one useful command on button 1 of each context and leave button 2 resetting the view.")
         }
     }
 
@@ -282,20 +258,62 @@ ColumnLayout {
 
     Kirigami.Separator { Layout.fillWidth: true }
 
-    RowLayout {
-        QQC2.Button {
-            objectName: "restoreAllowedButton"
-            text: i18n("Restore the default lists")
-            icon.name: "edit-undo"
-            enabled: page.usable
-            onClicked: page.daemon.resetBridgeAllowed()
-        }
+    QQC2.Button {
+        id: allowedToggle
+        objectName: "allowedToggle"
+        checkable: true
+        flat: true
+        icon.name: checked ? "arrow-down" : "arrow-right"
+        text: i18n("Allowed websites and applications")
     }
-    QQC2.Label {
+    ColumnLayout {
+        visible: allowedToggle.checked
         Layout.fillWidth: true
-        Layout.preferredWidth: Kirigami.Units.gridUnit * 10
-        wrapMode: Text.WordWrap
-        opacity: 0.7
-        text: i18n("Pages from a website that is removed are disconnected at once.")
+        spacing: page.spacing
+        QQC2.Label { text: i18n("Websites allowed to connect"); font.bold: true }
+        StringListEditor {
+            objectName: "originsEditor"
+            Layout.fillWidth: true
+            enabled: page.usable
+            model: page.daemon.bridgeAllowedOrigins
+            placeholder: i18n("https://cad.example.com")
+            check: page.validOrigin
+            onListEdited: list => page.daemon.setBridgeAllowedOrigins(list)
+        }
+
+        QQC2.Label { text: i18n("Applications allowed to be driven"); font.bold: true }
+        QQC2.Label {
+            Layout.fillWidth: true
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+            wrapMode: Text.WordWrap
+            opacity: 0.7
+            text: i18n("The name a web page gives itself when it asks for the 3D mouse.")
+        }
+        StringListEditor {
+            objectName: "clientsEditor"
+            Layout.fillWidth: true
+            enabled: page.usable
+            maxLength: 64
+            model: page.daemon.bridgeAllowedClients
+            placeholder: i18n("Application name")
+            onListEdited: list => page.daemon.setBridgeAllowedClients(list)
+        }
+
+        RowLayout {
+            QQC2.Button {
+                objectName: "restoreAllowedButton"
+                text: i18n("Restore the default lists")
+                icon.name: "edit-undo"
+                enabled: page.usable
+                onClicked: page.daemon.resetBridgeAllowed()
+            }
+        }
+        QQC2.Label {
+            Layout.fillWidth: true
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+            wrapMode: Text.WordWrap
+            opacity: 0.7
+            text: i18n("Pages from a website that is removed are disconnected at once.")
+        }
     }
 }

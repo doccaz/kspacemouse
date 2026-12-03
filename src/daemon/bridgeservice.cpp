@@ -59,6 +59,75 @@ ViewMath::Feel BridgeService::sanitizeFeel(const ViewMath::Feel &f)
     return ViewMath::Feel{fix(f.pan), fix(f.turn), fix(f.zoom)};
 }
 
+namespace {
+struct Suggestion {
+    const char *application, *context, *category, *id;
+    int button;
+};
+// Button one only: the second button keeps resetting the view, as the Windows driver keeps "Fit" on the SpaceMouse Wireless's.
+const Suggestion kSuggestions[] = {
+    {"Onshape", "Part Studio", "Part Studio", "newSketch", 0},
+    {"Onshape", "Sketch", "Sketch", "DIMENSION", 0},
+    {"Onshape", "Assembly", "Assembly", "insertPartOrAssembly", 0},
+};
+
+bool treeHasCommand(const QJsonObject &tree, const QString &category, const QString &id)
+{
+    for (const QJsonValue &cv : tree.value(QStringLiteral("categories")).toArray()) {
+        if (cv.toObject().value(QStringLiteral("name")).toString() != category) continue;
+        for (const QJsonValue &v : cv.toObject().value(QStringLiteral("commands")).toArray())
+            if (v.toObject().value(QStringLiteral("id")).toString() == id) return true;
+    }
+    return false;
+}
+} // namespace
+
+QStringList BridgeService::suggestedApplications()
+{
+    QStringList apps;
+    for (const Suggestion &s : kSuggestions)
+        if (!apps.contains(QString::fromLatin1(s.application))) apps << QString::fromLatin1(s.application);
+    return apps;
+}
+
+bool BridgeService::applySuggestions(const QString &application)
+{
+    const QJsonObject tree = m_commandCache.value(application).toObject();
+    bool changed = false;
+    for (const Suggestion &s : kSuggestions) {
+        if (application != QLatin1String(s.application)) continue;
+        const QString category = QString::fromLatin1(s.category), id = QString::fromLatin1(s.id);
+        if (!treeHasCommand(tree, category, id)) continue; // never suggest a command the page does not offer
+        changed = m_buttons.set(application, QString::fromLatin1(s.context), s.button, CommandRef{category, id}) || changed;
+    }
+    return changed;
+}
+
+bool BridgeService::useSuggestedButtons(const QString &application)
+{
+    if (!applySuggestions(application)) return false;
+    if (m_server) m_server->setButtonBindings(m_buttons);
+    save();
+    Q_EMIT changed();
+    return true;
+}
+
+void BridgeService::seedSuggestions(const QString &application)
+{
+    if (!suggestedApplications().contains(application) || m_seeded.contains(application)) return;
+    bool didSomething = false;
+    if (m_buttons.hasApplication(application)) {
+        didSomething = true; // the user already chose buttons for it: nothing to add, and nothing to add later
+    } else if (applySuggestions(application)) {
+        if (m_server) m_server->setButtonBindings(m_buttons);
+        didSomething = true;
+    }
+    if (!didSomething) return; // its command list did not have what we would suggest: try again with a later one
+    m_seeded << application;
+    save();
+    Q_EMIT changed();
+}
+
 QJsonObject BridgeService::sanitizeTreeJson(const QJsonObject &tree)
 {
     QJsonArray cats;
@@ -112,11 +181,14 @@ void BridgeService::saveCommandCache() const
 void BridgeService::rememberCommands(const QString &application, const QJsonObject &tree)
 {
     const QJsonObject clean = sanitizeTreeJson(tree);
-    if (application.isEmpty() || application.size() > kMaxName || clean.isEmpty() || m_commandCache.value(application).toObject() == clean) return;
-    if (!m_commandCache.contains(application) && m_commandCache.size() >= kMaxEntries) return;
-    m_commandCache.insert(application, clean);
-    saveCommandCache();
-    Q_EMIT changed();
+    if (application.isEmpty() || application.size() > kMaxName || clean.isEmpty()) return;
+    if (m_commandCache.value(application).toObject() != clean) {
+        if (!m_commandCache.contains(application) && m_commandCache.size() >= kMaxEntries) return;
+        m_commandCache.insert(application, clean);
+        saveCommandCache();
+        Q_EMIT changed();
+    }
+    seedSuggestions(application);
 }
 
 bool BridgeService::setButton(const QString &application, const QString &context, int button, const CommandRef &command)
@@ -210,6 +282,7 @@ void BridgeService::load()
     m_clients = defaultClients();
     m_feel = ViewMath::Feel{};
     m_buttons = ButtonBindings();
+    m_seeded.clear();
     loadCommandCache();
     QFile f(m_settingsPath);
     if (f.exists()) {
@@ -226,6 +299,7 @@ void BridgeService::load()
             auto num = [&](const char *key) { const QJsonValue v = feel.value(QLatin1String(key)); return v.isDouble() ? v.toDouble() : 1.0; };
             m_feel = sanitizeFeel(ViewMath::Feel{num("pan"), num("turn"), num("zoom")});
             m_buttons = ButtonBindings::fromJson(o.value(QStringLiteral("buttons")).toObject());
+            for (const QString &app : strings(o.value(QStringLiteral("seededDefaults")))) if (!app.isEmpty() && app.size() <= kMaxName && !m_seeded.contains(app) && m_seeded.size() < kMaxEntries) m_seeded << app;
         }
     }
     if (m_enabled) startServer();
@@ -245,6 +319,7 @@ void BridgeService::save() const
                         {QStringLiteral("allowedOrigins"), QJsonArray::fromStringList(m_origins)},
                         {QStringLiteral("allowedClients"), QJsonArray::fromStringList(m_clients)},
                         {QStringLiteral("buttons"), m_buttons.toJson()},
+                        {QStringLiteral("seededDefaults"), QJsonArray::fromStringList(m_seeded)},
                         {QStringLiteral("feel"), QJsonObject{{QStringLiteral("pan"), m_feel.pan}, {QStringLiteral("turn"), m_feel.turn}, {QStringLiteral("zoom"), m_feel.zoom}}}};
     f.write(QJsonDocument(o).toJson(QJsonDocument::Indented));
     if (!f.commit()) qWarning("bridge: cannot save %s: %s", qPrintable(m_settingsPath), qPrintable(f.errorString()));

@@ -5,6 +5,10 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-03
+
+Puck buttons can run Onshape's own commands, with a useful default out of the box.
+
 ### Added
 - **Puck buttons can run the web application's own commands.** Onshape (and other pages) register their commands; on the
   Bridge tab, **What the buttons do**, pick the application, the context (Sketch, Part Studio, Assembly) and a command for
@@ -12,8 +16,19 @@ All notable changes are listed here, newest first. The format follows
   with no command still resets the view. The lists are remembered, so you can set buttons up without the application open.
   Checked by hand in Onshape. D-Bus: `BridgeCommands`, `BridgeButtonBindings`, `SetButtonBinding`, `ClearButtonBinding`.
 
+- **Suggested buttons for Onshape.** The first time the bridge sees Onshape, button 1 gets a useful command in each
+  context: *Sketch* in the Part Studio, *Dimension* while sketching, *Insert* in an Assembly. Button 2 keeps resetting the
+  view. They are an ordinary one-time starting point, written into your settings: change or clear them freely, they never
+  come back by themselves, and **Use the suggested buttons** on the Bridge tab puts them back whenever you like. Nothing
+  is suggested for a command the page does not offer, and an application you already set up is left alone.
+  (D-Bus: `BridgeSuggestedApps`, `UseSuggestedButtons`.)
+
 ### Changed
 - The Bridge tab now says at the top that its changes take effect immediately and do not wait for Apply.
+- The Bridge tab puts what you use most first (status, buttons, speeds) and folds the rarely edited lists of allowed
+  websites and applications away under **Allowed websites and applications**.
+- In the button picker, the commands of the context you are editing come first, with plain labels (Onshape's Part Studio
+  alone has 77); the other contexts' follow as "Category: Label".
 
 ## [0.2.0] - 2026-12-03
 
@@ -83,7 +98,8 @@ First release. It works on real hardware (a SpaceMouse Wireless over Bluetooth) 
 - The 3D test view moves the object in the camera's axes (push/pull is depth, with the sign that matches a real
   device), over a ground plane that never cuts through it.
 
-[Unreleased]: https://github.com/doccaz/kspacemouse/compare/v0.2.0...HEAD
+[Unreleased]: https://github.com/doccaz/kspacemouse/compare/v0.3.0...HEAD
+[0.3.0]: https://github.com/doccaz/kspacemouse/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/doccaz/kspacemouse/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/doccaz/kspacemouse/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/doccaz/kspacemouse/releases/tag/v0.1.0

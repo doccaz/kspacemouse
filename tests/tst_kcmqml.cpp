@@ -319,6 +319,29 @@ private Q_SLOTS:
         QVERIFY(byName("bridgeLiveNote")->property("text").toString().contains(QStringLiteral("Apply")));
     }
 
+    void bridgeTabKeepsTheRarelyUsedAllowListsFoldedAwayUntilAsked()
+    {
+        NEED_BUS();
+        auto rig = startBridgeDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->bridgeAvailable());
+        selectBridgeTab();
+        QVERIFY(byName("allowedToggle"));
+        QVERIFY(!byName("originsEditor")->property("visible").toBool());
+        QVERIFY(!byName("clientsEditor")->property("visible").toBool());
+        QVERIFY(!byName("restoreAllowedButton")->property("visible").toBool());
+        QVERIFY(byName("bridgeSwitch")->property("visible").toBool()); // the everyday controls stay in view
+        QVERIFY(byName("resetSpeedsButton")->property("visible").toBool());
+        QVERIFY(byName("bridgePanSlider")->property("visible").toBool());
+        QVERIFY(byName("bridgeStatus")->property("visible").toBool());
+        QMetaObject::invokeMethod(byName("allowedToggle"), "toggle");
+        QTRY_VERIFY(byName("originsEditor")->property("visible").toBool());
+        QVERIFY(byName("clientsEditor")->property("visible").toBool());
+        QVERIFY(byName("restoreAllowedButton")->property("visible").toBool());
+        QMetaObject::invokeMethod(byName("allowedToggle"), "toggle");
+        QTRY_VERIFY(!byName("originsEditor")->property("visible").toBool());
+    }
+
     void bridgeTabSaysSoWhenTheDaemonHasNoBridge()
     {
         NEED_BUS();
@@ -596,6 +619,47 @@ private Q_SLOTS:
         choose(commandCombo(0), 1); // Sketch: Line
         QTRY_VERIFY(rig->bridge->buttonBindings().get(QStringLiteral("Onshape"), QStringLiteral("Sketch"), 0).has_value());
         QCOMPARE(rig->bridge->buttonBindings().get(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 0)->baseId, QStringLiteral("extrude")); // still there
+    }
+
+    void bridgeTabOffersTheSuggestedButtonsOnlyWhereThereAreSome()
+    {
+        NEED_BUS();
+        auto rig = startBridgeDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->bridgeAvailable());
+        selectBridgeTab();
+        rig->bridge->setEnabled(true);
+        {   // an application we have no suggestions for
+            Browser other(QStringLiteral("https://driftlock.online"));
+            other.commands = sampleOnshapeCommands();
+            other.open(rig->bridge->port());
+            QTRY_VERIFY(rig->bridge->commands().contains(QStringLiteral("DRIFT//LOCK")));
+            other.ws.close();
+            QTRY_COMPARE(rig->bridge->clientCount(), 0);
+        }
+        QTRY_VERIFY(byName("buttonAppCombo")->property("count").toInt() >= 1);
+        QVERIFY(!byName("useSuggestedButton")->property("visible").toBool()); // DRIFT//LOCK is the only one so far
+        {
+            Browser page(QStringLiteral("https://cad.onshape.com"));
+            page.name = QStringLiteral("Onshape");
+            page.commands = sampleOnshapeCommands();
+            page.open(rig->bridge->port());
+            QTRY_VERIFY(rig->bridge->commands().contains(QStringLiteral("Onshape")));
+            page.ws.close();
+            QTRY_COMPARE(rig->bridge->clientCount(), 0);
+        }
+        QTRY_COMPARE(byName("buttonAppCombo")->property("count").toInt(), 2);
+        // pick Onshape in the application list (apps are listed alphabetically: DRIFT//LOCK, Onshape)
+        auto *apps = byName("buttonAppCombo");
+        QVERIFY(apps->setProperty("currentIndex", 1));
+        QMetaObject::invokeMethod(apps, "activated", Q_ARG(int, 1));
+        QTRY_COMPARE(apps->property("currentText").toString(), QStringLiteral("Onshape"));
+        QTRY_VERIFY(byName("useSuggestedButton")->property("visible").toBool());
+        // the seeding already put the suggestions in; the user changes one, then asks for the suggestions again
+        QTRY_VERIFY(!rig->bridge->buttonBindings().isEmpty());
+        rig->bridge->setButton(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 0, CommandRef{QStringLiteral("Part Studio"), QStringLiteral("extrude")});
+        QMetaObject::invokeMethod(byName("useSuggestedButton"), "clicked");
+        QTRY_COMPARE(rig->bridge->buttonBindings().get(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 0)->baseId, QStringLiteral("newSketch"));
     }
 
     void bridgeTabShowsBindingsMadeElsewhere()
@@ -1355,6 +1419,7 @@ private Q_SLOTS:
         QCOMPARE(docBridge.state(), BridgeService::State::Listening);
         Browser docPage(QStringLiteral("https://cad.onshape.com"));
         docPage.name = QStringLiteral("Onshape");
+        docPage.commands = sampleOnshapeCommands(); // so the Buttons section has something to show
         docPage.open(docBridge.port(), true, QStringLiteral("127.51.68.120"));
         QTRY_COMPARE(docBridge.activeClientCount(), 1);
         QTRY_VERIFY(daemonLink->bridgeAvailable() && daemonLink->bridgeActiveClients() == 1);
@@ -1398,7 +1463,7 @@ private Q_SLOTS:
         server.sendMotion(0, 0, 0, 90, 40, -60);
         shot("device", 5, 520);
         save("tab-device");
-        shot("bridge", 6, 1110);
+        shot("bridge", 6, 1040);
         save("tab-bridge");
         server.sendMotion(0, 0, 0, 0, 0, 0);
         QDBusConnection::sessionBus().unregisterService(svc);

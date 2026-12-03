@@ -334,6 +334,18 @@ private Q_SLOTS:
         QTRY_VERIFY(link->bridgeButtonBindings().isEmpty());
     }
 
+    void theKcmCanListAndApplySuggestedButtons()
+    {
+        auto bridge = attachBridge();
+        startDaemon();
+        link->start();
+        QTRY_VERIFY(link->bridgeAvailable());
+        QCOMPARE(link->bridgeSuggestedApps(), QStringList{QStringLiteral("Onshape")});
+        link->useSuggestedButtons(QStringLiteral("Onshape")); // nothing to apply without its commands: harmless
+        QTest::qWait(100);
+        QVERIFY(bridge->buttonBindings().isEmpty());
+    }
+
     void theBridgeStateIsForgottenWhenTheDaemonGoesAway()
     {
         auto bridge = attachBridge();

@@ -69,6 +69,11 @@ public:
     /// The last command list each application registered, {name: CommandTree::toJson()}: still there when the page is
     /// closed, so buttons can be set up without it.
     QJsonObject commands() const { return m_commandCache; }
+    /// Applications we know a useful button one for, in each context ("Onshape": Sketch in the Part Studio, ...).
+    static QStringList suggestedApplications();
+    /// Put the suggested buttons for \a application in place (other buttons are left alone). Needs the application's command
+    /// list to have been seen. Returns whether anything changed.
+    bool useSuggestedButtons(const QString &application);
 
     ViewMath::Feel feel() const { return m_feel; }
     void setFeel(const ViewMath::Feel &feel);
@@ -85,6 +90,8 @@ private:
     void saveCommandCache() const;
     QString commandCachePath() const { return m_certDir + QStringLiteral("/commands.json"); }
     void rememberCommands(const QString &application, const QJsonObject &tree);
+    bool applySuggestions(const QString &application);
+    void seedSuggestions(const QString &application);
 
     DaemonCore *m_core;
     std::unique_ptr<BridgeServer> m_server;
@@ -96,6 +103,7 @@ private:
     ViewMath::Feel m_feel;
     ButtonBindings m_buttons;
     QJsonObject m_commandCache;
+    QStringList m_seeded; ///< applications whose suggested buttons were already considered, so clearing them is final
     State m_state = State::Off;
     bool m_enabled = false;
 };

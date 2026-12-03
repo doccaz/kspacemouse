@@ -133,6 +133,10 @@ void DaemonLink::setBridgeButton(const QString &application, const QString &cont
 {
     callDaemon(QStringLiteral("SetButtonBinding"), {application, context, button, category, commandId});
 }
+void DaemonLink::useSuggestedButtons(const QString &application)
+{
+    callDaemon(QStringLiteral("UseSuggestedButtons"), {application});
+}
 void DaemonLink::clearBridgeButton(const QString &application, const QString &context, int button)
 {
     callDaemon(QStringLiteral("ClearButtonBinding"), {application, context, button});

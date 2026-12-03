@@ -208,6 +208,17 @@ private Q_SLOTS:
         QCOMPARE(b.get(QStringLiteral("Onshape"), QStringLiteral("Sketch"), 1)->category, QStringLiteral("Part Studio"));
     }
 
+    void itKnowsWhichApplicationsHaveAnyBinding()
+    {
+        ButtonBindings b;
+        QVERIFY(!b.hasApplication(QStringLiteral("A")));
+        b.set(QStringLiteral("A"), QStringLiteral("S"), 0, ref("S", "x"));
+        QVERIFY(b.hasApplication(QStringLiteral("A")));
+        QVERIFY(!b.hasApplication(QStringLiteral("B")));
+        b.clear(QStringLiteral("A"), QStringLiteral("S"), 0);
+        QVERIFY(!b.hasApplication(QStringLiteral("A")));
+    }
+
     void clearingABindingLeavesTheOthersAndTidiesUp()
     {
         ButtonBindings b;

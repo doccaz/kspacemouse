@@ -333,12 +333,31 @@ private Q_SLOTS:
         dbus->setBridgeService(nullptr);
     }
 
+    void suggestedButtonsCanBeListedAndAppliedOverDBus()
+    {
+        QTemporaryDir dir;
+        BridgeService bridge(core);
+        bridge.setSettingsPath(dir.filePath(QStringLiteral("bridge.json")));
+        bridge.setCertificateDir(dir.filePath(QStringLiteral("certs")));
+        bridge.setListenAddress(QHostAddress::LocalHost, 0);
+        bridge.load();
+        dbus->setBridgeService(&bridge);
+        QDBusInterface i(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.kde.kspacemouse.Daemon"));
+        QCOMPARE(i.property("BridgeSuggestedApps").toStringList(), QStringList{QStringLiteral("Onshape")});
+        QDBusReply<bool> none = i.call(QStringLiteral("UseSuggestedButtons"), QStringLiteral("Onshape")); // its commands were never seen
+        QVERIFY(none.isValid() && !none.value());
+        dbus->setBridgeService(nullptr);
+    }
+
     void withoutABridgeTheButtonCallsSayNo()
     {
         QDBusInterface i(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.kde.kspacemouse.Daemon"));
         QDBusReply<bool> r = i.call(QStringLiteral("SetButtonBinding"), QStringLiteral("A"), QStringLiteral("B"), 0, QStringLiteral("C"), QStringLiteral("D"));
         QVERIFY(r.isValid() && !r.value());
         QCOMPARE(i.property("BridgeCommands").toString(), QStringLiteral("{}"));
+        QVERIFY(i.property("BridgeSuggestedApps").toStringList().isEmpty());
+        QDBusReply<bool> s = i.call(QStringLiteral("UseSuggestedButtons"), QStringLiteral("Onshape"));
+        QVERIFY(s.isValid() && !s.value());
     }
 
     void aBridgeThatCannotStartSaysWhy()

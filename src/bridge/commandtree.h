@@ -63,6 +63,7 @@ public:
     bool clear(const QString &app, const QString &context, int button);
     std::optional<CommandRef> get(const QString &app, const QString &context, int button) const;
     bool isEmpty() const { return m_map.empty(); }
+    bool hasApplication(const QString &app) const { return m_map.find(app) != m_map.end(); }
     bool operator==(const ButtonBindings &o) const { return m_map == o.m_map; }
 
     /// {"app": {"context": {"0": {"category": ..., "id": ...}}}}

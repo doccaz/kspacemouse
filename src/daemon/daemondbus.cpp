@@ -106,6 +106,7 @@ void DaemonDBus::setBridgeService(BridgeService *bridge)
                 {QStringLiteral("BridgeActiveClients"), bridgeActiveClients()},
                 {QStringLiteral("BridgeAllowedOrigins"), bridgeAllowedOrigins()},
                 {QStringLiteral("BridgeAllowedClients"), bridgeAllowedClients()},
+                {QStringLiteral("BridgeSuggestedApps"), bridgeSuggestedApps()},
                 {QStringLiteral("BridgeCommands"), bridgeCommands()},
                 {QStringLiteral("BridgeButtonBindings"), bridgeButtonBindings()},
                 {QStringLiteral("BridgePanSpeed"), bridgePanSpeed()},
@@ -150,3 +151,6 @@ bool DaemonDBus::ClearButtonBinding(const QString &app, const QString &context, 
 {
     return m_bridge && m_bridge->clearButton(app, context, button);
 }
+
+QStringList DaemonDBus::bridgeSuggestedApps() const { return m_bridge ? BridgeService::suggestedApplications() : QStringList(); }
+bool DaemonDBus::UseSuggestedButtons(const QString &application) { return m_bridge && m_bridge->useSuggestedButtons(application); }

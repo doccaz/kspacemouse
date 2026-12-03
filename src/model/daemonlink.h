@@ -27,6 +27,7 @@ class DaemonLink : public QObject
     Q_PROPERTY(int bridgeActiveClients READ bridgeActiveClients NOTIFY bridgeChanged)
     Q_PROPERTY(QStringList bridgeAllowedOrigins READ bridgeAllowedOrigins NOTIFY bridgeChanged)
     Q_PROPERTY(QStringList bridgeAllowedClients READ bridgeAllowedClients NOTIFY bridgeChanged)
+    Q_PROPERTY(QStringList bridgeSuggestedApps READ bridgeSuggestedApps NOTIFY bridgeChanged)
     Q_PROPERTY(QVariantMap bridgeCommands READ bridgeCommands NOTIFY bridgeChanged)               ///< {application: {activeSet, categories: [...]}}
     Q_PROPERTY(QVariantMap bridgeButtonBindings READ bridgeButtonBindings NOTIFY bridgeChanged)   ///< {application: {context: {button: {category, id}}}}
     Q_PROPERTY(double bridgePanSpeed READ bridgePanSpeed NOTIFY bridgeChanged)
@@ -57,6 +58,8 @@ public:
     int bridgeActiveClients() const { return m_bridge.value(QStringLiteral("BridgeActiveClients")).toInt(); }
     QStringList bridgeAllowedOrigins() const { return m_bridge.value(QStringLiteral("BridgeAllowedOrigins")).toStringList(); }
     QStringList bridgeAllowedClients() const { return m_bridge.value(QStringLiteral("BridgeAllowedClients")).toStringList(); }
+    QStringList bridgeSuggestedApps() const { return m_bridge.value(QStringLiteral("BridgeSuggestedApps")).toStringList(); }
+    Q_INVOKABLE void useSuggestedButtons(const QString &application);
     QVariantMap bridgeCommands() const;
     QVariantMap bridgeButtonBindings() const;
     Q_INVOKABLE void setBridgeButton(const QString &application, const QString &context, int button, const QString &category, const QString &commandId);
