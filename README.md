@@ -136,7 +136,7 @@ QT_PLUGIN_PATH=$PWD/build/bin kcmshell6 kcm_kspacemouse         # the module, st
 - [x] Per-application profiles with live motion overrides
 - [ ] Action engine and macros: key combinations, clicks, scrolling, commands, D-Bus calls, per-profile button actions
 - [ ] Radial menu driven by the puck
-- [~] Built-in web bridge for Onshape and other browser CAD (replacing the Python bridge): built and tested, off by default; real-browser checks in progress
+- [x] Built-in web bridge for Onshape and other browser CAD (replacing the Python bridge and its userscript): works in Onshape and the DRIFT//LOCK game, off by default
 - [x] Install target, systemd user service, uninstall, CI
 - [ ] Overview, Bridge and About pages; udev rule for the action engine; distribution packages (RPM first)
 

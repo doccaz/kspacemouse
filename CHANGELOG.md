@@ -6,12 +6,13 @@ All notable changes are listed here, newest first. The format follows
 ## [Unreleased]
 
 ### Added
-- **Web bridge (off by default, not yet verified against Onshape).** Lets browser-based CAD that speaks 3Dconnexion's web
+- **Web bridge (off by default).** Lets browser-based CAD that speaks 3Dconnexion's web
   protocol move its view with the puck: a local HTTPS/WebSocket service on `127.51.68.120:8181` inside the daemon, a
   certificate made on your computer (`~/.local/share/kspacemouse/bridge`), a list of websites and application names that
   may connect, a toggle in the tray menu, and a new **Bridge** tab in the module. Accept the certificate once by opening the
-  bridge address in your browser. Tested end to end over real TLS and WebSockets with a scripted browser; the first
-  real-browser check is the DRIFT//LOCK game, then Onshape.
+  bridge address in your browser. Works with Onshape (no userscript or extension needed, unlike the Python bridge) and
+  with the DRIFT//LOCK training game. Speeds follow the size of your model and can be tuned with three sliders on the
+  Bridge tab. Tested end to end over real TLS and WebSockets with a scripted browser, then checked by hand in both.
 
 ## [0.1.1] - 2026-12-03
 
