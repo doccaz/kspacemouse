@@ -409,6 +409,60 @@ private Q_SLOTS:
         QVERIFY(std::abs(std::abs((*matFromJson(late.lastWrite(QStringLiteral("view.affine"))))[12]) - quadrupled) < 1e-9);
     }
 
+    void aBoundButtonRunsTheCommandOfPagesConnectedBeforeAndAfter()
+    {
+        auto s = make();
+        Browser early(QStringLiteral("https://cad.onshape.com"));
+        early.name = QStringLiteral("Onshape");
+        early.commands = sampleCommands();
+        early.open(s->port());
+        QTRY_COMPARE_WITH_TIMEOUT(s->activeClientCount(), 1, 3000);
+        ButtonBindings bb;
+        bb.set(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 0, CommandRef{QStringLiteral("Part Studio"), QStringLiteral("extrude")});
+        QTRY_VERIFY_WITH_TIMEOUT(!s->commandTrees().isEmpty(), 3000);
+        s->setButtonBindings(bb);
+        s->button(0, true);
+        QTRY_VERIFY_WITH_TIMEOUT(!early.lastWrite(QStringLiteral("commands.activeCommand")).isUndefined(), 3000);
+        QCOMPARE(early.lastWrite(QStringLiteral("commands.activeCommand")), QJsonValue(QStringLiteral("Part Studio-extrude")));
+
+        Browser late(QStringLiteral("https://cad.onshape.com")); // arrives after the bindings were set
+        late.name = QStringLiteral("Onshape");
+        late.commands = sampleCommands();
+        late.open(s->port());
+        QTRY_COMPARE_WITH_TIMEOUT(s->activeClientCount(), 2, 3000);
+        QTest::qWait(100);
+        s->button(0, true);
+        QTRY_VERIFY_WITH_TIMEOUT(!late.lastWrite(QStringLiteral("commands.activeCommand")).isUndefined(), 3000);
+    }
+
+    void theServerReportsEachApplicationsCommandsAsTheyChange()
+    {
+        auto s = make();
+        QSignalSpy spy(s.get(), &BridgeServer::commandsChanged);
+        Browser b(QStringLiteral("https://cad.onshape.com"));
+        b.name = QStringLiteral("Onshape");
+        b.commands = sampleCommands();
+        b.open(s->port());
+        QTRY_VERIFY_WITH_TIMEOUT(spy.count() >= 1, 3000);
+        QCOMPARE(spy.at(0).at(0).toString(), QStringLiteral("Onshape"));
+        const QJsonObject tree = spy.at(0).at(1).toJsonObject();
+        QCOMPARE(tree.value(QStringLiteral("categories")).toArray().size(), 2);
+        QCOMPARE(s->commandTrees().value(QStringLiteral("Onshape")).toObject().value(QStringLiteral("activeSet")).toString(), QStringLiteral("Part Studio"));
+        b.ws.close();
+        QTRY_COMPARE_WITH_TIMEOUT(s->clientCount(), 0, 3000);
+        QVERIFY(s->commandTrees().isEmpty()); // only what is connected right now
+    }
+
+    void aPageWithoutCommandsIsNotListedAsHavingAny()
+    {
+        auto s = make();
+        Browser b(QStringLiteral("https://cad.onshape.com"));
+        b.name = QStringLiteral("Onshape");
+        b.open(s->port());
+        QTRY_COMPARE_WITH_TIMEOUT(s->activeClientCount(), 1, 3000);
+        QVERIFY(s->commandTrees().isEmpty());
+    }
+
     void aButtonReachesTheBrowser()
     {
         auto s = make();

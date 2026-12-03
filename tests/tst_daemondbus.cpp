@@ -300,6 +300,47 @@ private Q_SLOTS:
         dbus->setBridgeService(nullptr);
     }
 
+    void buttonBindingsAreSetAndClearedOverDBus()
+    {
+        QTemporaryDir dir;
+        BridgeService bridge(core);
+        bridge.setSettingsPath(dir.filePath(QStringLiteral("bridge.json")));
+        bridge.setCertificateDir(dir.filePath(QStringLiteral("certs")));
+        bridge.setListenAddress(QHostAddress::LocalHost, 0);
+        bridge.load();
+        dbus->setBridgeService(&bridge);
+        QDBusInterface i(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.kde.kspacemouse.Daemon"));
+        QCOMPARE(i.property("BridgeButtonBindings").toString(), QStringLiteral("{}"));
+        QCOMPARE(i.property("BridgeCommands").toString(), QStringLiteral("{}"));
+        PropertiesListener listener;
+        QDBusConnection::sessionBus().connect(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.freedesktop.DBus.Properties"),
+                                              QStringLiteral("PropertiesChanged"), &listener, SLOT(onChanged(QString, QVariantMap, QStringList)));
+
+        QDBusReply<bool> ok = i.call(QStringLiteral("SetButtonBinding"), QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 0, QStringLiteral("Part Studio"), QStringLiteral("extrude"));
+        QVERIFY(ok.isValid() && ok.value());
+        QCOMPARE(bridge.buttonBindings().get(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 0)->baseId, QStringLiteral("extrude"));
+        const QJsonObject shown = QJsonDocument::fromJson(i.property("BridgeButtonBindings").toString().toUtf8()).object();
+        QCOMPARE(shown.value(QStringLiteral("Onshape")).toObject().value(QStringLiteral("Part Studio")).toObject().value(QStringLiteral("0")).toObject().value(QStringLiteral("id")).toString(), QStringLiteral("extrude"));
+        QTRY_VERIFY(listener.names.contains(QStringLiteral("BridgeButtonBindings")));
+
+        QDBusReply<bool> bad = i.call(QStringLiteral("SetButtonBinding"), QString(), QStringLiteral("x"), 0, QStringLiteral("x"), QStringLiteral("y"));
+        QVERIFY(bad.isValid() && !bad.value()); // refused, and said so
+        QDBusReply<bool> cleared = i.call(QStringLiteral("ClearButtonBinding"), QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 0);
+        QVERIFY(cleared.isValid() && cleared.value());
+        QVERIFY(bridge.buttonBindings().isEmpty());
+        QDBusReply<bool> again = i.call(QStringLiteral("ClearButtonBinding"), QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 0);
+        QVERIFY(again.isValid() && !again.value());
+        dbus->setBridgeService(nullptr);
+    }
+
+    void withoutABridgeTheButtonCallsSayNo()
+    {
+        QDBusInterface i(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.kde.kspacemouse.Daemon"));
+        QDBusReply<bool> r = i.call(QStringLiteral("SetButtonBinding"), QStringLiteral("A"), QStringLiteral("B"), 0, QStringLiteral("C"), QStringLiteral("D"));
+        QVERIFY(r.isValid() && !r.value());
+        QCOMPARE(i.property("BridgeCommands").toString(), QStringLiteral("{}"));
+    }
+
     void aBridgeThatCannotStartSaysWhy()
     {
         QTemporaryDir dir;

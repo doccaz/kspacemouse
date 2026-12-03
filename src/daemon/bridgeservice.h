@@ -31,6 +31,8 @@ public:
     static double maxFeel() { return 5.0; }
     /// Each speed pulled into [minFeel, maxFeel]; anything that is not a number means 1 (as designed).
     static ViewMath::Feel sanitizeFeel(const ViewMath::Feel &feel);
+    /// A command list in CommandTree::toJson() form, rebuilt from only the parts that are valid (empty if nothing is).
+    static QJsonObject sanitizeTreeJson(const QJsonObject &tree);
     static QStringList sanitizeOrigins(const QStringList &origins);
     /// Trimmed, non-empty, at most 64 characters, de-duplicated (case matters), at most 32.
     static QStringList sanitizeClients(const QStringList &names);
@@ -60,6 +62,14 @@ public:
     void setAllowedClients(const QStringList &names);
     void resetAllowed();
 
+    /// Which of a page's commands each button runs (see ButtonBindings); changes are saved and reach connected pages at once.
+    const ButtonBindings &buttonBindings() const { return m_buttons; }
+    bool setButton(const QString &application, const QString &context, int button, const CommandRef &command);
+    bool clearButton(const QString &application, const QString &context, int button);
+    /// The last command list each application registered, {name: CommandTree::toJson()}: still there when the page is
+    /// closed, so buttons can be set up without it.
+    QJsonObject commands() const { return m_commandCache; }
+
     ViewMath::Feel feel() const { return m_feel; }
     void setFeel(const ViewMath::Feel &feel);
 
@@ -71,6 +81,10 @@ private:
     void stopServer();
     void fail(const QString &why);
     void save() const;
+    void loadCommandCache();
+    void saveCommandCache() const;
+    QString commandCachePath() const { return m_certDir + QStringLiteral("/commands.json"); }
+    void rememberCommands(const QString &application, const QJsonObject &tree);
 
     DaemonCore *m_core;
     std::unique_ptr<BridgeServer> m_server;
@@ -80,6 +94,8 @@ private:
     quint16 m_port = 8181;
     QStringList m_origins, m_clients;
     ViewMath::Feel m_feel;
+    ButtonBindings m_buttons;
+    QJsonObject m_commandCache;
     State m_state = State::Off;
     bool m_enabled = false;
 };

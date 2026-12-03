@@ -3,6 +3,7 @@
 // The conversation between a 3D-mouse driver and a web CAD, replayed from a recording of 3Dconnexion's own proxy
 // talking to its three.js sample (reference/spacenav-ws/additional/har_captures), with the browser played by a script.
 #include "bridgecontroller.h"
+#include "commandtree.h"
 #include "faketransport.h"
 #include "viewmath.h"
 #include "wampsession.h"
@@ -980,6 +981,157 @@ private Q_SLOTS:
         const int before = t->sent.size();
         QTest::qWait(150);
         QCOMPARE(t->sent.size(), before);
+    }
+
+    // ---- buttons that run the page's own commands ----
+    static QJsonObject treeUpdate(bool prefixed, const QString &activeSet)
+    {
+        auto cmd = [&](const QString &cat, const QString &id, const QString &label) {
+            const QString full = prefixed ? QString(cat + QLatin1Char('-') + id) : id;
+            return QJsonObject{{QStringLiteral("id"), full}, {QStringLiteral("label"), label}, {QStringLiteral("type"), 2}};
+        };
+        auto cat = [&](const QString &name, const QJsonArray &cmds) {
+            return QJsonObject{{QStringLiteral("id"), name}, {QStringLiteral("label"), name}, {QStringLiteral("type"), 0},
+                               {QStringLiteral("nodes"), QJsonArray{QJsonObject{{QStringLiteral("id"), QString(QStringLiteral("Action_Id_") + name)}, {QStringLiteral("label"), QStringLiteral("Commands")}, {QStringLiteral("type"), 1}, {QStringLiteral("nodes"), cmds}}}}};
+        };
+        return QJsonObject{{QStringLiteral("commands"), QJsonObject{{QStringLiteral("activeSet"), activeSet},
+            {QStringLiteral("tree"), QJsonObject{{QStringLiteral("nodes"), QJsonArray{
+                cat(QStringLiteral("Sketch"), {cmd(QStringLiteral("Sketch"), QStringLiteral("LINESEGMENT"), QStringLiteral("Line"))}),
+                cat(QStringLiteral("Part Studio"), {cmd(QStringLiteral("Part Studio"), QStringLiteral("extrude"), QStringLiteral("Extrude")), cmd(QStringLiteral("Part Studio"), QStringLiteral("fillet"), QStringLiteral("Fillet"))})}}}}}}};
+    }
+    void pageSends(const QJsonObject &update)
+    {
+        t->inject(QJsonArray{2, QStringLiteral("cmd%1").arg(t->sent.size()), QStringLiteral("3dx_rpc:update"), kTopic, update});
+        t->sent.clear(); // the answer
+        b.handled = 0;
+    }
+    static ButtonBindings bound()
+    {
+        ButtonBindings bb;
+        bb.set(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 0, CommandRef{QStringLiteral("Part Studio"), QStringLiteral("extrude")});
+        bb.set(QStringLiteral("Onshape"), QStringLiteral("Sketch"), 0, CommandRef{QStringLiteral("Sketch"), QStringLiteral("LINESEGMENT")});
+        bb.set(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 1, CommandRef{QStringLiteral("Part Studio"), QStringLiteral("gone")}); // not in the tree
+        return bb;
+    }
+
+    void theControllerKeepsTheCommandTheyRegisterAndSaysWhenItChanges()
+    {
+        handshake();
+        QSignalSpy changed(c, &BridgeController::commandsChanged);
+        pageSends(treeUpdate(true, QStringLiteral("Part Studio")));
+        QCOMPARE(changed.count(), 1);
+        QCOMPARE(c->commandTree().activeSet(), QStringLiteral("Part Studio"));
+        QCOMPARE(c->commandTree().categories().size(), 2);
+        pageSends(treeUpdate(true, QStringLiteral("Part Studio"))); // identical
+        QCOMPARE(changed.count(), 1);
+        pageSends(QJsonObject{{QStringLiteral("commands"), QJsonObject{{QStringLiteral("activeSet"), QStringLiteral("Sketch")}}}});
+        QCOMPARE(changed.count(), 2);
+        QCOMPARE(c->commandTree().activeSet(), QStringLiteral("Sketch"));
+        QCOMPARE(c->commandTree().categories().size(), 2); // the lists stayed
+    }
+
+    void aBoundButtonRunsTheCommandNotTheReset()
+    {
+        handshake();
+        pageSends(treeUpdate(true, QStringLiteral("Part Studio")));
+        c->setButtonBindings(bound());
+        c->button(0, true);
+        QCOMPARE(t->sent.size(), 1);   // one message: nothing was read first
+        b.settle();
+        QCOMPARE(b.sequence(), QStringList{QStringLiteral("commands.activeCommand")});
+        QCOMPARE(b.writes.at(0).second, QJsonValue(QStringLiteral("Part Studio-extrude"))); // the id the page uses right now
+    }
+
+    void theContextDecidesWhichCommandAButtonRuns()
+    {
+        handshake();
+        pageSends(treeUpdate(true, QStringLiteral("Part Studio")));
+        c->setButtonBindings(bound());
+        pageSends(QJsonObject{{QStringLiteral("commands"), QJsonObject{{QStringLiteral("activeSet"), QStringLiteral("Sketch")}}}});
+        c->button(0, true);
+        b.settle();
+        QCOMPARE(b.writes.last().second, QJsonValue(QStringLiteral("Sketch-LINESEGMENT")));
+    }
+
+    void theIdFollowsWhateverFormTheCurrentTreeUses()
+    {
+        handshake();
+        pageSends(treeUpdate(false, QStringLiteral("Part Studio"))); // plain ids, as Onshape sends first
+        c->setButtonBindings(bound());
+        c->button(0, true);
+        b.settle();
+        QCOMPARE(b.writes.last().second, QJsonValue(QStringLiteral("extrude")));
+        pageSends(treeUpdate(true, QStringLiteral("Part Studio")));  // later it re-sends them prefixed
+        c->button(0, true);
+        b.settle();
+        QCOMPARE(b.writes.last().second, QJsonValue(QStringLiteral("Part Studio-extrude")));
+    }
+
+    void anUnboundButtonStillResetsTheView()
+    {
+        handshake();
+        pageSends(treeUpdate(true, QStringLiteral("Part Studio")));
+        c->setButtonBindings(bound());
+        c->button(5, true);
+        b.settle();
+        QCOMPARE(b.sequence(), (QStringList{QStringLiteral("begin"), QStringLiteral("view.affine"), QStringLiteral("view.extents"), QStringLiteral("end")}));
+    }
+
+    void aBoundButtonWhoseCommandIsGoneDoesNothingRatherThanSomethingElse()
+    {
+        handshake();
+        pageSends(treeUpdate(true, QStringLiteral("Part Studio")));
+        c->setButtonBindings(bound());
+        c->button(1, true); // bound to a command the tree no longer has
+        b.settle();
+        QCOMPARE(t->sent.size(), 0);
+        QCOMPARE(b.writes.size(), 0);
+    }
+
+    void withoutAnyCommandListTheContextIsUnknownSoTheButtonKeepsResetting()
+    {
+        handshake();
+        c->setButtonBindings(bound());
+        c->button(0, true);
+        b.settle();
+        QCOMPARE(b.sequence().first(), QStringLiteral("begin")); // the reset, not a command
+        QVERIFY(!b.sequence().contains(QStringLiteral("commands.activeCommand")));
+    }
+
+    void bindingsOfOtherApplicationsDoNotApply()
+    {
+        handshake(QStringLiteral("DRIFT//LOCK"));
+        pageSends(treeUpdate(true, QStringLiteral("Part Studio")));
+        c->setButtonBindings(bound()); // these are Onshape's
+        c->button(0, true);
+        b.settle();
+        QCOMPARE(b.sequence().first(), QStringLiteral("begin")); // so it is the reset
+    }
+
+    void releasingOrNotBeingDrivenRunsNothing()
+    {
+        handshake();
+        pageSends(treeUpdate(true, QStringLiteral("Part Studio")));
+        c->setButtonBindings(bound());
+        c->button(0, false);
+        QCOMPARE(t->sent.size(), 0);
+        t->inject(QJsonArray{2, QStringLiteral("f9"), QStringLiteral("3dx_rpc:update"), kTopic, QJsonObject{{QStringLiteral("focus"), false}}});
+        t->sent.clear();
+        c->button(0, true);
+        QCOMPARE(t->sent.size(), 0);
+    }
+
+    void aCommandIsNotHeldUpByAFrameInFlight()
+    {
+        handshake();
+        pageSends(treeUpdate(true, QStringLiteral("Part Studio")));
+        c->setButtonBindings(bound());
+        c->motion(Motion{0, 0, 0, 100, 0, 0}); // reads are out, unanswered
+        const int before = t->sent.size();
+        c->button(0, true);
+        QCOMPARE(t->sent.size(), before + 1);  // went out at once
+        QCOMPARE(t->last().at(2).toArray().at(2).toString(), QStringLiteral("self:update"));
+        QCOMPARE(t->last().at(2).toArray().at(4).toString(), QStringLiteral("commands.activeCommand"));
     }
 
     // ---- buttons ----

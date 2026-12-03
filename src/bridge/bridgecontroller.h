@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 #pragma once
+#include "commandtree.h"
 #include "viewmath.h"
 #include "wampsession.h"
 
@@ -49,6 +50,11 @@ public:
     void setRestDelay(int ms) { m_restDelayMs = ms; }
     int restDelay() const { return m_restDelayMs; }
 
+    /// The commands the page registered and which context it is in; changes announce themselves.
+    const CommandTree &commandTree() const { return m_commands; }
+    /// Which command each button runs for this page (looked up by the page's announced name and its active context).
+    void setButtonBindings(const ButtonBindings &bindings) { m_bindings = bindings; }
+
     void motion(const ViewMath::Motion &m);
     void button(int id, bool pressed);
 
@@ -58,6 +64,7 @@ Q_SIGNALS:
     /// A round trip to the browser ended: how long it took (ms), how many puck reports it stood for, and whether it worked.
     void frameFinished(int ms, int events, bool ok);
     void stateChanged();
+    void commandsChanged();
 
 private:
     using Values = QHash<QString, QJsonValue>;
@@ -85,6 +92,8 @@ private:
     bool m_busy = false, m_moving = false, m_refusalReported = false;
     std::optional<ViewMath::Motion> m_pendingMotion;
     ViewMath::Layout m_layout = ViewMath::Layout::TranslationInRow; ///< how this page lays out its view matrix
+    CommandTree m_commands;
+    ButtonBindings m_bindings;
     QTimer m_restTimer;
     int m_restDelayMs = 250;
     bool m_restPending = false;

@@ -317,6 +317,23 @@ private Q_SLOTS:
         QCOMPARE(bridge->feel().turn, 2.5);
     }
 
+    void buttonBindingsAndCommandListsReachTheKcm()
+    {
+        auto bridge = attachBridge();
+        startDaemon();
+        link->start();
+        QTRY_VERIFY(link->bridgeAvailable());
+        QVERIFY(link->bridgeButtonBindings().isEmpty());
+        QVERIFY(link->bridgeCommands().isEmpty());
+        link->setBridgeButton(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 1, QStringLiteral("Part Studio"), QStringLiteral("fillet"));
+        QTRY_VERIFY(!link->bridgeButtonBindings().isEmpty());
+        const QVariantMap shown = link->bridgeButtonBindings().value(QStringLiteral("Onshape")).toMap().value(QStringLiteral("Part Studio")).toMap().value(QStringLiteral("1")).toMap();
+        QCOMPARE(shown.value(QStringLiteral("id")).toString(), QStringLiteral("fillet"));
+        QCOMPARE(bridge->buttonBindings().get(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 1)->baseId, QStringLiteral("fillet"));
+        link->clearBridgeButton(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 1);
+        QTRY_VERIFY(link->bridgeButtonBindings().isEmpty());
+    }
+
     void theBridgeStateIsForgottenWhenTheDaemonGoesAway()
     {
         auto bridge = attachBridge();

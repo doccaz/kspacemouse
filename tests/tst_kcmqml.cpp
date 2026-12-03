@@ -488,6 +488,117 @@ private Q_SLOTS:
         QVERIFY(!byName("bridgePanSlider")->property("enabled").toBool());
     }
 
+    // ---- Bridge tab: buttons that run the application's commands ----
+    QQuickItem *commandCombo(int button)
+    {
+        QQuickItem *row = nullptr;
+        QMetaObject::invokeMethod(byName("bridgeButtonRows"), "itemAt", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, button));
+        return row ? row->findChild<QQuickItem *>(QStringLiteral("buttonCommandCombo")) : nullptr;
+    }
+    void choose(QQuickItem *combo, int index)
+    {
+        QVERIFY(combo);
+        QVERIFY(combo->setProperty("currentIndex", index));
+        QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, index));
+    }
+    /// A rig with an Onshape-like page that registered its commands (so the daemon remembers them) and then left.
+    void teachTheBridgeOnshapesCommands(BridgeRig &rig)
+    {
+        rig.bridge->setEnabled(true);
+        Browser page(QStringLiteral("https://cad.onshape.com"));
+        page.name = QStringLiteral("Onshape");
+        page.commands = sampleCommands();
+        page.open(rig.bridge->port());
+        QTRY_VERIFY(rig.bridge->commands().contains(QStringLiteral("Onshape")));
+        page.ws.close();
+        QTRY_COMPARE(rig.bridge->clientCount(), 0);
+    }
+
+    void bridgeTabButtonsExplainWhatToDoBeforeAnyApplicationHasBeenSeen()
+    {
+        NEED_BUS();
+        auto rig = startBridgeDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->bridgeAvailable());
+        selectBridgeTab();
+        QVERIFY(byName("buttonsHint")->property("visible").toBool());
+        QVERIFY(!byName("buttonAppCombo")->property("visible").toBool());
+    }
+
+    void bridgeTabButtonsListTheApplicationsContextsAndCommands()
+    {
+        NEED_BUS();
+        auto rig = startBridgeDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->bridgeAvailable());
+        selectBridgeTab();
+        teachTheBridgeOnshapesCommands(*rig);
+        QTRY_VERIFY(!byName("buttonsHint")->property("visible").toBool());
+        QCOMPARE(byName("buttonAppCombo")->property("count").toInt(), 1);
+        QCOMPARE(byName("buttonAppCombo")->property("currentText").toString(), QStringLiteral("Onshape"));
+        QCOMPARE(byName("buttonSetCombo")->property("count").toInt(), 2);                      // Sketch, Part Studio
+        QCOMPARE(byName("buttonSetCombo")->property("currentText").toString(), QStringLiteral("Part Studio")); // the page's own active context
+        QVERIFY(commandCombo(0) && commandCombo(1));
+        QCOMPARE(commandCombo(0)->property("count").toInt(), 1 + 3); // the default plus Line, Extrude, Fillet
+        QCOMPARE(commandCombo(0)->property("currentIndex").toInt(), 0);
+    }
+
+    void bridgeTabChoosingACommandBindsTheButtonAndChoosingTheDefaultUnbindsIt()
+    {
+        NEED_BUS();
+        auto rig = startBridgeDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->bridgeAvailable());
+        selectBridgeTab();
+        teachTheBridgeOnshapesCommands(*rig);
+        QTRY_VERIFY(commandCombo(1));
+        QTRY_VERIFY(commandCombo(1)->property("count").toInt() == 4);
+        // entries are "Category: Label" in tree order: 1 Sketch: Line, 2 Part Studio: Extrude, 3 Part Studio: Fillet
+        choose(commandCombo(1), 3);
+        QTRY_VERIFY(rig->bridge->buttonBindings().get(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 1).has_value());
+        const auto b = *rig->bridge->buttonBindings().get(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 1);
+        QCOMPARE(b.category, QStringLiteral("Part Studio"));
+        QCOMPARE(b.baseId, QStringLiteral("fillet"));
+        QVERIFY(!rig->bridge->buttonBindings().get(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 0)); // the other button is untouched
+        QTRY_COMPARE(commandCombo(1)->property("currentIndex").toInt(), 3); // and the page shows it from the daemon's answer
+
+        choose(commandCombo(1), 0);
+        QTRY_VERIFY(rig->bridge->buttonBindings().isEmpty());
+    }
+
+    void bridgeTabEachContextHasItsOwnButtons()
+    {
+        NEED_BUS();
+        auto rig = startBridgeDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->bridgeAvailable());
+        selectBridgeTab();
+        teachTheBridgeOnshapesCommands(*rig);
+        QTRY_VERIFY(commandCombo(0) && commandCombo(0)->property("count").toInt() == 4);
+        choose(commandCombo(0), 2); // Part Studio context: Extrude
+        QTRY_VERIFY(rig->bridge->buttonBindings().get(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 0).has_value());
+        auto *sets = byName("buttonSetCombo");
+        QVERIFY(sets->setProperty("currentIndex", 0)); // Sketch
+        QMetaObject::invokeMethod(sets, "activated", Q_ARG(int, 0));
+        QTRY_COMPARE(commandCombo(0)->property("currentIndex").toInt(), 0); // nothing bound there
+        choose(commandCombo(0), 1); // Sketch: Line
+        QTRY_VERIFY(rig->bridge->buttonBindings().get(QStringLiteral("Onshape"), QStringLiteral("Sketch"), 0).has_value());
+        QCOMPARE(rig->bridge->buttonBindings().get(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 0)->baseId, QStringLiteral("extrude")); // still there
+    }
+
+    void bridgeTabShowsBindingsMadeElsewhere()
+    {
+        NEED_BUS();
+        auto rig = startBridgeDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->bridgeAvailable());
+        selectBridgeTab();
+        teachTheBridgeOnshapesCommands(*rig);
+        QTRY_VERIFY(commandCombo(0) && commandCombo(0)->property("count").toInt() == 4);
+        rig->bridge->setButton(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 0, CommandRef{QStringLiteral("Part Studio"), QStringLiteral("extrude")});
+        QTRY_COMPARE(commandCombo(0)->property("currentIndex").toInt(), 2);
+    }
+
     void bridgeTabCanRestoreTheDefaults()
     {
         NEED_BUS();

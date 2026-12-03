@@ -76,6 +76,7 @@ public:
     bool handshake = true;
     int reads = 0;
     bool ackWrites = true; ///< DRIFT//LOCK does not answer view updates
+    QJsonObject commands;  ///< sent right after the handshake as the page's command list, when not empty
 
     explicit Browser(const QString &origin) : ws(origin)
     {
@@ -112,6 +113,7 @@ private:
               QJsonObject{{QStringLiteral("version"), 0}, {QStringLiteral("name"), name}}});
         send({5, topic});
         send({2, QStringLiteral("f"), QStringLiteral("3dx_rpc:update"), topic, QJsonObject{{QStringLiteral("focus"), true}}});
+        if (!commands.isEmpty()) send({2, QStringLiteral("k"), QStringLiteral("3dx_rpc:update"), topic, QJsonObject{{QStringLiteral("commands"), commands}}});
     }
     void onMessage(const QString &text)
     {
@@ -132,3 +134,19 @@ private:
     }
 };
 
+
+/// An Onshape-shaped command list: Sketch (Line) and Part Studio (Extrude, Fillet), ids prefixed with their category.
+inline QJsonObject sampleCommands(const QString &activeSet = QStringLiteral("Part Studio"))
+{
+    auto cmd = [](const QString &cat, const QString &id, const QString &label) {
+        return QJsonObject{{QStringLiteral("id"), QString(cat + QLatin1Char('-') + id)}, {QStringLiteral("label"), label}, {QStringLiteral("type"), 2}};
+    };
+    auto cat = [](const QString &name, const QJsonArray &cmds) {
+        return QJsonObject{{QStringLiteral("id"), name}, {QStringLiteral("label"), name}, {QStringLiteral("type"), 0},
+                           {QStringLiteral("nodes"), QJsonArray{QJsonObject{{QStringLiteral("id"), QString(QStringLiteral("Action_Id_") + name)}, {QStringLiteral("label"), QStringLiteral("Commands")}, {QStringLiteral("type"), 1}, {QStringLiteral("nodes"), cmds}}}}};
+    };
+    return QJsonObject{{QStringLiteral("activeSet"), activeSet},
+                       {QStringLiteral("tree"), QJsonObject{{QStringLiteral("nodes"), QJsonArray{
+                            cat(QStringLiteral("Sketch"), {cmd(QStringLiteral("Sketch"), QStringLiteral("LINESEGMENT"), QStringLiteral("Line"))}),
+                            cat(QStringLiteral("Part Studio"), {cmd(QStringLiteral("Part Studio"), QStringLiteral("extrude"), QStringLiteral("Extrude")), cmd(QStringLiteral("Part Studio"), QStringLiteral("fillet"), QStringLiteral("Fillet"))})}}}}};
+}

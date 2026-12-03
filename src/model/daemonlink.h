@@ -4,6 +4,7 @@
 #include <QDBusServiceWatcher>
 #include <QObject>
 #include <QStringList>
+#include <QVariantMap>
 #include <functional>
 
 /// How the KCM talks to kspacemouse-daemon over the session bus: whether it runs, which window has
@@ -26,6 +27,8 @@ class DaemonLink : public QObject
     Q_PROPERTY(int bridgeActiveClients READ bridgeActiveClients NOTIFY bridgeChanged)
     Q_PROPERTY(QStringList bridgeAllowedOrigins READ bridgeAllowedOrigins NOTIFY bridgeChanged)
     Q_PROPERTY(QStringList bridgeAllowedClients READ bridgeAllowedClients NOTIFY bridgeChanged)
+    Q_PROPERTY(QVariantMap bridgeCommands READ bridgeCommands NOTIFY bridgeChanged)               ///< {application: {activeSet, categories: [...]}}
+    Q_PROPERTY(QVariantMap bridgeButtonBindings READ bridgeButtonBindings NOTIFY bridgeChanged)   ///< {application: {context: {button: {category, id}}}}
     Q_PROPERTY(double bridgePanSpeed READ bridgePanSpeed NOTIFY bridgeChanged)
     Q_PROPERTY(double bridgeTurnSpeed READ bridgeTurnSpeed NOTIFY bridgeChanged)
     Q_PROPERTY(double bridgeZoomSpeed READ bridgeZoomSpeed NOTIFY bridgeChanged)
@@ -54,6 +57,10 @@ public:
     int bridgeActiveClients() const { return m_bridge.value(QStringLiteral("BridgeActiveClients")).toInt(); }
     QStringList bridgeAllowedOrigins() const { return m_bridge.value(QStringLiteral("BridgeAllowedOrigins")).toStringList(); }
     QStringList bridgeAllowedClients() const { return m_bridge.value(QStringLiteral("BridgeAllowedClients")).toStringList(); }
+    QVariantMap bridgeCommands() const;
+    QVariantMap bridgeButtonBindings() const;
+    Q_INVOKABLE void setBridgeButton(const QString &application, const QString &context, int button, const QString &category, const QString &commandId);
+    Q_INVOKABLE void clearBridgeButton(const QString &application, const QString &context, int button);
     double bridgePanSpeed() const { return m_bridge.value(QStringLiteral("BridgePanSpeed"), 1.0).toDouble(); }
     double bridgeTurnSpeed() const { return m_bridge.value(QStringLiteral("BridgeTurnSpeed"), 1.0).toDouble(); }
     double bridgeZoomSpeed() const { return m_bridge.value(QStringLiteral("BridgeZoomSpeed"), 1.0).toDouble(); }
@@ -89,6 +96,7 @@ private:
     void setRunning(bool r);
     void applyWindow(const QStringList &w);
     void setDaemonProperty(const QString &name, const QVariant &value);
+    void callDaemon(const QString &method, const QVariantList &args);
     void applyBridge(const QVariantMap &props);
     bool isOwn(const QStringList &w) const;
 

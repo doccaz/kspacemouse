@@ -99,6 +99,10 @@ add_executable(tst_bridgeservice tst_bridgeservice.cpp bridgetesthelpers.h)
 target_link_libraries(tst_bridgeservice PRIVATE kspacemouse_daemoncore Qt6::Test)
 add_test(NAME tst_bridgeservice COMMAND tst_bridgeservice)
 
+add_executable(tst_commandtree tst_commandtree.cpp)
+target_link_libraries(tst_commandtree PRIVATE kspacemouse_bridge Qt6::Test)
+add_test(NAME tst_commandtree COMMAND tst_commandtree)
+
 add_executable(tst_kwintracker tst_kwintracker.cpp)
 target_link_libraries(tst_kwintracker PRIVATE kspacemouse_daemoncore Qt6::Test Qt6::DBus)
 if(DBUS_RUN_SESSION)

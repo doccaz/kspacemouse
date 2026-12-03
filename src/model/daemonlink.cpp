@@ -3,6 +3,8 @@
 #include "daemonlink.h"
 
 #include <QDBusConnection>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QDBusConnectionInterface>
 #include <QDBusMessage>
 #include <QDBusPendingCallWatcher>
@@ -120,12 +122,37 @@ void DaemonLink::setDaemonProperty(const QString &name, const QVariant &value)
     connect(w, &QDBusPendingCallWatcher::finished, w, &QObject::deleteLater);
 }
 
+static QVariantMap jsonProperty(const QVariantMap &bridge, const char *name)
+{
+    return QJsonDocument::fromJson(bridge.value(QLatin1String(name)).toString().toUtf8()).object().toVariantMap();
+}
+QVariantMap DaemonLink::bridgeCommands() const { return jsonProperty(m_bridge, "BridgeCommands"); }
+QVariantMap DaemonLink::bridgeButtonBindings() const { return jsonProperty(m_bridge, "BridgeButtonBindings"); }
+
+void DaemonLink::setBridgeButton(const QString &application, const QString &context, int button, const QString &category, const QString &commandId)
+{
+    callDaemon(QStringLiteral("SetButtonBinding"), {application, context, button, category, commandId});
+}
+void DaemonLink::clearBridgeButton(const QString &application, const QString &context, int button)
+{
+    callDaemon(QStringLiteral("ClearButtonBinding"), {application, context, button});
+}
+
 void DaemonLink::setBridgePanSpeed(double v) { setDaemonProperty(QStringLiteral("BridgePanSpeed"), v); }
 void DaemonLink::setBridgeTurnSpeed(double v) { setDaemonProperty(QStringLiteral("BridgeTurnSpeed"), v); }
 void DaemonLink::setBridgeZoomSpeed(double v) { setDaemonProperty(QStringLiteral("BridgeZoomSpeed"), v); }
 void DaemonLink::setBridgeEnabled(bool on) { setDaemonProperty(QStringLiteral("BridgeEnabled"), on); }
 void DaemonLink::setBridgeAllowedOrigins(const QStringList &origins) { setDaemonProperty(QStringLiteral("BridgeAllowedOrigins"), origins); }
 void DaemonLink::setBridgeAllowedClients(const QStringList &names) { setDaemonProperty(QStringLiteral("BridgeAllowedClients"), names); }
+
+void DaemonLink::callDaemon(const QString &method, const QVariantList &args)
+{
+    if (!m_running) return;
+    QDBusMessage call = QDBusMessage::createMethodCall(m_service, Path, Iface, method);
+    call.setArguments(args);
+    auto *w = new QDBusPendingCallWatcher(QDBusConnection::sessionBus().asyncCall(call), this);
+    connect(w, &QDBusPendingCallWatcher::finished, w, &QObject::deleteLater);
+}
 
 void DaemonLink::resetBridgeAllowed()
 {

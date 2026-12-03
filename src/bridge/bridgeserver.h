@@ -1,9 +1,11 @@
 // SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 #pragma once
+#include "commandtree.h"
 #include "viewmath.h"
 
 #include <QHostAddress>
+#include <QJsonObject>
 #include <QObject>
 #include <QSslCertificate>
 #include <QSslKey>
@@ -22,6 +24,7 @@ struct BridgeServerConfig {
     /// Names web apps announce that we will drive (see BridgeController).
     QStringList allowedClients = {QStringLiteral("Onshape"), QStringLiteral("WebThreeJS Sample"), QStringLiteral("DRIFT//LOCK")};
     ViewMath::Feel feel; ///< the user's speed adjustments
+    ButtonBindings buttons; ///< which of the page's commands each button runs
     int maxConnections = 8;
     int requestTimeoutMs = 5000;
     QString version = QStringLiteral("1.4.8.21486"); ///< what the info endpoint reports; clients only read it
@@ -49,6 +52,9 @@ public:
     void setAllowedOrigins(const QStringList &origins);
     void setAllowedClients(const QStringList &names);
     void setFeel(const ViewMath::Feel &feel);
+    void setButtonBindings(const ButtonBindings &bindings);
+    /// The command lists of the pages connected now, by application name: {name: CommandTree::toJson()}.
+    QJsonObject commandTrees() const;
     QStringList clientNames() const; ///< what the connected pages call themselves
 
     void motion(const ViewMath::Motion &m);
@@ -57,7 +63,8 @@ public:
 Q_SIGNALS:
     void clientsChanged();
     void clientRefused(const QString &name);
-    void frameFinished(int ms, int events, bool ok); ///< from any page's controller, for diagnostics
+    void frameFinished(int ms, int events, bool ok);
+    void commandsChanged(const QString &application, const QJsonObject &tree); ///< a page registered or changed its commands ///< from any page's controller, for diagnostics
 
 private:
     class Connection;

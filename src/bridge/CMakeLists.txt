@@ -8,6 +8,7 @@ add_library(kspacemouse_bridge STATIC
     wamp.h wamp.cpp
     wampsession.h wampsession.cpp
     viewmath.h viewmath.cpp
+    commandtree.h commandtree.cpp
     bridgecontroller.h bridgecontroller.cpp
     bridgecertificate.h bridgecertificate.cpp
     websockettransport.h bridgeserver.h bridgeserver.cpp)

@@ -5,6 +5,7 @@
 #include "profileapplier.h"
 
 #include <QDBusMessage>
+#include <QJsonDocument>
 
 static const char *ObjectPath = "/KSpaceMouse";
 static const char *Iface = "org.kde.kspacemouse.Daemon";
@@ -105,6 +106,8 @@ void DaemonDBus::setBridgeService(BridgeService *bridge)
                 {QStringLiteral("BridgeActiveClients"), bridgeActiveClients()},
                 {QStringLiteral("BridgeAllowedOrigins"), bridgeAllowedOrigins()},
                 {QStringLiteral("BridgeAllowedClients"), bridgeAllowedClients()},
+                {QStringLiteral("BridgeCommands"), bridgeCommands()},
+                {QStringLiteral("BridgeButtonBindings"), bridgeButtonBindings()},
                 {QStringLiteral("BridgePanSpeed"), bridgePanSpeed()},
                 {QStringLiteral("BridgeTurnSpeed"), bridgeTurnSpeed()},
                 {QStringLiteral("BridgeZoomSpeed"), bridgeZoomSpeed()}});
@@ -130,3 +133,20 @@ double DaemonDBus::bridgeZoomSpeed() const { return m_bridge ? m_bridge->feel().
 void DaemonDBus::setBridgePanSpeed(double v) { if (m_bridge) { auto f = m_bridge->feel(); f.pan = v; m_bridge->setFeel(f); } }
 void DaemonDBus::setBridgeTurnSpeed(double v) { if (m_bridge) { auto f = m_bridge->feel(); f.turn = v; m_bridge->setFeel(f); } }
 void DaemonDBus::setBridgeZoomSpeed(double v) { if (m_bridge) { auto f = m_bridge->feel(); f.zoom = v; m_bridge->setFeel(f); } }
+
+QString DaemonDBus::bridgeCommands() const
+{
+    return QString::fromUtf8(QJsonDocument(m_bridge ? m_bridge->commands() : QJsonObject()).toJson(QJsonDocument::Compact));
+}
+QString DaemonDBus::bridgeButtonBindings() const
+{
+    return QString::fromUtf8(QJsonDocument(m_bridge ? m_bridge->buttonBindings().toJson() : QJsonObject()).toJson(QJsonDocument::Compact));
+}
+bool DaemonDBus::SetButtonBinding(const QString &app, const QString &context, int button, const QString &category, const QString &commandId)
+{
+    return m_bridge && m_bridge->setButton(app, context, button, CommandRef{category, commandId});
+}
+bool DaemonDBus::ClearButtonBinding(const QString &app, const QString &context, int button)
+{
+    return m_bridge && m_bridge->clearButton(app, context, button);
+}

@@ -431,6 +431,124 @@ private Q_SLOTS:
         QVERIFY(std::abs(std::abs((*matFromJson(b.lastWrite(QStringLiteral("view.affine"))))[13]) - 0.15) < 1e-9); // 100 * 0.0005 * 3
     }
 
+    // ---- buttons that run the page's commands ----
+    void bindingsAreRememberedAndValidated()
+    {
+        auto s = make();
+        s->load();
+        QVERIFY(s->buttonBindings().isEmpty());
+        QVERIFY(s->setButton(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 0, CommandRef{QStringLiteral("Part Studio"), QStringLiteral("extrude")}));
+        QVERIFY(!s->setButton(QString(), QStringLiteral("Part Studio"), 0, CommandRef{QStringLiteral("Part Studio"), QStringLiteral("extrude")})); // refused
+        s.reset();
+        auto again = make();
+        again->load();
+        QCOMPARE(again->buttonBindings().get(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 0)->baseId, QStringLiteral("extrude"));
+        QVERIFY(again->clearButton(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 0));
+        QVERIFY(!again->clearButton(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 0));
+        again.reset();
+        auto third = make();
+        third->load();
+        QVERIFY(third->buttonBindings().isEmpty());
+    }
+
+    void aDamagedBindingsEntryIsIgnored()
+    {
+        QFile f(settings);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("{\"buttons\":{\"Onshape\":{\"Sketch\":{\"0\":{\"category\":\"Sketch\",\"id\":\"x\"},\"y\":5}}, \"Bad\":7}}");
+        f.close();
+        auto s = make();
+        s->load();
+        QCOMPARE(s->buttonBindings().get(QStringLiteral("Onshape"), QStringLiteral("Sketch"), 0)->baseId, QStringLiteral("x"));
+        QCOMPARE(s->buttonBindings().toJson().keys(), QStringList{QStringLiteral("Onshape")});
+    }
+
+    void aBoundButtonRunsThePagesCommandThroughTheDaemon()
+    {
+        auto s = make();
+        s->load();
+        s->setEnabled(true);
+        Browser b(QStringLiteral("https://cad.onshape.com"));
+        b.name = QStringLiteral("Onshape");
+        b.commands = sampleCommands();
+        b.open(s->port());
+        QTRY_COMPARE_WITH_TIMEOUT(s->activeClientCount(), 1, 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(s->commands().contains(QStringLiteral("Onshape")), 3000);
+        s->setButton(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 1, CommandRef{QStringLiteral("Part Studio"), QStringLiteral("fillet")});
+        Q_EMIT core->button(1, true);
+        QTRY_VERIFY_WITH_TIMEOUT(!b.lastWrite(QStringLiteral("commands.activeCommand")).isUndefined(), 3000);
+        QCOMPARE(b.lastWrite(QStringLiteral("commands.activeCommand")), QJsonValue(QStringLiteral("Part Studio-fillet")));
+    }
+
+    void bindingsSavedBeforeTheServerStartsApplyWhenItDoes()
+    {
+        auto first = make();
+        first->load();
+        first->setButton(QStringLiteral("Onshape"), QStringLiteral("Part Studio"), 0, CommandRef{QStringLiteral("Part Studio"), QStringLiteral("extrude")});
+        first.reset();
+        auto s = make();
+        s->load();
+        s->setEnabled(true);
+        Browser b(QStringLiteral("https://cad.onshape.com"));
+        b.name = QStringLiteral("Onshape");
+        b.commands = sampleCommands();
+        b.open(s->port());
+        QTRY_COMPARE_WITH_TIMEOUT(s->activeClientCount(), 1, 3000);
+        QTRY_VERIFY_WITH_TIMEOUT(s->commands().contains(QStringLiteral("Onshape")), 3000);
+        Q_EMIT core->button(0, true);
+        QTRY_VERIFY_WITH_TIMEOUT(!b.lastWrite(QStringLiteral("commands.activeCommand")).isUndefined(), 3000);
+    }
+
+    void theLastCommandListOfAnApplicationIsRememberedForTheSettingsPage()
+    {
+        auto s = make();
+        s->load();
+        s->setEnabled(true);
+        {
+            Browser b(QStringLiteral("https://cad.onshape.com"));
+            b.name = QStringLiteral("Onshape");
+            b.commands = sampleCommands();
+            b.open(s->port());
+            QTRY_VERIFY_WITH_TIMEOUT(s->commands().contains(QStringLiteral("Onshape")), 3000);
+            b.ws.close();
+            QTRY_COMPARE_WITH_TIMEOUT(s->clientCount(), 0, 3000);
+        }
+        // the page is gone but its list is still there to configure buttons against
+        QCOMPARE(s->commands().value(QStringLiteral("Onshape")).toObject().value(QStringLiteral("categories")).toArray().size(), 2);
+        s.reset();
+        auto again = make();
+        again->load(); // and survives a restart
+        QCOMPARE(again->commands().value(QStringLiteral("Onshape")).toObject().value(QStringLiteral("categories")).toArray().size(), 2);
+    }
+
+    void aDamagedCommandCacheIsIgnored()
+    {
+        QDir().mkpath(certs);
+        QFile f(certs + QStringLiteral("/commands.json"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("not json");
+        f.close();
+        auto s = make();
+        s->load();
+        QVERIFY(s->commands().isEmpty());
+    }
+
+    void aCommandCacheOfTheWrongShapeKeepsOnlyWhatIsValid()
+    {
+        QDir().mkpath(certs);
+        QFile f(certs + QStringLiteral("/commands.json"));
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("{\"Onshape\":{\"activeSet\":\"Sketch\",\"categories\":[{\"name\":\"Sketch\",\"commands\":[{\"id\":\"a\",\"label\":\"A\"},{\"id\":5},7]},{\"name\":3}]},"
+                "\"Broken\":{\"categories\":\"x\"},\"Empty\":{},\"Str\":\"x\"}");
+        f.close();
+        auto s = make();
+        s->load();
+        QCOMPARE(s->commands().keys(), QStringList{QStringLiteral("Onshape")});
+        const auto cats = s->commands().value(QStringLiteral("Onshape")).toObject().value(QStringLiteral("categories")).toArray();
+        QCOMPARE(cats.size(), 1);
+        QCOMPARE(cats.at(0).toObject().value(QStringLiteral("commands")).toArray().size(), 1);
+    }
+
     void goingAwayStopsTheServer()
     {
         auto s = make();

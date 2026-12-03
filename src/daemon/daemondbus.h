@@ -35,6 +35,8 @@ class DaemonDBus : public QObject, public QDBusContext
     Q_PROPERTY(int BridgeActiveClients READ bridgeActiveClients)
     Q_PROPERTY(QStringList BridgeAllowedOrigins READ bridgeAllowedOrigins WRITE setBridgeAllowedOrigins)
     Q_PROPERTY(QStringList BridgeAllowedClients READ bridgeAllowedClients WRITE setBridgeAllowedClients)
+    Q_PROPERTY(QString BridgeCommands READ bridgeCommands)             // JSON: {application: {activeSet, categories: [{name, commands: [{id, label}]}]}}
+    Q_PROPERTY(QString BridgeButtonBindings READ bridgeButtonBindings) // JSON: {application: {context: {button: {category, id}}}}
     Q_PROPERTY(double BridgePanSpeed READ bridgePanSpeed WRITE setBridgePanSpeed)   // 1 = as designed, limited to 0.1 .. 5
     Q_PROPERTY(double BridgeTurnSpeed READ bridgeTurnSpeed WRITE setBridgeTurnSpeed)
     Q_PROPERTY(double BridgeZoomSpeed READ bridgeZoomSpeed WRITE setBridgeZoomSpeed)
@@ -70,6 +72,8 @@ public:
     void setBridgeAllowedOrigins(const QStringList &origins);
     QStringList bridgeAllowedClients() const;
     void setBridgeAllowedClients(const QStringList &names);
+    QString bridgeCommands() const;
+    QString bridgeButtonBindings() const;
     double bridgePanSpeed() const;
     double bridgeTurnSpeed() const;
     double bridgeZoomSpeed() const;
@@ -87,6 +91,10 @@ public Q_SLOTS:
     Q_SCRIPTABLE bool SuspendProfiles(bool suspend);
     /// Back to the built-in lists of allowed websites and apps.
     Q_SCRIPTABLE void ResetBridgeAllowed();
+    /// Make a device button run a command of a web application (by its category and base id) in one of its contexts.
+    /// False if the binding is not valid or nothing changed.
+    Q_SCRIPTABLE bool SetButtonBinding(const QString &application, const QString &context, int button, const QString &category, const QString &commandId);
+    Q_SCRIPTABLE bool ClearButtonBinding(const QString &application, const QString &context, int button);
 
 private:
     void notify(const QVariantMap &changed);

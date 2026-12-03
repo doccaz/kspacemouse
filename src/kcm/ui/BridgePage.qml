@@ -11,6 +11,7 @@ ColumnLayout {
     id: page
 
     required property var daemon // DaemonLink
+    property int buttonCount: 2   // how many buttons the device has
     readonly property string state: daemon.bridgeState
     readonly property bool usable: daemon.running && daemon.bridgeAvailable
 
@@ -127,6 +128,98 @@ ColumnLayout {
         model: page.daemon.bridgeAllowedClients
         placeholder: i18n("Application name")
         onListEdited: list => page.daemon.setBridgeAllowedClients(list)
+    }
+
+    Kirigami.Separator { Layout.fillWidth: true }
+
+    // ---- what the buttons do -------------------------------------------------------------------------------------
+    QQC2.Label { text: i18n("What the buttons do"); font.bold: true }
+    readonly property var appNames: Object.keys(daemon.bridgeCommands)
+    readonly property var tree: appCombo.currentText !== "" ? (daemon.bridgeCommands[appCombo.currentText] || null) : null
+    readonly property var setNames: tree ? tree.categories.map(c => c.name) : []
+    property string chosenSet: ""
+    readonly property string currentSet: setNames.indexOf(chosenSet) >= 0 ? chosenSet : (tree && setNames.indexOf(tree.activeSet) >= 0 ? tree.activeSet : (setNames.length > 0 ? setNames[0] : ""))
+    // Every command of the application, as "Category: Label", after the entry that means "no command".
+    readonly property var commandEntries: {
+        const out = [{text: i18n("Reset the view (default)"), category: "", id: ""}]
+        if (tree) for (const c of tree.categories) for (const cmd of c.commands) out.push({text: c.name + ": " + cmd.label, category: c.name, id: cmd.id})
+        return out
+    }
+    function boundEntry(button) {
+        const app = daemon.bridgeButtonBindings[appCombo.currentText]
+        const ctx = app ? app[currentSet] : null
+        const b = ctx ? ctx[String(button)] : null
+        if (!b) return 0
+        for (let i = 1; i < commandEntries.length; ++i)
+            if (commandEntries[i].category === b.category && commandEntries[i].id === b.id) return i
+        return 0
+    }
+
+    QQC2.Label {
+        objectName: "buttonsHint"
+        Layout.fillWidth: true
+        Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+        visible: page.appNames.length === 0
+        wrapMode: Text.WordWrap
+        opacity: 0.7
+        text: i18n("Open Onshape, or another web CAD, once with the bridge on. Its commands will appear here and you can choose what each button does. Until then every button resets the view.")
+    }
+    ColumnLayout {
+        visible: page.appNames.length > 0
+        spacing: Kirigami.Units.smallSpacing
+        RowLayout {
+            spacing: Kirigami.Units.largeSpacing
+            QQC2.Label { text: i18n("Application"); Layout.preferredWidth: Kirigami.Units.gridUnit * 6 }
+            QQC2.ComboBox {
+                id: appCombo
+                objectName: "buttonAppCombo"
+                visible: page.appNames.length > 0
+                Layout.fillWidth: true
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 12
+                model: page.appNames
+                onActivated: page.chosenSet = ""
+            }
+        }
+        RowLayout {
+            spacing: Kirigami.Units.largeSpacing
+            QQC2.Label { text: i18n("When in"); Layout.preferredWidth: Kirigami.Units.gridUnit * 6 }
+            QQC2.ComboBox {
+                objectName: "buttonSetCombo"
+                Layout.fillWidth: true
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 12
+                model: page.setNames
+                currentIndex: Math.max(0, page.setNames.indexOf(page.currentSet))
+                onActivated: index => page.chosenSet = page.setNames[index]
+            }
+        }
+        Repeater {
+            objectName: "bridgeButtonRows"
+            model: Math.min(page.buttonCount, 32)
+            delegate: RowLayout {
+                id: buttonRow
+                required property int index
+                spacing: Kirigami.Units.largeSpacing
+                QQC2.Label { text: i18n("Button %1", buttonRow.index + 1); Layout.preferredWidth: Kirigami.Units.gridUnit * 6 }
+                QQC2.ComboBox {
+                    objectName: "buttonCommandCombo"
+                    Layout.fillWidth: true
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 12
+                    model: page.commandEntries.map(e => e.text)
+                    currentIndex: page.boundEntry(buttonRow.index)
+                    onActivated: i => {
+                        if (i === 0) page.daemon.clearBridgeButton(appCombo.currentText, page.currentSet, buttonRow.index)
+                        else page.daemon.setBridgeButton(appCombo.currentText, page.currentSet, buttonRow.index, page.commandEntries[i].category, page.commandEntries[i].id)
+                    }
+                }
+            }
+        }
+        QQC2.Label {
+            Layout.fillWidth: true
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+            wrapMode: Text.WordWrap
+            opacity: 0.7
+            text: i18n("Each context has its own buttons: sketching can do something different from modelling. A button with no command resets the view to the front.")
+        }
     }
 
     Kirigami.Separator { Layout.fillWidth: true }

@@ -59,6 +59,84 @@ ViewMath::Feel BridgeService::sanitizeFeel(const ViewMath::Feel &f)
     return ViewMath::Feel{fix(f.pan), fix(f.turn), fix(f.zoom)};
 }
 
+QJsonObject BridgeService::sanitizeTreeJson(const QJsonObject &tree)
+{
+    QJsonArray cats;
+    int total = 0;
+    for (const QJsonValue &cv : tree.value(QStringLiteral("categories")).toArray()) {
+        if (!cv.isObject() || cats.size() >= CommandTree::maxCategories()) continue;
+        const QJsonObject c = cv.toObject();
+        const QString name = c.value(QStringLiteral("name")).toString();
+        if (name.isEmpty() || name.size() > 200) continue;
+        QJsonArray cmds;
+        for (const QJsonValue &v : c.value(QStringLiteral("commands")).toArray()) {
+            if (!v.isObject() || total >= CommandTree::maxCommands()) continue;
+            const QString id = v.toObject().value(QStringLiteral("id")).toString(), label = v.toObject().value(QStringLiteral("label")).toString();
+            if (id.isEmpty() || label.isEmpty() || id.size() > 200 || label.size() > 200) continue;
+            cmds.append(QJsonObject{{QStringLiteral("id"), id}, {QStringLiteral("label"), label}});
+            ++total;
+        }
+        cats.append(QJsonObject{{QStringLiteral("name"), name}, {QStringLiteral("commands"), cmds}});
+    }
+    if (cats.isEmpty()) return {};
+    return QJsonObject{{QStringLiteral("activeSet"), tree.value(QStringLiteral("activeSet")).toString().left(200)}, {QStringLiteral("categories"), cats}};
+}
+
+void BridgeService::loadCommandCache()
+{
+    m_commandCache = {};
+    QFile f(commandCachePath());
+    if (!f.exists() || !f.open(QIODevice::ReadOnly)) return;
+    const QJsonDocument doc = QJsonDocument::fromJson(f.readAll());
+    if (!doc.isObject()) return;
+    const QJsonObject all = doc.object();
+    int apps = 0;
+    for (auto it = all.begin(); it != all.end() && apps < kMaxEntries; ++it) {
+        if (it.key().isEmpty() || it.key().size() > kMaxName || !it.value().isObject()) continue;
+        const QJsonObject clean = sanitizeTreeJson(it.value().toObject());
+        if (clean.isEmpty()) continue;
+        m_commandCache.insert(it.key(), clean);
+        ++apps;
+    }
+}
+
+void BridgeService::saveCommandCache() const
+{
+    QDir().mkpath(QFileInfo(commandCachePath()).absolutePath());
+    QSaveFile f(commandCachePath());
+    if (!f.open(QIODevice::WriteOnly)) return;
+    f.write(QJsonDocument(m_commandCache).toJson(QJsonDocument::Compact));
+    f.commit();
+}
+
+void BridgeService::rememberCommands(const QString &application, const QJsonObject &tree)
+{
+    const QJsonObject clean = sanitizeTreeJson(tree);
+    if (application.isEmpty() || application.size() > kMaxName || clean.isEmpty() || m_commandCache.value(application).toObject() == clean) return;
+    if (!m_commandCache.contains(application) && m_commandCache.size() >= kMaxEntries) return;
+    m_commandCache.insert(application, clean);
+    saveCommandCache();
+    Q_EMIT changed();
+}
+
+bool BridgeService::setButton(const QString &application, const QString &context, int button, const CommandRef &command)
+{
+    if (!m_buttons.set(application, context, button, command)) return false;
+    if (m_server) m_server->setButtonBindings(m_buttons);
+    save();
+    Q_EMIT changed();
+    return true;
+}
+
+bool BridgeService::clearButton(const QString &application, const QString &context, int button)
+{
+    if (!m_buttons.clear(application, context, button)) return false;
+    if (m_server) m_server->setButtonBindings(m_buttons);
+    save();
+    Q_EMIT changed();
+    return true;
+}
+
 QStringList BridgeService::sanitizeOrigins(const QStringList &origins)
 {
     static const QRegularExpression valid(QStringLiteral("^https://([a-z0-9]([a-z0-9.-]*[a-z0-9])?)(:([0-9]{1,5}))?$"));
@@ -131,6 +209,8 @@ void BridgeService::load()
     m_origins = defaultOrigins();
     m_clients = defaultClients();
     m_feel = ViewMath::Feel{};
+    m_buttons = ButtonBindings();
+    loadCommandCache();
     QFile f(m_settingsPath);
     if (f.exists()) {
         QJsonParseError err;
@@ -145,6 +225,7 @@ void BridgeService::load()
             const QJsonObject feel = o.value(QStringLiteral("feel")).toObject();
             auto num = [&](const char *key) { const QJsonValue v = feel.value(QLatin1String(key)); return v.isDouble() ? v.toDouble() : 1.0; };
             m_feel = sanitizeFeel(ViewMath::Feel{num("pan"), num("turn"), num("zoom")});
+            m_buttons = ButtonBindings::fromJson(o.value(QStringLiteral("buttons")).toObject());
         }
     }
     if (m_enabled) startServer();
@@ -163,6 +244,7 @@ void BridgeService::save() const
                         {QStringLiteral("enabled"), m_enabled},
                         {QStringLiteral("allowedOrigins"), QJsonArray::fromStringList(m_origins)},
                         {QStringLiteral("allowedClients"), QJsonArray::fromStringList(m_clients)},
+                        {QStringLiteral("buttons"), m_buttons.toJson()},
                         {QStringLiteral("feel"), QJsonObject{{QStringLiteral("pan"), m_feel.pan}, {QStringLiteral("turn"), m_feel.turn}, {QStringLiteral("zoom"), m_feel.zoom}}}};
     f.write(QJsonDocument(o).toJson(QJsonDocument::Indented));
     if (!f.commit()) qWarning("bridge: cannot save %s: %s", qPrintable(m_settingsPath), qPrintable(f.errorString()));
@@ -213,9 +295,11 @@ void BridgeService::startServer()
     cfg.allowedOrigins = m_origins;
     cfg.allowedClients = m_clients;
     cfg.feel = m_feel;
+    cfg.buttons = m_buttons;
     auto server = std::make_unique<BridgeServer>(cfg);
     if (!server->start(&err)) return fail(err);
     connect(server.get(), &BridgeServer::clientsChanged, this, &BridgeService::changed);
+    connect(server.get(), &BridgeServer::commandsChanged, this, [this](const QString &app, const QJsonObject &tree) { rememberCommands(app, tree); });
     connect(server.get(), &BridgeServer::frameFinished, this, [](int ms, int events, bool ok) {
         qCDebug(bridgeLog, "frame %d ms, stood for %d puck report(s)%s", ms, events, ok ? "" : " (failed)");
     });

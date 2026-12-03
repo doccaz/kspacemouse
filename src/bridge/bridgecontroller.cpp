@@ -2,9 +2,13 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 #include "bridgecontroller.h"
 
+#include <QJsonDocument>
 #include <QJsonObject>
+#include <QLoggingCategory>
 #include <QPointer>
 #include <memory>
+
+Q_LOGGING_CATEGORY(commandsLog, "kspacemouse.bridge.commands")
 
 namespace {
 const QString kBase = QStringLiteral("wss://127.51.68.120/3dconnexion");
@@ -88,6 +92,11 @@ CallOutcome BridgeController::onUpdate(const QJsonArray &args)
 {
     // [controller topic, {focus: bool, commands: {...}, ...}]. Only focus matters for now.
     if (args.size() >= 2 && args.at(1).isObject()) {
+        if (args.at(1).toObject().contains(QStringLiteral("commands"))) {
+            const QJsonObject commands = args.at(1).toObject().value(QStringLiteral("commands")).toObject();
+            qCDebug(commandsLog, "commands: %s", QJsonDocument(commands).toJson(QJsonDocument::Compact).constData());
+            if (m_commands.apply(commands)) Q_EMIT commandsChanged();
+        }
         const QJsonValue focus = args.at(1).toObject().value(QStringLiteral("focus"));
         if (focus.isBool() && focus.toBool() != m_focused) {
             m_focused = focus.toBool();
@@ -130,12 +139,18 @@ void BridgeController::motion(const ViewMath::Motion &m)
     startMotion(m);
 }
 
-void BridgeController::button(int, bool pressed)
+void BridgeController::button(int id, bool pressed)
 {
     if (!pressed) return;
     if (!active()) {
         if (m_controllerCreated && !m_allowed.contains(m_clientName)) reportRefusal();
         return;
+    }
+    // A button the user tied to one of the page's commands runs that command; any other keeps resetting the view.
+    if (const auto binding = m_bindings.get(m_clientName, m_commands.activeSet(), id)) {
+        if (const Command *cmd = m_commands.find(binding->category, binding->baseId))
+            m_session->post(kTopicCurie, QStringLiteral("self:update"), {QStringLiteral("commands.activeCommand"), cmd->id});
+        return; // and if the command is no longer on offer, do nothing rather than something else
     }
     if (m_busy) {
         m_pendingButton = true;

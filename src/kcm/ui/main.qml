@@ -660,6 +660,7 @@ KCM.SimpleKCM {
             BridgePage {
                 objectName: "bridgePage"
                 daemon: kcm.daemon
+                buttonCount: root.model.numButtons > 0 ? root.model.numButtons : 2
             }
         }
     }
