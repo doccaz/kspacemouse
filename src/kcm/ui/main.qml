@@ -111,6 +111,8 @@ KCM.SimpleKCM {
         i18n("Decrease sensitivity"), i18n("Disable rotation"), i18n("Disable translation")
     ]
 
+    Component.onCompleted: tabs.currentIndex = kcm.startTab
+
     ViewNavigator {
         id: navigator
         objectName: "viewNavigator"

@@ -27,6 +27,7 @@
 #include <QSignalSpy>
 #include <QtMath>
 #include <QVector3D>
+#include <functional>
 #include <memory>
 #include <QTest>
 
@@ -38,7 +39,9 @@ struct FakeKcm : QObject
     Q_PROPERTY(SettingsModel *settings READ settings CONSTANT)
     Q_PROPERTY(ProfilesModel *profiles READ profiles CONSTANT)
     Q_PROPERTY(DaemonLink *daemon READ daemon CONSTANT)
+    Q_PROPERTY(int startTab READ startTab CONSTANT)
 public:
+    int startTab() const { return 0; }
     FakeKcm(SettingsModel *m, ProfilesModel *p, DaemonLink *d) : m_model(m), m_profiles(p), m_daemon(d) {}
     SettingsModel *settings() { return m_model; }
     ProfilesModel *profiles() { return m_profiles; }
@@ -973,6 +976,55 @@ private Q_SLOTS:
         save("tab-device");
         server.sendMotion(0, 0, 0, 0, 0, 0);
         QDBusConnection::sessionBus().unregisterService(svc);
+    }
+
+    /// A Texture whose sourceItem is a live QML item gets attached to the window by Qt Quick 3D; tearing the page down
+    /// destroys it after its window and crashes in QQuickItem::~QQuickItem (found in System Settings). The device model
+    /// must therefore use plain image textures only.
+    void no3DTextureUsesALiveItemAsItsSource()
+    {
+        auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
+        QVERIFY(tabs->setProperty("currentIndex", 5)); // the Device tab loads Device3D
+        auto *loader = byName("deviceLoader");
+        QTRY_VERIFY(loader->property("status").toInt() != 2);
+        if (loader->property("status").toInt() != 1) QSKIP("Qt Quick 3D is not usable in this environment");
+        auto *device = loader->property("item").value<QObject *>();
+        QVERIFY(device);
+        int textures = 0;
+        std::function<void(QObject *)> walk = [&](QObject *o) {
+            if (o->metaObject()->className() == QByteArray("QQuick3DTexture")) {
+                ++textures;
+                QVERIFY2(o->property("sourceItem").value<QObject *>() == nullptr, "a Texture uses a live item as its source");
+            }
+            for (QObject *c : o->children()) walk(c);
+        };
+        walk(device);
+        QVERIFY2(textures >= 1, "the lettering should be an image texture; none found");
+    }
+
+    /// Regression: leaving the module while a 3D view is showing used to crash in QQuickItem::~QQuickItem (a
+    /// texture's source item being destroyed after its window). Opens and tears down repeatedly, both with the
+    /// window first and with the QML tree first, as System Settings does. Meaningful on a real display
+    /// (QT_QPA_PLATFORM=wayland); on the offscreen software backend it only checks nothing breaks.
+    void tearingDownWhile3DViewsAreShownDoesNotCrash()
+    {
+        const int rounds = qEnvironmentVariableIntValue("KSM_TEARDOWN_ROUNDS") > 0 ? qEnvironmentVariableIntValue("KSM_TEARDOWN_ROUNDS") : 3;
+        for (int round = 0; round < rounds; ++round) {
+            for (int tab : {1, 5}) {            // 3D View (scene + small device) and Device (device model)
+                for (bool qmlFirst : {false, true}) {
+                    std::unique_ptr<QQuickView> v(makeView());
+                    QVERIFY(v);
+                    auto *tabs = v->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
+                    QVERIFY(tabs);
+                    tabs->setProperty("currentIndex", tab);
+                    QTest::qWait(600); // let the 3D parts load and render a few frames
+                    if (qmlFirst) delete v->rootObject();
+                    v.reset();
+                    QCoreApplication::sendPostedEvents(nullptr, QEvent::DeferredDelete);
+                }
+            }
+        }
+        QVERIFY(true);
     }
 
     void rendersScreenshotWhenAsked()

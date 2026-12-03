@@ -5,6 +5,14 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- **Crash when leaving the module while a 3D view was showing** (for example clicking another page in System Settings
+  while on the 3D View or Device tab). The "3Dconnexion" lettering on the 3D device model used a live QML item as a
+  texture; Qt Quick 3D attaches such an item to the window, and tearing the page down destroyed it after its window.
+  The lettering is now a plain image. The Device tab crashed on every close and the 3D View tab on most; both now
+  survive repeated opening and closing. `tools/stress-teardown.sh` reproduces this kind of crash, and
+  `KSPACEMOUSE_START_TAB` opens the module on a given tab for it.
+
 ### Changed
 - The 3D test view uses CAD's conventions, as in Onshape's default view: Z up (blue), X towards you and to the lower right
   (red), Y away to the upper right (green), seen from the isometric camera. The axis arrows are longer so none hides

@@ -57,10 +57,11 @@ View3D {
         }
     }
 
-    // Printed lettering, drawn by a 2D Text item used as a texture on a flat plane.
+    // Printed lettering: a flat plane with an image texture. (Not a live QML item as the texture source: Qt Quick 3D
+    // attaches such an item to the window, and tearing the page down destroys it too late and crashes.)
     component Decal: Model {
         id: decal
-        property string text
+        property url image
         property real size: 0.5       // text height in scene units
         property real aspect: 6       // plane width / height
         source: "#Rectangle"
@@ -68,19 +69,7 @@ View3D {
         materials: DefaultMaterial {
             lighting: DefaultMaterial.NoLighting
             blendMode: DefaultMaterial.SourceOver
-            diffuseMap: Texture {
-                sourceItem: Item {
-                    width: 64 * decal.aspect; height: 64
-                    Text {
-                        anchors.centerIn: parent
-                        text: decal.text
-                        color: "white"
-                        font.pixelSize: 44
-                        font.bold: true
-                        font.letterSpacing: 1
-                    }
-                }
-            }
+            diffuseMap: Texture { source: decal.image }
         }
     }
 
@@ -122,7 +111,7 @@ View3D {
     // "3Dconnexion" lettering on the front of the collar
     Decal {
         objectName: "logoDecal"
-        text: "3Dconnexion"
+        image: "lettering-3dconnexion.png"
         size: 0.36; aspect: 6
         position: Qt.vector3d(0, (shape.collarBottom + shape.puckBottom) / 2 - 0.05, shape.collarRadius(0.4) + 0.012)
         eulerRotation.x: -6 // follows the collar's slight taper
