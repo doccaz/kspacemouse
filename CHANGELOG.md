@@ -5,6 +5,10 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-03
+
+A fix for a crash in 0.1.0, plus a clearer 3D test view. Everyone on 0.1.0 should update.
+
 ### Fixed
 - **Crash when leaving the module while a 3D view was showing** (for example clicking another page in System Settings
   while on the 3D View or Device tab). The "3Dconnexion" lettering on the 3D device model used a live QML item as a
@@ -41,5 +45,6 @@ First release. It works on real hardware (a SpaceMouse Wireless over Bluetooth) 
 - The 3D test view moves the object in the camera's axes (push/pull is depth, with the sign that matches a real
   device), over a ground plane that never cuts through it.
 
-[Unreleased]: https://github.com/doccaz/kspacemouse/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/doccaz/kspacemouse/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/doccaz/kspacemouse/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/doccaz/kspacemouse/releases/tag/v0.1.0

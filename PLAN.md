@@ -6,7 +6,7 @@ On Linux the SpaceMouse stack is three disjoint pieces: `spacenavd` (userspace d
 Decisions (confirmed with user): keep `spacenavd` as the device/HID layer (libspnav 1.2 protocol, Blender/FreeCAD/etc. stay compatible); C++ / Qt6 / KF6; scope = full parity incl. radial menus + macros; user plugs hardware in at checkpoints, everything else tested against a fake spnav source.
 
 ## Status (updated 2026-12-02, evening)
-**Release:** v0.1.0 (first, 2026-12-02; signed tag and GitHub release). **Repo:** public, https://github.com/doccaz/kspacemouse (`origin/main`, HEAD `105583e`, everything committed and pushed; commits are GPG-signed, no Claude trailers). **Licence:** KDE's form — source `GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL`, CMake `BSD-3-Clause`, data/notes `CC0-1.0` (via `REUSE.toml`); `uvx reuse lint` passes. Made public on 2026-12-02 after a full-history scan (clean); commits carry the owner's git email by their choice.
+**Release:** v0.1.1 (2026-12-03; fixes a teardown crash in 0.1.0), after v0.1.0 (first, 2026-12-02); signed tags and GitHub releases. **Repo:** public, https://github.com/doccaz/kspacemouse (`origin/main`, HEAD `105583e`, everything committed and pushed; commits are GPG-signed, no Claude trailers). **Licence:** KDE's form — source `GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL`, CMake `BSD-3-Clause`, data/notes `CC0-1.0` (via `REUSE.toml`); `uvx reuse lint` passes. Made public on 2026-12-02 after a full-history scan (clean); commits carry the owner's git email by their choice.
 **Tests:** 14 QtTest binaries, all green: spnavclient, spnavconfig, daemoncore, daemondbus, settingsmodel, kcmqml (~40 cases, offscreen), profiles, profileapplier, profilesmodel, daemonlink, savecoordinator, kwintracker, trackerscript + the ECM appstream test. Every behaviour layer is mutation-checked (break the code, see a test fail). Run: `ctest --test-dir build` (kcmqml/daemondbus/daemonlink/savecoordinator need a session bus; ctest wraps them in `dbus-run-session`).
 **Verified on the real device (SpaceMouse Wireless over Bluetooth) by the user:** every KCM tab, live motion, the 3D view, saving to `/etc/spnavrc`, and per-application profiles end to end (focusing OrcaSlicer changes the live sensitivity and the tray label).
 
@@ -20,7 +20,7 @@ Decisions (confirmed with user): keep `spacenavd` as the device/HID layer (libsp
 | 5 Action engine + macros | **next** | See "Phase 5 plan" below |
 | 6 Radial menu | not started | |
 | 7 Onshape bridge | not started | |
-| 8 Packaging & polish | started | **Done:** install target (7 files under /usr), systemd user unit enabled with `systemctl --user enable --now`, `uninstall`, install-layout test, CI, README/docs, v0.1.0 release. **Open:** udev rule for the action engine, RPM (OBS), AppStream metadata, Overview/Bridge/About pages |
+| 8 Packaging & polish | started | **Done:** install target (7 files under /usr), systemd user unit enabled with `systemctl --user enable --now`, `uninstall`, install-layout test, CI, README/docs, v0.1.0 and v0.1.1 releases. **Open:** udev rule for the action engine, RPM (OBS), AppStream metadata, Overview/Bridge/About pages |
 
 **Deviations from the original plan (all intentional):**
 - Native Qt implementation of the spnav socket protocol instead of wrapping libspnav (blocking, fixed socket path, untestable against a fake).
