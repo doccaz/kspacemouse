@@ -8,7 +8,9 @@ add_library(kspacemouse_bridge STATIC
     wamp.h wamp.cpp
     wampsession.h wampsession.cpp
     viewmath.h viewmath.cpp
-    bridgecontroller.h bridgecontroller.cpp)
+    bridgecontroller.h bridgecontroller.cpp
+    bridgecertificate.h bridgecertificate.cpp
+    websockettransport.h bridgeserver.h bridgeserver.cpp)
 target_include_directories(kspacemouse_bridge PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
-target_link_libraries(kspacemouse_bridge PUBLIC Qt6::Core)
+target_link_libraries(kspacemouse_bridge PUBLIC Qt6::Core Qt6::Network Qt6::WebSockets)
 set_target_properties(kspacemouse_bridge PROPERTIES POSITION_INDEPENDENT_CODE ON)

@@ -83,6 +83,14 @@ add_executable(tst_bridgecontroller tst_bridgecontroller.cpp faketransport.h)
 target_link_libraries(tst_bridgecontroller PRIVATE kspacemouse_bridge Qt6::Test)
 add_test(NAME tst_bridgecontroller COMMAND tst_bridgecontroller)
 
+add_executable(tst_bridgecertificate tst_bridgecertificate.cpp)
+target_link_libraries(tst_bridgecertificate PRIVATE kspacemouse_bridge Qt6::Test)
+add_test(NAME tst_bridgecertificate COMMAND tst_bridgecertificate)
+
+add_executable(tst_bridgeserver tst_bridgeserver.cpp)
+target_link_libraries(tst_bridgeserver PRIVATE kspacemouse_bridge Qt6::Test)
+add_test(NAME tst_bridgeserver COMMAND tst_bridgeserver)
+
 add_executable(tst_kwintracker tst_kwintracker.cpp)
 target_link_libraries(tst_kwintracker PRIVATE kspacemouse_daemoncore Qt6::Test Qt6::DBus)
 if(DBUS_RUN_SESSION)

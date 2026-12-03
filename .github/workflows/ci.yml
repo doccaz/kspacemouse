@@ -22,7 +22,7 @@ jobs:
             git cmake ninja gcc-c++ pkgconf-pkg-config \
             kf6-extra-cmake-modules \
             qt6-base-devel qt6-declarative-devel qt6-declarative-imports qt6-quick3d-devel qt6-quick3d-imports \
-            qt6-tools-qdbus dbus-1-daemon dbus-1-tools libxkbcommon-devel \
+            qt6-tools-qdbus qt6-websockets-devel openssl dbus-1-daemon dbus-1-tools libxkbcommon-devel \
             kf6-kcmutils-devel kf6-kcmutils-imports kf6-kirigami-devel kf6-kirigami-imports \
             kf6-ki18n-devel kf6-ki18n-imports kf6-kcoreaddons-devel kf6-kcoreaddons-imports \
             kf6-kdbusaddons-devel kf6-knotifications-devel kf6-kstatusnotifieritem-devel \
