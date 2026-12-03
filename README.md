@@ -81,7 +81,8 @@ Browser-based CAD programs talk to a local "3Dconnexion service". kspacemouse in
    "KSpaceMouse bridge". The certificate was made on your computer (in `~/.local/share/kspacemouse/bridge`) and is only
    valid for the bridge's own address, `127.51.68.120`. Do this in each browser you use; some browsers ask again after a while.
 3. Reload your Onshape document, click in the model view and move the puck. Push and pull zoom, lift slides the view,
-   tilt and twist turn it. Any button resets to the front view.
+   tilt and twist turn it. A button resets to the front view, or runs an Onshape command of your choice (see the Bridge
+   tab, *What the buttons do*: for example, Sketch).
 
 Good to know:
 

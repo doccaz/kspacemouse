@@ -48,6 +48,13 @@ ColumnLayout {
         wrapMode: Text.WordWrap
         text: i18n("The web bridge lets CAD programs that run in your browser, such as Onshape, move their view with your 3D mouse. It is off until you turn it on, and it only talks to this computer.")
     }
+    Kirigami.InlineMessage {
+        objectName: "bridgeLiveNote"
+        Layout.fillWidth: true
+        visible: page.usable
+        type: Kirigami.MessageType.Information
+        text: i18n("Everything on this page takes effect immediately; it does not wait for Apply (Apply is for the other tabs).")
+    }
 
     RowLayout {
         spacing: Kirigami.Units.largeSpacing
@@ -285,6 +292,6 @@ ColumnLayout {
         Layout.preferredWidth: Kirigami.Units.gridUnit * 10
         wrapMode: Text.WordWrap
         opacity: 0.7
-        text: i18n("Changes on this page apply immediately. Pages from a website that is removed are disconnected.")
+        text: i18n("Pages from a website that is removed are disconnected at once.")
     }
 }

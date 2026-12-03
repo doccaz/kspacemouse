@@ -5,6 +5,16 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Puck buttons can run the web application's own commands.** Onshape (and other pages) register their commands; on the
+  Bridge tab, **What the buttons do**, pick the application, the context (Sketch, Part Studio, Assembly) and a command for
+  each button. Pressing it runs that command in the page, for example *Part Studio: Sketch* opens a new sketch. A button
+  with no command still resets the view. The lists are remembered, so you can set buttons up without the application open.
+  Checked by hand in Onshape. D-Bus: `BridgeCommands`, `BridgeButtonBindings`, `SetButtonBinding`, `ClearButtonBinding`.
+
+### Changed
+- The Bridge tab now says at the top that its changes take effect immediately and do not wait for Apply.
+
 ## [0.2.0] - 2026-12-03
 
 The web bridge: move the view in Onshape (and other browser CAD) with the puck, with no extra services or userscripts.

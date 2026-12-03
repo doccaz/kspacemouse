@@ -307,6 +307,18 @@ private Q_SLOTS:
         QVERIFY(!byName("bridgeSwitch")->property("enabled").toBool());
     }
 
+    void bridgeTabSaysAtTheTopThatItsChangesDoNotWaitForApply()
+    {
+        NEED_BUS();
+        QVERIFY(!byName("bridgeLiveNote")->property("visible").toBool()); // nothing to say without a daemon
+        auto rig = startBridgeDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->bridgeAvailable());
+        selectBridgeTab();
+        QTRY_VERIFY(byName("bridgeLiveNote")->property("visible").toBool());
+        QVERIFY(byName("bridgeLiveNote")->property("text").toString().contains(QStringLiteral("Apply")));
+    }
+
     void bridgeTabSaysSoWhenTheDaemonHasNoBridge()
     {
         NEED_BUS();
