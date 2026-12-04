@@ -6,6 +6,7 @@
 #include "wamp.h"
 #include "wampsession.h"
 
+#include <QJsonDocument>
 #include <QJsonObject>
 #include <QSignalSpy>
 #include <QTest>

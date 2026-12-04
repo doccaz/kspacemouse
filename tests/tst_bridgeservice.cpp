@@ -6,6 +6,7 @@
 #include "bridgetesthelpers.h"
 #include "daemoncore.h"
 
+#include <QJsonDocument>
 #include <QDir>
 #include <QFile>
 #include <QSignalSpy>

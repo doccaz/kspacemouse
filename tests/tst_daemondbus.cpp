@@ -8,6 +8,7 @@
 #include "profileapplier.h"
 #include "profileengine.h"
 
+#include <QJsonDocument>
 #include <QDBusConnection>
 #include <QDir>
 #include <QFile>
