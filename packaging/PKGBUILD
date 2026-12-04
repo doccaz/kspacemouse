@@ -1,6 +1,6 @@
 # SPDX-FileCopyrightText: 2026 Erico Mendonca
 # SPDX-License-Identifier: CC0-1.0
-# Maintainer: Erico Mendonca <noreply@example.invalid>
+# Maintainer: Erico Mendonca <erico.mendonca@gmail.com>
 pkgname=kspacemouse
 pkgver=0.4.0
 pkgrel=1

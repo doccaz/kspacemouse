@@ -1,7 +1,7 @@
 Source: kspacemouse
 Section: utils
 Priority: optional
-Maintainer: Erico Mendonca <noreply@example.invalid>
+Maintainer: Erico Mendonca <erico.mendonca@gmail.com>
 Build-Depends: debhelper-compat (= 13),
                cmake (>= 3.20),
                extra-cmake-modules,
