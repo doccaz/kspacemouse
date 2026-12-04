@@ -30,9 +30,10 @@ On Linux the SpaceMouse story is three separate pieces: a driver daemon (`spacen
 experience of the Windows 3Dconnexion driver, but done the Plasma way: a page in System Settings, a tray icon,
 settings that follow the application you are working in, and later radial menus, macros and a built-in Onshape bridge.
 
-> **Status: early (0.1).** The settings module, the daemon and the per-application profiles work, install with
-> `cmake --install`, and are tested on real hardware (a SpaceMouse Wireless over Bluetooth). Button actions, macros,
-> the radial menu, the Onshape bridge and distribution packages are still ahead; see the [roadmap](#roadmap).
+> **Status: early (0.4).** The settings module, the daemon, per-application profiles, button actions and macros, and the
+> Onshape bridge work, and are tested on real hardware (a SpaceMouse Wireless over Bluetooth). Packages for several
+> distributions build on the openSUSE Build Service (see [Installing](#installing-from-the-build-service)). The radial menu
+> is still ahead; see the [roadmap](#roadmap).
 
 ## What works today
 
@@ -44,7 +45,8 @@ settings that follow the application you are working in, and later radial menus,
   *before* you apply it.
 - 🪟 **Per-application profiles**: Blender gets one sensitivity, Orca Slicer another. A profile changes only the motion
   settings you tick while its application has focus, then puts everything back. "Use the Window I'm In…" picks the
-  application for you.
+  application for you, and "From template" starts a profile for Blender, Bambu Studio, OrcaSlicer or PrusaSlicer with
+  the tuning 3Dconnexion's own driver uses for them (Blender damps rotation; slicers zoom far less than they pan).
 - 🔘 **Buttons that do things on the desktop**: press a key combination, click, scroll, run a program or play a short
   macro, everywhere or only while a given application has focus. See [Making buttons do things](#making-buttons-do-things).
 - 🌐 **A web bridge for browser CAD**: move the view in **Onshape** with the puck, with no Python service, userscript or
@@ -61,7 +63,7 @@ settings that follow the application you are working in, and later radial menus,
   <tr>
     <td width="33%"><a href="docs/images/tab-test.png"><img src="docs/images/tab-test.png" alt="Test tab"></a><br><sub><b>Test</b>: six axes and the buttons, live</sub></td>
     <td width="33%"><a href="docs/images/tab-motion.png"><img src="docs/images/tab-motion.png" alt="Motion tab"></a><br><sub><b>Motion</b>: per-axis sensitivity, dead zone, invert, remap</sub></td>
-    <td width="33%"><a href="docs/images/tab-profiles.png"><img src="docs/images/tab-profiles.png" alt="Profiles tab"></a><br><sub><b>Profiles</b>: per-application overrides</sub></td>
+    <td width="33%"><a href="docs/images/tab-profiles.png"><img src="docs/images/tab-profiles.png" alt="Profiles tab"></a><br><sub><b>Profiles</b>: per-application motion and buttons, templates</sub></td>
   </tr>
   <tr>
     <td><a href="docs/images/tab-3d-view.png"><img src="docs/images/tab-3d-view.png" alt="3D View tab"></a><br><sub><b>3D View</b>: fly the test object</sub></td>
@@ -70,7 +72,7 @@ settings that follow the application you are working in, and later radial menus,
   </tr>
   <tr>
     <td><a href="docs/images/tab-bridge.png"><img src="docs/images/tab-bridge.png" alt="Bridge tab"></a><br><sub><b>Bridge</b>: browser CAD such as Onshape, allowed sites, speeds</sub></td>
-    <td></td>
+    <td><a href="docs/images/tab-actions.png"><img src="docs/images/tab-actions.png" alt="Actions tab"></a><br><sub><b>Actions</b>: keys, clicks, scrolling, commands and macros</sub></td>
     <td></td>
   </tr>
 </table>
@@ -219,13 +221,15 @@ QT_PLUGIN_PATH=$PWD/build/bin kcmshell6 kcm_kspacemouse         # the module, st
 
 - [x] Native spnav protocol client and typed configuration access
 - [x] Daemon with tray icon, notifications and D-Bus interface
-- [x] System Settings module: Test, 3D View, Motion, Buttons, Profiles, Device, Bridge
+- [x] System Settings module: Test, 3D View, Motion, Buttons, Profiles, Device, Bridge, Actions
 - [x] Per-application profiles with live motion overrides
-- [ ] Action engine and macros: key combinations, clicks, scrolling, commands, D-Bus calls, per-profile button actions
+- [x] Action engine and macros: key combinations, clicks, scrolling, commands, macros, per-profile button actions
+- [x] Profile templates for Blender and the common slicers
 - [ ] Radial menu driven by the puck
 - [x] Built-in web bridge for Onshape and other browser CAD (replacing the Python bridge and its userscript): works in Onshape and the DRIFT//LOCK game, off by default
 - [x] Install target, systemd user service, uninstall, CI
-- [ ] Overview and About pages; udev rule for the action engine; distribution packages (RPM first)
+- [x] udev rule for the action engine; packages on the openSUSE Build Service (openSUSE, Fedora, Debian, Ubuntu, Arch)
+- [ ] Overview and About pages
 
 Details and the reasoning behind each step are in [`PLAN.md`](PLAN.md).
 

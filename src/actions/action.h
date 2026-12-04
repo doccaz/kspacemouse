@@ -115,6 +115,7 @@ public:
     bool clear(int button);
     std::optional<ButtonOverride> get(int button) const;
     bool isEmpty() const { return m_map.empty(); }
+    int size() const { return int(m_map.size()); }
     bool operator==(const ButtonOverrides &o) const { return m_map == o.m_map; }
     /// {"0": {"type": "none"}, "1": {"type": "keys", ...}}
     QJsonObject toJson() const;

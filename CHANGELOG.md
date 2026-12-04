@@ -5,6 +5,24 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Profile templates.** *From template* on the Profiles tab starts a profile for Blender, Bambu Studio, OrcaSlicer or
+  PrusaSlicer with the application's window names and the motion tuning 3Dconnexion's own driver uses for it: Blender
+  damps rotation (x0.69), the slicers zoom far less than they pan (push/pull x0.13, x0.26 for PrusaSlicer). Adjust by feel.
+- **Packages on the openSUSE Build Service** (`home:emendonca:kspacemouse`): openSUSE Tumbleweed and Leap 16.0, Fedora 43
+  and 44, Debian 13, Ubuntu 25.10 and 26.04, and Arch, from one spec, one `debian/` and one `PKGBUILD` in `packaging/`;
+  AppStream metadata is installed.
+
+### Changed
+- The bridge reads `view.rotatable` with the other properties on every frame; a page that says its view cannot rotate is
+  only panned and zoomed. A page that does not know the property, or answers oddly, is treated as able to rotate.
+- The profile list counts a profile's button overrides among its changed settings (a profile that only changes buttons
+  used to show nothing).
+- The Actions tab's introduction describes all five kinds of action.
+
+### Fixed
+- Tests that used `QJsonDocument` without including it failed to build with Debian's Qt.
+
 ## [0.4.0] - 2026-12-04
 
 ### Added

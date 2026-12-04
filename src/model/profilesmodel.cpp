@@ -19,9 +19,10 @@ QHash<int, QByteArray> ProfilesModel::roleNames() const
     return {{IdRole, "id"}, {NameRole, "name"}, {SummaryRole, "summary"}};
 }
 
-static int overrideCount(const MotionOverrides &m)
+static int overrideCount(const Profile &p)
 {
-    return int(m.sensitivity.has_value()) + int(m.axisSensitivity.has_value()) + int(m.invert.has_value()) + int(m.swapYZ.has_value());
+    const MotionOverrides &m = p.motion;
+    return int(m.sensitivity.has_value()) + int(m.axisSensitivity.has_value()) + int(m.invert.has_value()) + int(m.swapYZ.has_value()) + p.buttons.size();
 }
 
 QVariant ProfilesModel::data(const QModelIndex &index, int role) const
@@ -36,7 +37,7 @@ QVariant ProfilesModel::data(const QModelIndex &index, int role) const
         QStringList match = p.appIds + p.classes;
         if (!p.titleRegex.isEmpty()) match << tr("title /%1/").arg(p.titleRegex);
         const QString what = match.isEmpty() ? tr("Matches nothing yet") : match.join(QStringLiteral(", "));
-        const int n = overrideCount(p.motion);
+        const int n = overrideCount(p);
         if (n == 0) return what;
         return n == 1 ? tr("%1 — 1 setting changed").arg(what) : tr("%1 — %2 settings changed").arg(what).arg(n);
     }

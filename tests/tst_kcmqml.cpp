@@ -1936,6 +1936,8 @@ private Q_SLOTS:
             Profile orca = mk("orca-slicer", "Orca Slicer", {QStringLiteral("orca-slicer")}, {QStringLiteral("orca-slicer")});
             orca.motion.sensitivity = 0.3;
             orca.motion.invert = std::array<bool, 6>{false, false, false, false, true, false};
+            orca.buttons.setAction(0, *Action::fromMacroText(QStringLiteral("ctrl+a; wait 100; a")));  // arrange the plate
+            orca.buttons.setAction(1, *Action::fromKeyText(QStringLiteral("ctrl+z"), false));
             Profile kicad = mk("kicad", "KiCad", {QStringLiteral("org.kicad.kicad")}, {});
             kicad.motion.axisSensitivity = std::array<double, 6>{0.6, 0.6, 0.6, 0.4, 0.4, 0.4};
             QString err;
@@ -2008,7 +2010,7 @@ private Q_SLOTS:
         save("tab-motion");
         shot("buttons", 3, 430);
         save("tab-buttons");
-        shot("profiles", 4, 1010);
+        shot("profiles", 4, 1290);
         save("tab-profiles");
         server.sendMotion(0, 0, 0, 90, 40, -60);
         shot("device", 5, 520);
@@ -2016,6 +2018,34 @@ private Q_SLOTS:
         shot("bridge", 6, 1040);
         save("tab-bridge");
         server.sendMotion(0, 0, 0, 0, 0, 0);
+
+        // Actions tab: buttons of a device with four buttons, none bound by spacenavd, one of each kind of action
+        for (auto &a : server.config.bnAction) a = 0;
+        for (auto &k : server.config.kbMap) k = 0;
+        server.config.nButtons = 4;
+        core->reconnect();
+        QTRY_VERIFY(core->hasDevice());
+        model->revert();
+        QTRY_VERIFY(model->keyMap().value(2).toInt() == 0);
+        struct NoSender : InputSender {
+            bool available() override { return true; }
+            QString error() const override { return {}; }
+            void press(int) override {}
+            void release(int) override {}
+        } quiet;
+        ActionEngine docActions(core, &quiet);
+        docActions.setSettingsPath(bridgeDir.filePath(QStringLiteral("actions.json")));
+        docDbus.setActionEngine(&docActions);
+        docActions.setAction(0, *Action::fromKeyText(QStringLiteral("ctrl+shift+z"), false));
+        docActions.setAction(1, *Action::fromJson(QJsonDocument::fromJson(R"({"type":"scroll","direction":"down","notches":3,"hold":true})").object()));
+        docActions.setAction(2, *Action::fromCommandText(QStringLiteral("notify-send \"Plate sliced\" \"Ready to print\"")));
+        docActions.setAction(3, *Action::fromMacroText(QStringLiteral("ctrl+a; wait 100; ctrl+c; click left")));
+        QTRY_VERIFY(daemonLink->actionsAvailable());
+        QTRY_COMPARE(daemonLink->buttonActions().size(), 4);
+        shot("actions", 7, 500);
+        QTest::qWait(400);
+        save("tab-actions");
+        docDbus.setActionEngine(nullptr);
         QDBusConnection::sessionBus().unregisterService(svc);
     }
 

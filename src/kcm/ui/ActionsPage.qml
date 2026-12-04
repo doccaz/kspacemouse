@@ -45,7 +45,7 @@ ColumnLayout {
         Layout.fillWidth: true
         Layout.preferredWidth: Kirigami.Units.gridUnit * 10
         wrapMode: Text.WordWrap
-        text: i18n("Make a button press keys or click the mouse anywhere on the desktop. A tap presses and releases when you push the button; Hold keeps the keys down for as long as you hold it. Changes take effect immediately.")
+        text: i18n("Make a button press keys, click, scroll, run a command or play a macro anywhere on the desktop. A tap does it once when you push the button; Hold keeps it going for as long as you hold the button. Changes take effect immediately.")
     }
 
     Repeater {

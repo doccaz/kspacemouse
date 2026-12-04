@@ -633,6 +633,26 @@ private Q_SLOTS:
         QVERIFY(!s1.contains(QLatin1Char('(')));
     }
 
+    void buttonOverridesCountAsChangedSettingsInTheSummary()
+    {
+        Profile onlyButtons = prof(QStringLiteral("a"), QStringLiteral("Slicer"), {QStringLiteral("slicer")});
+        onlyButtons.buttons.setNothing(0);
+        onlyButtons.buttons.setAction(1, *Action::fromKeyText(QStringLiteral("ctrl+z"), false));
+        onlyButtons.buttons.setAction(2, *Action::fromMacroText(QStringLiteral("a; wait 10; b")));
+        Profile both = prof(QStringLiteral("b"), QStringLiteral("Both"), {QStringLiteral("both")});
+        both.motion.sensitivity = 2.0;
+        both.buttons.setNothing(1);
+        seed({onlyButtons, both});
+        QVERIFY(m->load());
+        QVERIFY2(m->data(m->index(0), ProfilesModel::SummaryRole).toString().contains(QStringLiteral("3 settings changed")),
+                 qPrintable(m->data(m->index(0), ProfilesModel::SummaryRole).toString()));
+        QVERIFY(m->data(m->index(1), ProfilesModel::SummaryRole).toString().contains(QStringLiteral("2 settings changed"))); // 1 motion + 1 button
+        m->setCurrent(0);
+        m->clearButton(0);
+        m->clearButton(1);
+        QVERIFY(m->data(m->index(0), ProfilesModel::SummaryRole).toString().contains(QStringLiteral("1 setting changed")));
+    }
+
     void exposesNamesAndIdsForDropDowns()
     {
         seed({prof(QStringLiteral("a"), QStringLiteral("A")), prof(QStringLiteral("b"), QStringLiteral("B"))});
