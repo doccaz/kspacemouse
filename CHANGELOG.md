@@ -5,6 +5,8 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.5.0] - 2026-12-04
+
 ### Added
 - **Profile templates.** *From template* on the Profiles tab starts a profile for Blender, Bambu Studio, OrcaSlicer or
   PrusaSlicer with the application's window names and the motion tuning 3Dconnexion's own driver uses for it: Blender
@@ -149,7 +151,8 @@ First release. It works on real hardware (a SpaceMouse Wireless over Bluetooth) 
 - The 3D test view moves the object in the camera's axes (push/pull is depth, with the sign that matches a real
   device), over a ground plane that never cuts through it.
 
-[Unreleased]: https://github.com/doccaz/kspacemouse/compare/v0.4.0...HEAD
+[Unreleased]: https://github.com/doccaz/kspacemouse/compare/v0.5.0...HEAD
+[0.5.0]: https://github.com/doccaz/kspacemouse/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/doccaz/kspacemouse/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/doccaz/kspacemouse/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/doccaz/kspacemouse/compare/v0.1.1...v0.2.0

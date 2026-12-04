@@ -1,4 +1,12 @@
 -------------------------------------------------------------------
+Fri Dec  4 20:00:00 UTC 2026 - Erico Mendonca <erico.mendonca@gmail.com>
+
+- Update to 0.5.0:
+  * Profile templates for Blender, Bambu Studio, OrcaSlicer and PrusaSlicer
+  * The bridge honours view.rotatable
+  * Packages for Fedora, Debian, Ubuntu and Arch
+
+-------------------------------------------------------------------
 Fri Dec  4 18:00:00 UTC 2026 - KSpaceMouse contributors <erico.mendonca@gmail.com>
 
 - Update to 0.4.0:

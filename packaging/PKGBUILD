@@ -2,7 +2,7 @@
 # SPDX-License-Identifier: CC0-1.0
 # Maintainer: Erico Mendonca <erico.mendonca@gmail.com>
 pkgname=kspacemouse
-pkgver=0.4.0
+pkgver=0.5.0
 pkgrel=1
 pkgdesc='Plasma settings, tray and button actions for 3Dconnexion SpaceMouse'
 arch=(x86_64 aarch64)
