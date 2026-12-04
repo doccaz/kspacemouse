@@ -93,6 +93,27 @@ ColumnLayout {
         ColumnLayout {
             spacing: Kirigami.Units.smallSpacing
             QQC2.Button { objectName: "addProfileButton"; icon.name: "list-add"; text: i18n("Add"); Layout.fillWidth: true; onClicked: page.profiles.addProfile() }
+            QQC2.Button {
+                objectName: "templateProfileButton"
+                icon.name: "document-new-from-template"
+                text: i18n("From template")
+                Layout.fillWidth: true
+                onClicked: templateMenu.popup()
+                QQC2.Menu {
+                    id: templateMenu
+                    objectName: "templateMenu"
+                    Instantiator {
+                        model: page.profiles.templateNames()
+                        delegate: QQC2.MenuItem {
+                            objectName: "templateItem" + index
+                            text: modelData
+                            onTriggered: page.profiles.addFromTemplate(index)
+                        }
+                        onObjectAdded: (index, object) => templateMenu.insertItem(index, object)
+                        onObjectRemoved: (index, object) => templateMenu.removeItem(object)
+                    }
+                }
+            }
             QQC2.Button { objectName: "duplicateProfileButton"; icon.name: "edit-copy"; text: i18n("Duplicate"); Layout.fillWidth: true; enabled: page.hasCurrent; onClicked: page.profiles.duplicateCurrent() }
             QQC2.Button { objectName: "removeProfileButton"; icon.name: "list-remove"; text: i18n("Remove"); Layout.fillWidth: true; enabled: page.hasCurrent; onClicked: page.profiles.removeCurrent() }
             QQC2.Button { objectName: "moveUpButton"; icon.name: "go-up"; text: i18n("Move Up"); Layout.fillWidth: true; enabled: page.profiles.current > 0; onClicked: page.profiles.moveCurrent(-1) }

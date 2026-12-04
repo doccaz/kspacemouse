@@ -352,6 +352,32 @@ private Q_SLOTS:
         QTRY_COMPARE(profilesModel->buttons().value(QStringLiteral("2")).toMap().value(QStringLiteral("mouse")).toString(), QStringLiteral("middle"));
     }
 
+    void profilesTabTemplateMenuAddsAProfileForAKnownApplication()
+    {
+        selectProfilesTab();
+        const int before = profilesModel->rowCount();
+        auto *button = byName("templateProfileButton");
+        QVERIFY(button);
+        QVERIFY(button->property("enabled").toBool());
+        QVERIFY(button->property("visible").toBool());
+        // menu entries are not items of the page, so look through the QObject tree
+        auto *root = view->rootObject();
+        auto *menu = root->findChild<QObject *>(QStringLiteral("templateMenu"));
+        QVERIFY(menu);
+        QCOMPARE(menu->property("count").toInt(), profilesModel->templateNames().size()); // one entry per template
+        QQuickItem *item = nullptr;
+        QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(int, 0));
+        QVERIFY(item);
+        QCOMPARE(item->property("text").toString(), profilesModel->templateNames().first());
+        QQuickItem *last = nullptr;
+        QMetaObject::invokeMethod(menu, "itemAt", Q_RETURN_ARG(QQuickItem *, last), Q_ARG(int, profilesModel->templateNames().size() - 1));
+        QCOMPARE(last->property("text").toString(), profilesModel->templateNames().last());
+        QMetaObject::invokeMethod(last, "triggered"); // the last entry, so a wrong index shows
+        QTRY_COMPARE(profilesModel->rowCount(), before + 1);
+        QCOMPARE(profilesModel->currentName(), profilesModel->templateNames().last());
+        QVERIFY(profilesModel->overrideAxisSensitivity());
+    }
+
     void profilesTabScrollRunAndMacroEditTheProfile()
     {
         selectProfilesTab();

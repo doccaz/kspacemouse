@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 #include "profilesmodel.h"
+#include "profiletemplates.h"
 #include "profileengine.h"
 #include "profilestore.h"
 
@@ -147,6 +148,29 @@ int ProfilesModel::addProfile()
     Q_EMIT countChanged();
     m_current = row;
     Q_EMIT currentChanged();
+    Q_EMIT profileChanged();
+    updateDirty();
+    return row;
+}
+
+QStringList ProfilesModel::templateNames() const
+{
+    QStringList names;
+    for (const ProfileTemplate &t : profileTemplates()) names << t.name;
+    return names;
+}
+
+int ProfilesModel::addFromTemplate(int index)
+{
+    if (index < 0 || index >= profileTemplates().size()) return -1;
+    const ProfileTemplate &t = profileTemplates().at(index);
+    const int row = addProfile();
+    Profile &p = m_cur.profiles[row];
+    p.name = t.name;
+    p.appIds = t.appIds;
+    p.classes = t.classes;
+    p.motion.axisSensitivity = t.axisSensitivity;
+    Q_EMIT dataChanged(this->index(row), this->index(row));
     Q_EMIT profileChanged();
     updateDirty();
     return row;

@@ -86,6 +86,8 @@ public:
     Q_INVOKABLE bool save();   ///< validate and write; emits finished()
     Q_INVOKABLE void revert(); ///< drop edits, keeping the selection
     Q_INVOKABLE int addProfile();
+    Q_INVOKABLE QStringList templateNames() const; ///< starting points for known applications
+    Q_INVOKABLE int addFromTemplate(int index);    ///< a new, selected profile made from one; -1 if there is no such template
     Q_INVOKABLE void duplicateCurrent();
     Q_INVOKABLE void removeCurrent();
     Q_INVOKABLE void moveCurrent(int delta); ///< profiles are tried in order, first match wins

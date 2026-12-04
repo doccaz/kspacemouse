@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 // ProfilesModel: the editable list of per-application profiles behind the KCM's Profiles tab.
 #include "action.h"
+#include "profilematcher.h"
 #include "profilesmodel.h"
+#include "profiletemplates.h"
 #include "profilestore.h"
 
 #include <QAbstractItemModelTester>
@@ -69,6 +71,76 @@ private Q_SLOTS:
         QCOMPARE(m->defaultProfile(), QStringLiteral("b"));
         QCOMPARE(m->data(m->index(1), ProfilesModel::NameRole).toString(), QStringLiteral("FreeCAD"));
         QCOMPARE(m->data(m->index(0), ProfilesModel::IdRole).toString(), QStringLiteral("a"));
+    }
+
+    void templatesAreOfferedByNameAndEveryOneIsUsable()
+    {
+        const QStringList names = m->templateNames();
+        QVERIFY(names.contains(QStringLiteral("Blender")));
+        QVERIFY(names.contains(QStringLiteral("PrusaSlicer")));
+        QVERIFY(names.contains(QStringLiteral("Bambu Studio")));
+        QVERIFY(names.contains(QStringLiteral("OrcaSlicer")));
+        QCOMPARE(names.size(), QSet<QString>(names.begin(), names.end()).size()); // no name twice
+        for (const ProfileTemplate &t : profileTemplates()) {
+            QVERIFY2(!t.appIds.isEmpty() && !t.classes.isEmpty(), qPrintable(t.name));
+            for (double v : t.axisSensitivity) {
+                QVERIFY2(v > 0.0 && v <= 4.0, qPrintable(t.name)); // inside what the settings accept
+            }
+            // a window of the app finds the profile the template makes
+            ProfileSet set;
+            Profile p;
+            p.id = QStringLiteral("x");
+            p.name = t.name;
+            p.appIds = t.appIds;
+            p.classes = t.classes;
+            set.profiles.append(p);
+            QCOMPARE(matchProfile(set, WindowInfo{t.appIds.first(), QString(), QString()}), QStringLiteral("x"));
+            QCOMPARE(matchProfile(set, WindowInfo{QString(), t.classes.first(), QString()}), QStringLiteral("x"));
+        }
+    }
+
+    void aTemplateMakesASelectedProfileWithItsMotionAndRulesThatSavesAndReloads()
+    {
+        seed({prof(QStringLiteral("profile-1"), QStringLiteral("Old"))});
+        QVERIFY(m->load());
+        const int bi = m->templateNames().indexOf(QStringLiteral("Blender"));
+        const int si = m->templateNames().indexOf(QStringLiteral("PrusaSlicer"));
+        QVERIFY(bi >= 0 && si >= 0);
+        QCOMPARE(m->addFromTemplate(bi), 1);
+        QCOMPARE(m->current(), 1);
+        QCOMPARE(m->currentName(), QStringLiteral("Blender"));
+        QVERIFY(m->currentAppIds().contains(QStringLiteral("org.blender.Blender")));
+        QVERIFY(m->currentClasses().contains(QStringLiteral("blender")));
+        QVERIFY(m->overrideAxisSensitivity());
+        QVERIFY(!m->overrideSensitivity() && !m->overrideInvert() && !m->overrideSwapYZ()); // only what the template is about
+        QCOMPARE(m->axisSensitivity().at(0).toDouble(), 1.0);
+        QCOMPARE(m->axisSensitivity().at(3).toDouble(), 0.69); // Blender damps rotation
+        QVERIFY(m->isDirty());
+        QCOMPARE(m->addFromTemplate(si), 2);
+        QCOMPARE(m->axisSensitivity().at(2).toDouble(), 0.26); // slicers pan harder than they zoom
+        QVERIFY(m->save());
+        const ProfileSet s = onDisk();
+        QCOMPARE(s.profiles.size(), 3);
+        QCOMPARE(s.profiles[1].name, QStringLiteral("Blender"));
+        QVERIFY(s.profiles[1].motion.axisSensitivity.has_value());
+        QCOMPARE((*s.profiles[1].motion.axisSensitivity)[5], 0.69);
+        QVERIFY(s.profiles[1].classes.contains(QStringLiteral("blender")));
+        QVERIFY(s.profiles[2].classes.contains(QStringLiteral("prusa-slicer")));
+        QVERIFY(s.profiles[1].id != s.profiles[2].id);
+        QVERIFY(s.profiles[1].buttons.isEmpty()); // templates do not touch buttons
+        // the same template twice gives two independent, uniquely identified profiles
+        QCOMPARE(m->addFromTemplate(bi), 3);
+        QVERIFY(m->data(m->index(3), ProfilesModel::IdRole).toString() != m->data(m->index(1), ProfilesModel::IdRole).toString());
+    }
+
+    void aTemplateIndexOutOfRangeAddsNothing()
+    {
+        seed({prof(QStringLiteral("profile-1"), QStringLiteral("Old"))});
+        QVERIFY(m->load());
+        QCOMPARE(m->addFromTemplate(-1), -1);
+        QCOMPARE(m->addFromTemplate(999), -1);
+        QCOMPARE(m->rowCount(), 1);
+        QVERIFY(!m->isDirty());
     }
 
     void addingCreatesAUniqueSelectedProfileThatSavesAndReloads()
