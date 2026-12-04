@@ -5,7 +5,7 @@
         "Icon": "input-mouse",
         "License": "GPL-2.0-only",
         "Name": "3D Mouse",
-        "Version": "0.5.0",
+        "Version": "0.5.1",
         "Website": "https://github.com/doccaz/kspacemouse",
         "BugReportUrl": "https://github.com/doccaz/kspacemouse/issues"
     },

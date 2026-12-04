@@ -1,3 +1,9 @@
+kspacemouse (0.5.1-1) unstable; urgency=medium
+
+  * New upstream release: Overview tab, profile list counts button overrides.
+
+ -- Erico Mendonca <erico.mendonca@gmail.com>  Fri, 04 Dec 2026 22:00:00 +0000
+
 kspacemouse (0.5.0-1) unstable; urgency=medium
 
   * New upstream release: profile templates for Blender and slicers, the bridge

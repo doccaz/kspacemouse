@@ -5,6 +5,8 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.5.1] - 2026-12-04
+
 ### Added
 - **Overview tab**, now the first tab and the one the module opens on: whether the device is found, whether the tray daemon
   runs (with the command to start it when it does not), the active profile, what the browser bridge is doing, whether
@@ -158,7 +160,8 @@ First release. It works on real hardware (a SpaceMouse Wireless over Bluetooth) 
 - The 3D test view moves the object in the camera's axes (push/pull is depth, with the sign that matches a real
   device), over a ground plane that never cuts through it.
 
-[Unreleased]: https://github.com/doccaz/kspacemouse/compare/v0.5.0...HEAD
+[Unreleased]: https://github.com/doccaz/kspacemouse/compare/v0.5.1...HEAD
+[0.5.1]: https://github.com/doccaz/kspacemouse/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/doccaz/kspacemouse/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/doccaz/kspacemouse/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/doccaz/kspacemouse/compare/v0.2.0...v0.3.0
