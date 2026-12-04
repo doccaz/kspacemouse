@@ -15,6 +15,7 @@ public:
     QString error() const override { return m_error; }
     void press(int code) override { send(code, 1); }
     void release(int code) override { send(code, 0); }
+    void scroll(int horizontal, int vertical) override;
 
 private:
     bool open();

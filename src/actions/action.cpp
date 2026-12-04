@@ -4,7 +4,9 @@
 
 #include <QJsonArray>
 #include <QObject>
+#include <QRegularExpression>
 #include <QSet>
+#include <algorithm>
 #include <linux/input-event-codes.h>
 
 namespace {
@@ -94,10 +96,20 @@ QStringList KeyNames::allNames()
     return out;
 }
 
-bool Action::isValid() const
+namespace {
+const char *const kScrollNames[] = {"up", "down", "left", "right"};
+
+int scrollDirectionFor(const QString &name)
 {
-    if (type == Click) return findMouse(mouseButton) != nullptr;
-    if (keys.isEmpty() || keys.size() > maxKeys()) return false;
+    const QString n = name.trimmed().toLower();
+    for (int i = 0; i < 4; ++i)
+        if (n == QLatin1String(kScrollNames[i])) return i;
+    return -1;
+}
+
+bool validKeyList(const QList<int> &keys)
+{
+    if (keys.isEmpty() || keys.size() > Action::maxKeys()) return false;
     QSet<int> seen;
     for (int k : keys) {
         if (!findKey(k) || seen.contains(k)) return false;
@@ -106,18 +118,128 @@ bool Action::isValid() const
     return true;
 }
 
+bool validStep(const MacroStep &s)
+{
+    switch (s.kind) {
+    case MacroStep::KeyCombo: return validKeyList(s.keys);
+    case MacroStep::ClickStep: return findMouse(s.mouseButton) != nullptr;
+    case MacroStep::ScrollStep: return s.scrollDirection >= 0 && s.scrollDirection < 4 && s.notches >= 1 && s.notches <= Action::maxNotches();
+    case MacroStep::Wait: return s.ms >= 1 && s.ms <= Action::maxWaitMs();
+    }
+    return false;
+}
+
+QJsonArray keyNames(const QList<int> &keys)
+{
+    QJsonArray names;
+    for (int k : keys) names.append(KeyNames::nameFor(k));
+    return names;
+}
+
+/// Splits a command line: spaces separate words, double quotes group, a backslash escapes the next character.
+/// Returns false for an unclosed quote.
+bool tokenize(const QString &text, QStringList *words)
+{
+    QString cur;
+    bool inWord = false, quoted = false;
+    for (int i = 0; i < text.size(); ++i) {
+        const QChar ch = text.at(i);
+        if (ch == QLatin1Char('\\') && i + 1 < text.size()) {
+            cur.append(text.at(++i));
+            inWord = true;
+        } else if (ch == QLatin1Char('"')) {
+            quoted = !quoted;
+            inWord = true;
+        } else if (ch.isSpace() && !quoted) {
+            if (inWord) { words->append(cur); cur.clear(); inWord = false; }
+        } else {
+            cur.append(ch);
+            inWord = true;
+        }
+    }
+    if (quoted) return false;
+    if (inWord) words->append(cur);
+    return true;
+}
+
+QString quoteWord(const QString &w)
+{
+    if (!w.isEmpty() && !w.contains(QRegularExpression(QStringLiteral("[\\s\"\\\\]")))) return w;
+    QString out = w;
+    out.replace(QLatin1Char('\\'), QStringLiteral("\\\\")).replace(QLatin1Char('"'), QStringLiteral("\\\""));
+    return QLatin1Char('"') + out + QLatin1Char('"');
+}
+} // namespace
+
+bool Action::isValid() const
+{
+    switch (type) {
+    case Click: return findMouse(mouseButton) != nullptr;
+    case Scroll: return scrollDirection >= 0 && scrollDirection < 4 && notches >= 1 && notches <= maxNotches();
+    case Run: {
+        if (program.isEmpty() || program.size() > 500 || program.contains(QChar(0)) || args.size() > 32) return false;
+        for (const QString &a : args)
+            if (a.size() > 1000 || a.contains(QChar(0))) return false;
+        return true;
+    }
+    case Macro: {
+        if (hold || steps.isEmpty() || steps.size() > maxSteps()) return false;
+        int waited = 0;
+        for (const MacroStep &s : steps) {
+            if (!validStep(s)) return false;
+            if (s.kind == MacroStep::Wait) waited += s.ms;
+        }
+        return waited <= maxTotalWaitMs();
+    }
+    case Keys: return validKeyList(keys);
+    }
+    return false;
+}
+
 QJsonObject Action::toJson() const
 {
     QJsonObject o;
-    if (type == Click) {
+    switch (type) {
+    case Click: {
         o.insert(QStringLiteral("type"), QStringLiteral("click"));
         const Mouse *m = findMouse(mouseButton);
         o.insert(QStringLiteral("button"), m ? QString::fromLatin1(m->name) : QString());
-    } else {
+        break;
+    }
+    case Scroll:
+        o.insert(QStringLiteral("type"), QStringLiteral("scroll"));
+        o.insert(QStringLiteral("direction"), QString::fromLatin1(kScrollNames[std::clamp(scrollDirection, 0, 3)]));
+        if (notches != 1) o.insert(QStringLiteral("notches"), notches);
+        break;
+    case Run: {
+        o.insert(QStringLiteral("type"), QStringLiteral("run"));
+        o.insert(QStringLiteral("program"), program);
+        if (!args.isEmpty()) o.insert(QStringLiteral("args"), QJsonArray::fromStringList(args));
+        break;
+    }
+    case Macro: {
+        o.insert(QStringLiteral("type"), QStringLiteral("macro"));
+        QJsonArray list;
+        for (const MacroStep &s : steps) {
+            switch (s.kind) {
+            case MacroStep::KeyCombo: list.append(QJsonObject{{QStringLiteral("keys"), keyNames(s.keys)}}); break;
+            case MacroStep::ClickStep: list.append(QJsonObject{{QStringLiteral("click"), QString::fromLatin1(findMouse(s.mouseButton) ? findMouse(s.mouseButton)->name : "")}}); break;
+            case MacroStep::ScrollStep: {
+                QJsonObject st{{QStringLiteral("scroll"), QString::fromLatin1(kScrollNames[std::clamp(s.scrollDirection, 0, 3)])}};
+                if (s.notches != 1) st.insert(QStringLiteral("notches"), s.notches);
+                list.append(st);
+                break;
+            }
+            case MacroStep::Wait: list.append(QJsonObject{{QStringLiteral("wait"), s.ms}}); break;
+            }
+        }
+        o.insert(QStringLiteral("steps"), list);
+        break;
+    }
+    case Keys:
         o.insert(QStringLiteral("type"), QStringLiteral("keys"));
-        QJsonArray names;
-        for (int k : keys) names.append(KeyNames::nameFor(k));
-        o.insert(QStringLiteral("keys"), names);
+        o.insert(QStringLiteral("keys"), keyNames(keys));
+        break;
     }
     if (hold) o.insert(QStringLiteral("hold"), true);
     return o;
@@ -147,11 +269,199 @@ std::optional<Action> Action::fromJson(const QJsonObject &json)
         const Mouse *m = findMouse(json.value(QStringLiteral("button")).toString());
         if (!m) return std::nullopt;
         a.mouseButton = m->code;
+    } else if (type == QLatin1String("scroll")) {
+        a.type = Scroll;
+        if (!json.value(QStringLiteral("direction")).isString()) return std::nullopt;
+        a.scrollDirection = scrollDirectionFor(json.value(QStringLiteral("direction")).toString());
+        if (a.scrollDirection < 0) return std::nullopt;
+        if (json.contains(QStringLiteral("notches"))) {
+            if (!json.value(QStringLiteral("notches")).isDouble()) return std::nullopt;
+            a.notches = json.value(QStringLiteral("notches")).toInt(0);
+        }
+    } else if (type == QLatin1String("run")) {
+        a.type = Run;
+        if (!json.value(QStringLiteral("program")).isString()) return std::nullopt;
+        a.program = json.value(QStringLiteral("program")).toString();
+        if (json.contains(QStringLiteral("args"))) {
+            if (!json.value(QStringLiteral("args")).isArray()) return std::nullopt;
+            for (const QJsonValue &v : json.value(QStringLiteral("args")).toArray()) {
+                if (!v.isString()) return std::nullopt;
+                a.args.append(v.toString());
+            }
+        }
+    } else if (type == QLatin1String("macro")) {
+        a.type = Macro;
+        if (!json.value(QStringLiteral("steps")).isArray()) return std::nullopt;
+        for (const QJsonValue &v : json.value(QStringLiteral("steps")).toArray()) {
+            if (!v.isObject()) return std::nullopt;
+            const QJsonObject st = v.toObject();
+            MacroStep step;
+            if (st.contains(QStringLiteral("keys"))) {
+                step.kind = MacroStep::KeyCombo;
+                if (!st.value(QStringLiteral("keys")).isArray()) return std::nullopt;
+                for (const QJsonValue &k : st.value(QStringLiteral("keys")).toArray()) {
+                    if (!k.isString()) return std::nullopt;
+                    const int code = KeyNames::codeFor(k.toString());
+                    if (code == 0) return std::nullopt;
+                    step.keys.append(code);
+                }
+            } else if (st.contains(QStringLiteral("click"))) {
+                step.kind = MacroStep::ClickStep;
+                const Mouse *m = st.value(QStringLiteral("click")).isString() ? findMouse(st.value(QStringLiteral("click")).toString()) : nullptr;
+                if (!m) return std::nullopt;
+                step.mouseButton = m->code;
+            } else if (st.contains(QStringLiteral("scroll"))) {
+                step.kind = MacroStep::ScrollStep;
+                if (!st.value(QStringLiteral("scroll")).isString()) return std::nullopt;
+                step.scrollDirection = scrollDirectionFor(st.value(QStringLiteral("scroll")).toString());
+                if (step.scrollDirection < 0) return std::nullopt;
+                if (st.contains(QStringLiteral("notches"))) {
+                    if (!st.value(QStringLiteral("notches")).isDouble()) return std::nullopt;
+                    step.notches = st.value(QStringLiteral("notches")).toInt(0);
+                }
+            } else if (st.contains(QStringLiteral("wait"))) {
+                step.kind = MacroStep::Wait;
+                if (!st.value(QStringLiteral("wait")).isDouble()) return std::nullopt;
+                step.ms = st.value(QStringLiteral("wait")).toInt(0);
+            } else {
+                return std::nullopt;
+            }
+            a.steps.append(step);
+            if (a.steps.size() > maxSteps() + 1) return std::nullopt;
+        }
     } else {
         return std::nullopt;
     }
     if (!a.isValid()) return std::nullopt;
     return a;
+}
+
+QString Action::commandTextProblem(const QString &text)
+{
+    if (text.trimmed().isEmpty()) return QObject::tr("Type a command, for example firefox --new-window");
+    if (text.size() > 1000) return QObject::tr("That command is too long");
+    QStringList words;
+    if (!tokenize(text, &words)) return QObject::tr("A quote is not closed");
+    if (words.isEmpty()) return QObject::tr("Type a command, for example firefox --new-window");
+    if (words.size() > 33) return QObject::tr("At most 32 arguments");
+    return QString();
+}
+
+std::optional<Action> Action::fromCommandText(const QString &text)
+{
+    if (!commandTextProblem(text).isEmpty()) return std::nullopt;
+    QStringList words;
+    tokenize(text, &words);
+    Action a;
+    a.type = Run;
+    a.program = words.takeFirst();
+    a.args = words;
+    return a.isValid() ? std::optional<Action>(a) : std::nullopt;
+}
+
+QString Action::commandText() const
+{
+    if (type != Run) return QString();
+    QStringList parts{quoteWord(program)};
+    for (const QString &a : args) parts << quoteWord(a);
+    return parts.join(QLatin1Char(' '));
+}
+
+namespace {
+/// Parses one macro step typed as text; returns a problem text, or an empty string and fills \a out.
+QString parseMacroStep(const QString &raw, MacroStep *out)
+{
+    const QStringList words = raw.trimmed().toLower().split(QRegularExpression(QStringLiteral("\\s+")), Qt::SkipEmptyParts);
+    if (words.isEmpty()) return QObject::tr("A step is empty");
+    const QString head = words.first();
+    if (head == QLatin1String("wait")) {
+        bool ok = false;
+        const int ms = words.size() == 2 ? words.at(1).toInt(&ok) : 0;
+        if (!ok) return QObject::tr("wait needs a number of milliseconds, for example wait 200");
+        if (ms < 1 || ms > Action::maxWaitMs()) return QObject::tr("A wait is between 1 and %1 ms").arg(Action::maxWaitMs());
+        out->kind = MacroStep::Wait;
+        out->ms = ms;
+        return QString();
+    }
+    if (head == QLatin1String("click")) {
+        const Mouse *m = words.size() == 2 ? findMouse(words.at(1)) : nullptr;
+        if (!m) return QObject::tr("Unknown mouse button: %1 (use left, middle or right)").arg(words.size() > 1 ? words.at(1) : QString());
+        out->kind = MacroStep::ClickStep;
+        out->mouseButton = m->code;
+        return QString();
+    }
+    if (head == QLatin1String("scroll")) {
+        if (words.size() < 2 || words.size() > 3) return QObject::tr("scroll needs a direction, for example scroll down 2");
+        const int dir = scrollDirectionFor(words.at(1));
+        if (dir < 0) return QObject::tr("Unknown scroll direction: %1 (use up, down, left or right)").arg(words.at(1));
+        int notches = 1;
+        if (words.size() == 3) {
+            bool ok = false;
+            notches = words.at(2).toInt(&ok);
+            if (!ok || notches < 1 || notches > Action::maxNotches()) return QObject::tr("Scroll by 1 to %1 notches, not %2").arg(Action::maxNotches()).arg(words.at(2));
+        }
+        out->kind = MacroStep::ScrollStep;
+        out->scrollDirection = dir;
+        out->notches = notches;
+        return QString();
+    }
+    const QString problem = Action::keyTextProblem(raw);
+    if (!problem.isEmpty()) return problem;
+    out->kind = MacroStep::KeyCombo;
+    for (const QString &name : raw.split(QLatin1Char('+'))) out->keys.append(KeyNames::codeFor(name));
+    return QString();
+}
+} // namespace
+
+QString Action::macroTextProblem(const QString &text)
+{
+    if (text.trimmed().isEmpty()) return QObject::tr("Type a macro: steps separated by ;, for example ctrl+a; wait 100; ctrl+c");
+    const QStringList parts = text.split(QLatin1Char(';'));
+    if (parts.size() > maxSteps()) return QObject::tr("At most %1 steps").arg(maxSteps());
+    int waited = 0;
+    for (const QString &part : parts) {
+        MacroStep step;
+        const QString problem = parseMacroStep(part, &step);
+        if (!problem.isEmpty()) return problem;
+        if (step.kind == MacroStep::Wait) waited += step.ms;
+    }
+    if (waited > maxTotalWaitMs()) return QObject::tr("The waits add up to too long (at most %1 ms in total)").arg(maxTotalWaitMs());
+    return QString();
+}
+
+std::optional<Action> Action::fromMacroText(const QString &text)
+{
+    if (!macroTextProblem(text).isEmpty()) return std::nullopt;
+    Action a;
+    a.type = Macro;
+    for (const QString &part : text.split(QLatin1Char(';'))) {
+        MacroStep step;
+        parseMacroStep(part, &step);
+        a.steps.append(step);
+    }
+    return a.isValid() ? std::optional<Action>(a) : std::nullopt;
+}
+
+QString Action::macroText() const
+{
+    if (type != Macro) return QString();
+    QStringList parts;
+    for (const MacroStep &s : steps) {
+        switch (s.kind) {
+        case MacroStep::KeyCombo: {
+            QStringList names;
+            for (int k : s.keys) names << KeyNames::nameFor(k);
+            parts << names.join(QLatin1Char('+'));
+            break;
+        }
+        case MacroStep::ClickStep: parts << QStringLiteral("click ") + QString::fromLatin1(findMouse(s.mouseButton) ? findMouse(s.mouseButton)->name : "?"); break;
+        case MacroStep::ScrollStep:
+            parts << QStringLiteral("scroll ") + QString::fromLatin1(kScrollNames[std::clamp(s.scrollDirection, 0, 3)]) + (s.notches != 1 ? QStringLiteral(" ") + QString::number(s.notches) : QString());
+            break;
+        case MacroStep::Wait: parts << QStringLiteral("wait ") + QString::number(s.ms); break;
+        }
+    }
+    return parts.join(QStringLiteral("; "));
 }
 
 QString Action::keyTextProblem(const QString &text)
@@ -192,13 +502,23 @@ QString Action::keyText() const
 QString Action::summary() const
 {
     QString text;
-    if (type == Click) {
+    switch (type) {
+    case Click: {
         const Mouse *m = findMouse(mouseButton);
         text = (m ? QString::fromLatin1(m->display) : QStringLiteral("?")) + QStringLiteral(" click");
-    } else {
+        break;
+    }
+    case Scroll:
+        text = QStringLiteral("Scroll ") + QString::fromLatin1(kScrollNames[std::clamp(scrollDirection, 0, 3)]) + (notches != 1 ? QStringLiteral(" x") + QString::number(notches) : QString());
+        break;
+    case Run: text = QStringLiteral("Run ") + program; break;
+    case Macro: return QStringLiteral("Macro: ") + macroText();
+    case Keys: {
         QStringList parts;
         for (int k : keys) parts << KeyNames::displayFor(k);
         text = parts.join(QLatin1Char('+'));
+        break;
+    }
     }
     return hold ? QStringLiteral("Hold ") + text : text;
 }

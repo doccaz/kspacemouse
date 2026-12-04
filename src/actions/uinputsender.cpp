@@ -49,6 +49,7 @@ bool UInputSender::open()
         if (ioctl(m_fd, UI_SET_KEYBIT, KeyNames::codeFor(name)) < 0) return fail("key bit");
     for (int b : {BTN_LEFT, BTN_RIGHT, BTN_MIDDLE})
         if (ioctl(m_fd, UI_SET_KEYBIT, b) < 0) return fail("button bit");
+    if (ioctl(m_fd, UI_SET_EVBIT, EV_REL) < 0 || ioctl(m_fd, UI_SET_RELBIT, REL_WHEEL) < 0 || ioctl(m_fd, UI_SET_RELBIT, REL_HWHEEL) < 0) return fail("wheel");
     uinput_setup setup{};
     setup.id.bustype = BUS_VIRTUAL;
     setup.id.vendor = 0x1209;  // the "pid.codes" open-source test vendor id
@@ -73,4 +74,18 @@ void UInputSender::send(int code, int value)
     ev[1].code = SYN_REPORT;
     ev[1].value = 0;
     if (::write(m_fd, ev, sizeof(ev)) < 0) m_error = QObject::tr("Cannot send input: %1").arg(QString::fromLocal8Bit(std::strerror(errno)));
+}
+
+void UInputSender::scroll(int horizontal, int vertical)
+{
+    if (!available()) return;
+    input_event ev[3]{};
+    int n = 0;
+    if (vertical != 0) { ev[n].type = EV_REL; ev[n].code = REL_WHEEL; ev[n].value = vertical; ++n; }
+    if (horizontal != 0) { ev[n].type = EV_REL; ev[n].code = REL_HWHEEL; ev[n].value = horizontal; ++n; }
+    if (n == 0) return;
+    ev[n].type = EV_SYN;
+    ev[n].code = SYN_REPORT;
+    ++n;
+    if (::write(m_fd, ev, sizeof(input_event) * size_t(n)) < 0) m_error = QObject::tr("Cannot send input: %1").arg(QString::fromLocal8Bit(std::strerror(errno)));
 }

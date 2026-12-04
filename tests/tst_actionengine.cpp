@@ -25,6 +25,8 @@ struct FakeSender : InputSender {
     QString error() const override { return up ? QString() : why; }
     void press(int code) override { events.append({code, true}); }
     void release(int code) override { events.append({code, false}); }
+    QList<std::pair<int, int>> scrolls; ///< (horizontal, vertical) notches
+    void scroll(int horizontal, int vertical) override { scrolls.append({horizontal, vertical}); }
     /// What is down right now (presses minus releases).
     QSet<int> down() const
     {
@@ -43,6 +45,16 @@ static Action keys(std::initializer_list<int> codes, bool hold = false)
     a.hold = hold;
     return a;
 }
+static Action scrollAction(int direction, int notches = 1, bool hold = false)
+{
+    Action a;
+    a.type = Action::Scroll;
+    a.scrollDirection = direction;
+    a.notches = notches;
+    a.hold = hold;
+    return a;
+}
+
 static Action click(int button, bool hold = false)
 {
     Action a;
@@ -61,6 +73,8 @@ class TstActionEngine : public QObject
     FakeSender sender;
     ActionEngine *engine = nullptr;
     bool bridgeOwns = false;
+    QList<std::pair<QString, QStringList>> launched;
+    bool launchSucceeds = true;
     ButtonOverrides profile;   ///< what the (pretend) active profile says
     bool haveProfile = false;
 
@@ -90,6 +104,8 @@ private Q_SLOTS:
         bridgeOwns = false;
         profile = ButtonOverrides();
         haveProfile = false;
+        launched.clear();
+        launchSucceeds = true;
         engine = new ActionEngine(core, &sender, this);
         engine->setSettingsPath(dir.filePath(QStringLiteral("actions.json")));
         engine->setBridgeOwnsButtons([this] { return bridgeOwns; });
@@ -231,6 +247,201 @@ private Q_SLOTS:
         server.sendRawButton(0, true);
         QTest::qWait(100);
         QVERIFY(sender.events.isEmpty());
+    }
+
+    // ---- scrolling ----
+    void aScrollTapScrollsOnceInTheRightDirection()
+    {
+        connectCore();
+        engine->setAction(0, scrollAction(Action::ScrollDown, 3));
+        engine->setAction(1, scrollAction(Action::ScrollUp));
+        engine->setAction(2, scrollAction(Action::ScrollRight, 2));
+        engine->setAction(3, scrollAction(Action::ScrollLeft));
+        press(0); release(0);
+        QCOMPARE(sender.scrolls, (QList<std::pair<int, int>>{{0, -3}}));
+        press(1); release(1);
+        QCOMPARE(sender.scrolls.last(), (std::pair<int, int>{0, 1}));
+        press(2); release(2);
+        QCOMPARE(sender.scrolls.last(), (std::pair<int, int>{2, 0}));
+        press(3); release(3);
+        QCOMPARE(sender.scrolls.last(), (std::pair<int, int>{-1, 0}));
+        QCOMPARE(sender.scrolls.size(), 4);
+        QVERIFY(sender.events.isEmpty()); // scrolling presses no keys
+    }
+
+    void aScrollHoldKeepsScrollingUntilTheButtonComesUp()
+    {
+        connectCore();
+        engine->setScrollRepeatInterval(15);
+        engine->setAction(0, scrollAction(Action::ScrollDown, 1, true));
+        press(0);
+        QCOMPARE(sender.scrolls.size(), 1);           // at once
+        QTRY_VERIFY_WITH_TIMEOUT(sender.scrolls.size() >= 4, 1000); // and again while held
+        release(0);
+        const int n = sender.scrolls.size();
+        QTest::qWait(100);
+        QCOMPARE(sender.scrolls.size(), n);           // stopped
+    }
+
+    void aScrollHoldStopsWhenThingsGoWrong()
+    {
+        connectCore();
+        engine->setScrollRepeatInterval(15);
+        engine->setAction(0, scrollAction(Action::ScrollUp, 1, true));
+        for (int reason = 0; reason < 3; ++reason) {
+            press(0);
+            QTRY_VERIFY_WITH_TIMEOUT(sender.scrolls.size() >= 2, 500);
+            if (reason == 0) core->setPaused(true);
+            if (reason == 1) engine->profileChanged();
+            if (reason == 2) engine->clearAction(0);
+            const int n = sender.scrolls.size();
+            QTest::qWait(80);
+            QCOMPARE(sender.scrolls.size(), n);
+            if (reason == 0) core->setPaused(false);
+            if (reason == 2) break;
+            sender.scrolls.clear();
+        }
+    }
+
+    // ---- running a program ----
+    void useLauncher()
+    {
+        engine->setLauncher([this](const QString &program, const QStringList &args) {
+            launched.append({program, args});
+            return launchSucceeds;
+        });
+    }
+
+    void aRunActionLaunchesTheProgramWithItsArgumentsAndNoShell()
+    {
+        connectCore();
+        useLauncher();
+        engine->setAction(0, *Action::fromCommandText(QStringLiteral("notify-send \"two words\" $HOME; ls")));
+        press(0);
+        QCOMPARE(launched.size(), 1);
+        QCOMPARE(launched.at(0).first, QStringLiteral("notify-send"));
+        QCOMPARE(launched.at(0).second, (QStringList{QStringLiteral("two words"), QStringLiteral("$HOME;"), QStringLiteral("ls")})); // taken literally
+        release(0);
+        QCOMPARE(launched.size(), 1);                 // only on the press
+        QVERIFY(sender.events.isEmpty());              // and it needs no input device
+    }
+
+    void aRunActionThatCannotStartIsReportedAndRecovers()
+    {
+        connectCore();
+        useLauncher();
+        engine->setAction(0, *Action::fromCommandText(QStringLiteral("/no/such/program")));
+        launchSucceeds = false;
+        QSignalSpy changed(engine, &ActionEngine::changed);
+        press(0);
+        QVERIFY(engine->error().contains(QStringLiteral("/no/such/program")));
+        QVERIFY(changed.count() >= 1);
+        release(0);
+        launchSucceeds = true;
+        press(0);
+        QVERIFY(engine->error().isEmpty());
+    }
+
+    void aRunActionObeysTheSameRulesAsTheOthers()
+    {
+        server.config.bnAction[1] = int(SpnavConfig::ActionSensInc);
+        connectCore();
+        useLauncher();
+        engine->setAction(0, *Action::fromCommandText(QStringLiteral("a")));
+        engine->setAction(1, *Action::fromCommandText(QStringLiteral("b")));
+        bridgeOwns = true;
+        press(0);
+        QVERIFY(launched.isEmpty());          // a driven page owns the buttons
+        bridgeOwns = false;
+        press(1);
+        QVERIFY(launched.isEmpty());          // spacenavd binds it itself
+        press(0);
+        QCOMPARE(launched.size(), 1);
+    }
+
+    // ---- macros ----
+    void aMacroPlaysItsStepsInOrderWithItsPauses()
+    {
+        connectCore();
+        engine->setAction(0, *Action::fromMacroText(QStringLiteral("ctrl+a; wait 40; click left; scroll down 2; f5")));
+        QElapsedTimer clock;
+        clock.start();
+        press(0);
+        // the first step goes out at once, then the pause, then the rest
+        QCOMPARE(sender.events.mid(0, 4), (Events{{KEY_LEFTCTRL, true}, {KEY_A, true}, {KEY_A, false}, {KEY_LEFTCTRL, false}}));
+        QVERIFY(!sender.events.contains({BTN_LEFT, true}));
+        QTRY_VERIFY_WITH_TIMEOUT(sender.events.contains({KEY_F5, false}), 2000);
+        QVERIFY2(clock.elapsed() >= 35, "the pause was skipped");
+        QCOMPARE(sender.events.mid(4), (Events{{BTN_LEFT, true}, {BTN_LEFT, false}, {KEY_F5, true}, {KEY_F5, false}}));
+        QCOMPARE(sender.scrolls, (QList<std::pair<int, int>>{{0, -2}}));
+        QVERIFY(sender.down().isEmpty());
+    }
+
+    void aMacroReallyWaitsForTheTimeItWasToldTo()
+    {
+        connectCore();
+        engine->setAction(0, *Action::fromMacroText(QStringLiteral("a; wait 250; b")));
+        press(0);
+        QTest::qWait(120);
+        QVERIFY2(!sender.events.contains({KEY_B, true}), "the second step came before the pause was over");
+        QTRY_VERIFY_WITH_TIMEOUT(sender.events.contains({KEY_B, true}), 1500);
+    }
+
+    void aMacroRunsOnceNoMatterHowManyTimesTheButtonIsPressedMeanwhile()
+    {
+        connectCore();
+        engine->setAction(0, *Action::fromMacroText(QStringLiteral("a; wait 60; b")));
+        press(0);
+        release(0);
+        press(0);                // while it is still waiting
+        release(0);
+        QTRY_VERIFY_WITH_TIMEOUT(sender.events.contains({KEY_B, false}), 2000);
+        QTest::qWait(100);
+        QCOMPARE(sender.events.count({KEY_A, true}), 1);
+        QCOMPARE(sender.events.count({KEY_B, true}), 1);
+        press(0);                // once it has finished it can run again
+        QTRY_COMPARE_WITH_TIMEOUT(sender.events.count({KEY_A, true}), 2, 500);
+    }
+
+    void aMacroStopsWhenThingsGoWrong()
+    {
+        connectCore();
+        engine->setAction(0, *Action::fromMacroText(QStringLiteral("a; wait 80; b")));
+        for (int reason = 0; reason < 4; ++reason) {
+            sender.events.clear();
+            press(0);
+            QCOMPARE(sender.events.count({KEY_A, true}), 1);
+            if (reason == 0) core->setPaused(true);
+            if (reason == 1) engine->profileChanged();
+            if (reason == 2) engine->releaseAll();
+            if (reason == 3) { engine->setAction(1, *Action::fromKeyText(QStringLiteral("c"), false)); } // any configuration change
+            QTest::qWait(150);
+            QVERIFY2(!sender.events.contains({KEY_B, true}), qPrintable(QStringLiteral("macro went on after reason %1").arg(reason)));
+            if (reason == 0) core->setPaused(false);
+            release(0);
+        }
+    }
+
+    void aMacroStopsWhenTheEngineGoesAway()
+    {
+        connectCore();
+        engine->setAction(0, *Action::fromMacroText(QStringLiteral("a; wait 60; b")));
+        press(0);
+        delete engine;
+        engine = nullptr;
+        QTest::qWait(150);
+        QVERIFY(!sender.events.contains({KEY_B, true})); // no timer outlived it
+    }
+
+    void aMacroWithoutAWorkingSenderDoesNothingAndSaysWhy()
+    {
+        sender.up = false;
+        connectCore();
+        engine->setAction(0, *Action::fromMacroText(QStringLiteral("a; wait 20; b")));
+        press(0);
+        QTest::qWait(80);
+        QVERIFY(sender.events.isEmpty());
+        QVERIFY(engine->error().contains(QStringLiteral("uinput")));
     }
 
     // ---- per-application actions ----

@@ -205,6 +205,176 @@ private Q_SLOTS:
         QCOMPARE(click.keyText(), QString()); // only key combos have key text
     }
 
+    // ---- scrolling ----
+    void aScrollParsesAndRoundTrips()
+    {
+        const auto a = Action::fromJson(QJsonDocument::fromJson("{\"type\":\"scroll\",\"direction\":\"down\",\"notches\":3,\"hold\":true}").object());
+        QVERIFY(a);
+        QCOMPARE(a->type, Action::Scroll);
+        QCOMPARE(a->scrollDirection, int(Action::ScrollDown));
+        QCOMPARE(a->notches, 3);
+        QVERIFY(a->hold);
+        QVERIFY(*Action::fromJson(a->toJson()) == *a);
+        const auto d = Action::fromJson(QJsonDocument::fromJson("{\"type\":\"scroll\",\"direction\":\"left\"}").object());
+        QCOMPARE(d->notches, 1); // one notch unless said otherwise
+        QCOMPARE(d->summary(), QStringLiteral("Scroll left"));
+        QCOMPARE(a->summary(), QStringLiteral("Hold Scroll down x3"));
+    }
+
+    void badScrollsAreRefused_data()
+    {
+        QTest::addColumn<QByteArray>("json");
+        QTest::newRow("no direction") << QByteArray("{\"type\":\"scroll\"}");
+        QTest::newRow("unknown direction") << QByteArray("{\"type\":\"scroll\",\"direction\":\"sideways\"}");
+        QTest::newRow("zero notches") << QByteArray("{\"type\":\"scroll\",\"direction\":\"up\",\"notches\":0}");
+        QTest::newRow("too many notches") << QByteArray("{\"type\":\"scroll\",\"direction\":\"up\",\"notches\":99}");
+        QTest::newRow("notches not a number") << QByteArray("{\"type\":\"scroll\",\"direction\":\"up\",\"notches\":\"3\"}");
+    }
+    void badScrollsAreRefused()
+    {
+        QFETCH(QByteArray, json);
+        QVERIFY(!Action::fromJson(QJsonDocument::fromJson(json).object()));
+    }
+
+    // ---- running a command ----
+    void aCommandParsesFromTextWithQuotesAndRoundTrips()
+    {
+        const auto a = Action::fromCommandText(QStringLiteral("/usr/bin/notify-send \"Hello there\" body"));
+        QVERIFY(a);
+        QCOMPARE(a->type, Action::Run);
+        QCOMPARE(a->program, QStringLiteral("/usr/bin/notify-send"));
+        QCOMPARE(a->args, (QStringList{QStringLiteral("Hello there"), QStringLiteral("body")}));
+        QCOMPARE(a->commandText(), QStringLiteral("/usr/bin/notify-send \"Hello there\" body"));
+        QVERIFY(*Action::fromJson(a->toJson()) == *a);
+        QCOMPARE(a->summary(), QStringLiteral("Run /usr/bin/notify-send"));
+        // a command is never run through a shell, so shell syntax is just text for the program
+        const auto b = Action::fromCommandText(QStringLiteral("echo a | b; rm -rf x"));
+        QCOMPARE(b->program, QStringLiteral("echo"));
+        QCOMPARE(b->args.size(), 6);
+    }
+
+    void badCommandsAreRefusedWithAReason_data()
+    {
+        QTest::addColumn<QString>("text");
+        QTest::newRow("empty") << "";
+        QTest::newRow("spaces") << "   ";
+        QTest::newRow("unterminated quote") << "foo \"bar";
+        QTest::newRow("too long") << QString(2000, QLatin1Char('x'));
+        QTest::newRow("too many arguments") << QString(QStringLiteral("a ")).repeated(40);
+    }
+    void badCommandsAreRefusedWithAReason()
+    {
+        QFETCH(QString, text);
+        QVERIFY(!Action::fromCommandText(text));
+        QVERIFY(!Action::commandTextProblem(text).isEmpty());
+    }
+
+    void validCommandsHaveNoProblem()
+    {
+        QVERIFY(Action::commandTextProblem(QStringLiteral("firefox --new-window")).isEmpty());
+    }
+
+    void commandJsonIsValidated()
+    {
+        QVERIFY(!Action::fromJson(QJsonDocument::fromJson("{\"type\":\"run\"}").object()));
+        QVERIFY(!Action::fromJson(QJsonDocument::fromJson("{\"type\":\"run\",\"program\":\"\"}").object()));
+        QVERIFY(!Action::fromJson(QJsonDocument::fromJson("{\"type\":\"run\",\"program\":\"x\",\"args\":\"y\"}").object()));
+        QVERIFY(!Action::fromJson(QJsonDocument::fromJson("{\"type\":\"run\",\"program\":\"x\",\"args\":[1]}").object()));
+        QJsonArray many;
+        for (int i = 0; i < 40; ++i) many.append(QStringLiteral("a"));
+        QVERIFY(!Action::fromJson(QJsonObject{{QStringLiteral("type"), QStringLiteral("run")}, {QStringLiteral("program"), QStringLiteral("x")}, {QStringLiteral("args"), many}}));
+        QVERIFY(Action::fromJson(QJsonDocument::fromJson("{\"type\":\"run\",\"program\":\"x\"}").object())); // no args is fine
+        QVERIFY(!Action::fromJson(QJsonObject{{QStringLiteral("type"), QStringLiteral("run")}, {QStringLiteral("program"), QStringLiteral("x")},
+                                              {QStringLiteral("args"), QJsonArray{QString(1001, QLatin1Char('z'))}}})); // an absurdly long argument
+        QVERIFY(!Action::fromJson(QJsonObject{{QStringLiteral("type"), QStringLiteral("run")}, {QStringLiteral("program"), QString(501, QLatin1Char('p'))}}));
+    }
+
+    // ---- macros: a short sequence ----
+    void aMacroParsesFromText()
+    {
+        const auto a = Action::fromMacroText(QStringLiteral("ctrl+a; wait 100; click left; scroll down 2; f5"));
+        QVERIFY(a);
+        QCOMPARE(a->type, Action::Macro);
+        QCOMPARE(a->steps.size(), 5);
+        QCOMPARE(a->steps.at(0).kind, MacroStep::KeyCombo);
+        QCOMPARE(a->steps.at(0).keys, (QList<int>{KEY_LEFTCTRL, KEY_A}));
+        QCOMPARE(a->steps.at(1).kind, MacroStep::Wait);
+        QCOMPARE(a->steps.at(1).ms, 100);
+        QCOMPARE(a->steps.at(2).kind, MacroStep::ClickStep);
+        QCOMPARE(a->steps.at(2).mouseButton, int(BTN_LEFT));
+        QCOMPARE(a->steps.at(3).kind, MacroStep::ScrollStep);
+        QCOMPARE(a->steps.at(3).scrollDirection, int(Action::ScrollDown));
+        QCOMPARE(a->steps.at(3).notches, 2);
+        QCOMPARE(a->steps.at(4).keys, QList<int>{KEY_F5});
+        QCOMPARE(a->macroText(), QStringLiteral("ctrl+a; wait 100; click left; scroll down 2; f5"));
+        QVERIFY(*Action::fromJson(a->toJson()) == *a);
+        QCOMPARE(a->summary(), QStringLiteral("Macro: ctrl+a; wait 100; click left; scroll down 2; f5"));
+    }
+
+    void macroTextToleratesSpacingAndCase()
+    {
+        const auto a = Action::fromMacroText(QStringLiteral("  CTRL+A ;WAIT   50;  Click   Right  "));
+        QVERIFY(a);
+        QCOMPARE(a->steps.size(), 3);
+        QCOMPARE(a->steps.at(1).ms, 50);
+        QCOMPARE(a->steps.at(2).mouseButton, int(BTN_RIGHT));
+    }
+
+    void badMacroTextComesWithAReason_data()
+    {
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<QString>("mention");
+        QTest::newRow("empty") << "" << "macro";
+        QTest::newRow("empty step") << "ctrl+a;;f5" << "empty";
+        QTest::newRow("unknown key") << "ctrl+a; ctrl+banana" << "banana";
+        QTest::newRow("wait without a number") << "wait" << "wait";
+        QTest::newRow("wait not a number") << "wait soon" << "wait";
+        QTest::newRow("wait zero") << "wait 0" << "wait";
+        QTest::newRow("wait too long") << "wait 99999" << "wait";
+        QTest::newRow("unknown mouse button") << "click side" << "side";
+        QTest::newRow("unknown scroll direction") << "scroll sideways" << "sideways";
+        QTest::newRow("scroll without a direction") << "scroll" << "direction";
+        QTest::newRow("scroll with too many words") << "scroll up 2 3" << "direction";
+        QTest::newRow("too many notches") << "scroll up 99" << "99";
+        QTest::newRow("too many steps") << QString(QStringLiteral("a; ")).repeated(40) << "32";
+        QTest::newRow("too much waiting") << "wait 5000; wait 5000; wait 5000; wait 5000" << "long";
+    }
+    void badMacroTextComesWithAReason()
+    {
+        QFETCH(QString, text);
+        QFETCH(QString, mention);
+        QVERIFY(!Action::fromMacroText(text));
+        const QString why = Action::macroTextProblem(text);
+        QVERIFY2(!why.isEmpty(), "a bad macro must come with a reason");
+        QVERIFY2(why.contains(mention, Qt::CaseInsensitive), qPrintable(why));
+    }
+
+    void aMacroCannotBeHeld()
+    {
+        QVERIFY(!Action::fromJson(QJsonDocument::fromJson("{\"type\":\"macro\",\"hold\":true,\"steps\":[{\"keys\":[\"a\"]}]}").object()));
+        QVERIFY(Action::fromJson(QJsonDocument::fromJson("{\"type\":\"macro\",\"steps\":[{\"keys\":[\"a\"]}]}").object()));
+    }
+
+    void macroJsonIsValidated()
+    {
+        QVERIFY(!Action::fromJson(QJsonDocument::fromJson("{\"type\":\"macro\"}").object()));
+        QVERIFY(!Action::fromJson(QJsonDocument::fromJson("{\"type\":\"macro\",\"steps\":[]}").object()));
+        QVERIFY(!Action::fromJson(QJsonDocument::fromJson("{\"type\":\"macro\",\"steps\":[5]}").object()));
+        QVERIFY(!Action::fromJson(QJsonDocument::fromJson("{\"type\":\"macro\",\"steps\":[{\"nope\":1}]}").object()));
+        QVERIFY(!Action::fromJson(QJsonDocument::fromJson("{\"type\":\"macro\",\"steps\":[{\"wait\":0}]}").object()));
+        QVERIFY(!Action::fromJson(QJsonDocument::fromJson("{\"type\":\"macro\",\"steps\":[{\"keys\":[\"banana\"]}]}").object()));
+        // the same limits as the typed form, for macros that come from a file
+        QVERIFY(!Action::fromJson(QJsonDocument::fromJson("{\"type\":\"macro\",\"steps\":[{\"scroll\":\"up\",\"notches\":99}]}").object()));
+        QVERIFY(!Action::fromJson(QJsonDocument::fromJson("{\"type\":\"macro\",\"steps\":[{\"scroll\":\"up\",\"notches\":0}]}").object()));
+        QVERIFY(!Action::fromJson(QJsonDocument::fromJson("{\"type\":\"macro\",\"steps\":[{\"wait\":99999}]}").object()));
+        QVERIFY(!Action::fromJson(QJsonDocument::fromJson("{\"type\":\"macro\",\"steps\":[{\"wait\":5001}]}").object())); // one wait over its own limit, though the total is fine
+        QVERIFY(!Action::fromJson(QJsonDocument::fromJson("{\"type\":\"macro\",\"steps\":[{\"wait\":5000},{\"wait\":5000},{\"wait\":5000},{\"wait\":5000}]}").object()));
+        QVERIFY(Action::fromJson(QJsonDocument::fromJson("{\"type\":\"macro\",\"steps\":[{\"wait\":5000},{\"wait\":5000},{\"wait\":5000}]}").object())); // 15 s is the most
+        QJsonArray many;
+        for (int i = 0; i < 40; ++i) many.append(QJsonObject{{QStringLiteral("keys"), QJsonArray{QStringLiteral("a")}}});
+        QVERIFY(!Action::fromJson(QJsonObject{{QStringLiteral("type"), QStringLiteral("macro")}, {QStringLiteral("steps"), many}}));
+    }
+
     // ---- which action each button runs ----
     void actionsAreKeptPerButtonAndValidated()
     {

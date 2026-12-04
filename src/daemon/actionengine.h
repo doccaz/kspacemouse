@@ -7,6 +7,7 @@
 
 #include <QHash>
 #include <QObject>
+#include <QTimer>
 #include <QSet>
 #include <functional>
 
@@ -37,6 +38,12 @@ public:
     /// Call when the active profile changes: whatever is held was meant for the old application and is released.
     void profileChanged() { releaseAll(); }
 
+    /// How programs are started (a Run action). The default starts them detached, with no shell; tests replace it.
+    using Launcher = std::function<bool(const QString &program, const QStringList &args)>;
+    void setLauncher(Launcher launcher) { m_launcher = std::move(launcher); }
+    /// How often a held scroll action repeats, in milliseconds.
+    void setScrollRepeatInterval(int ms) { m_scrollTimer.setInterval(ms); }
+
     const ActionBindings &bindings() const { return m_bindings; }
     bool setAction(int button, const Action &action); ///< saved at once; false if invalid or unchanged
     bool clearAction(int button);
@@ -54,6 +61,11 @@ Q_SIGNALS:
 private:
     void onRawButton(int button, bool pressed);
     void reloadSpacenavdBindings();
+    void tap(const Action &action);
+    void scrollOnce(const Action &action);
+    void startMacro(const Action &action);
+    void continueMacro();
+    void abortMacro();
     void down(int code);
     void up(int code);
     void save() const;
@@ -66,6 +78,15 @@ private:
     QSet<int> m_spacenavdBound;
     QHash<int, Action> m_held;   ///< button -> the hold action it is keeping down
     QHash<int, int> m_downCount; ///< key code -> how many held actions need it down
+    QHash<int, Action> m_scrolling; ///< button -> the scroll it repeats while held
+    QTimer m_scrollTimer;
+    Launcher m_launcher;
+    struct MacroRun {
+        Action action;
+        int next = 0;
+    };
+    std::optional<MacroRun> m_macro;
+    QTimer m_macroTimer;
     QString m_settingsPath, m_error;
     bool m_boundKnown = false;
     int m_generation = 0;
