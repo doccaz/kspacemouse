@@ -333,8 +333,8 @@ private Q_SLOTS:
         handshake();
         const Motion m{40, -30, 20, 120, -80, 10};
         c->motion(m);
-        // the three reads leave together, not one after another
-        QCOMPARE(t->sent.size(), 3);
+        // the four reads (model, perspective, view and rotatable) leave together, not one after another
+        QCOMPARE(t->sent.size(), 4);
         b.settle();
         // motion=true, then the frame inside a transaction (perspective: view.extents is left alone)
         QCOMPARE(b.sequence(), (QStringList{QStringLiteral("motion"), QStringLiteral("begin"), QStringLiteral("view.affine"), QStringLiteral("end")}));
@@ -588,9 +588,9 @@ private Q_SLOTS:
     {
         handshake();
         c->motion(Motion{0, 0, 0, 10, 0, 0}); // starts a frame, reads are out
-        QCOMPARE(t->sent.size(), 3);
+        QCOMPARE(t->sent.size(), 4);
         for (int i = 1; i <= 50; ++i) c->motion(Motion{0, 0, 0, double(i), 0, 0}); // 50 more while we wait
-        QCOMPARE(t->sent.size(), 3);                                               // nothing extra went out
+        QCOMPARE(t->sent.size(), 4);                                               // nothing extra went out
         b.settle();
         // exactly two frames ran: the first and one carrying the last value (50)
         QCOMPARE(b.writeCount(QStringLiteral("view.affine")), 2);
@@ -730,6 +730,65 @@ private Q_SLOTS:
         QCOMPARE(b.writes.size(), 0);
     }
 
+    void aPageThatSaysItsViewCannotRotateIsOnlyPannedAndZoomed()
+    {
+        handshake();
+        b.props[QStringLiteral("view.rotatable")] = false;
+        c->motion(Motion{100, 0, 50, 200, 150, 120}); // slide and tilt/twist/roll
+        b.settle();
+        const Mat4 now = *matFromJson(b.lastWrite(QStringLiteral("view.affine")));
+        // the camera still turned not at all: its 3x3 stays the identity
+        for (int r = 0; r < 3; ++r)
+            for (int col = 0; col < 3; ++col) QVERIFY2(std::abs(now[r * 4 + col] - (r == col ? 1.0 : 0.0)) < 1e-9, "the view rotated");
+        // but it did move
+        QVERIFY(std::abs(now[12]) > 1e-6 || std::abs(now[13]) > 1e-6 || std::abs(now[14]) > 1e-6);
+    }
+
+    void aRotatableViewStillRotates()
+    {
+        handshake();
+        b.props[QStringLiteral("view.rotatable")] = true;
+        c->motion(Motion{0, 0, 0, 200, 0, 0});
+        b.settle();
+        const Mat4 now = *matFromJson(b.lastWrite(QStringLiteral("view.affine")));
+        QVERIFY(std::abs(now[5] - 1.0) > 1e-6 || std::abs(now[6]) > 1e-6); // the camera tilted
+    }
+
+    void aPageThatDoesNotKnowRotatableOrAnswersOddlyStillRotatesAndIsNotFailed()
+    {
+        handshake();
+        QSignalSpy failed(c, &BridgeController::frameFailed);
+        // (the default fake page does not know the property: it answers with an error)
+        c->motion(Motion{0, 0, 0, 200, 0, 0});
+        b.settle();
+        QCOMPARE(failed.count(), 0);
+        const Mat4 first = *matFromJson(b.lastWrite(QStringLiteral("view.affine")));
+        QVERIFY(std::abs(first[5] - 1.0) > 1e-6 || std::abs(first[6]) > 1e-6);
+        b.props[QStringLiteral("view.rotatable")] = QStringLiteral("yes"); // not a boolean
+        c->motion(Motion{0, 0, 0, 200, 0, 0});
+        b.settle();
+        QCOMPARE(failed.count(), 0);
+        QCOMPARE(b.writeCount(QStringLiteral("view.affine")), 2);
+        const Mat4 second = *matFromJson(b.lastWrite(QStringLiteral("view.affine")));
+        QVERIFY(second != first); // still turning
+    }
+
+    void theRotatableAnswerIsReadAgainOnEveryFrameSoThePageCanChangeItsMind()
+    {
+        handshake();
+        b.props[QStringLiteral("view.rotatable")] = false;
+        c->motion(Motion{0, 0, 0, 200, 0, 0});
+        b.settle();
+        const Mat4 flat = *matFromJson(b.lastWrite(QStringLiteral("view.affine")));
+        QVERIFY(std::abs(flat[5] - 1.0) < 1e-9);
+        b.props[QStringLiteral("view.rotatable")] = true;
+        c->motion(Motion{0, 0, 0, 200, 0, 0});
+        b.settle();
+        const Mat4 turned = *matFromJson(b.lastWrite(QStringLiteral("view.affine")));
+        QVERIFY(std::abs(turned[5] - 1.0) > 1e-6 || std::abs(turned[6]) > 1e-6);
+        QCOMPARE(b.reads.count(QStringLiteral("view.rotatable")), 2);
+    }
+
     void aMissingPerspectiveAnswerIsNotGuessed()
     {
         handshake();
@@ -762,7 +821,7 @@ private Q_SLOTS:
         QVERIFY(!c->active());
         QCOMPARE(failed.count(), 0); // a closed browser is not a failed frame
         c->motion(Motion{0, 0, 0, 20, 0, 0}); // nobody home: no crash, nothing sent
-        QCOMPARE(t->sent.size(), 3);
+        QCOMPARE(t->sent.size(), 4);
     }
 
     // ---- rest ----

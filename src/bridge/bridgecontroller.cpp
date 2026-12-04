@@ -159,7 +159,7 @@ void BridgeController::button(int id, bool pressed)
     startButton();
 }
 
-void BridgeController::readMany(const QStringList &props, std::function<void(bool, const Values &, const QString &)> done)
+void BridgeController::readMany(const QStringList &props, std::function<void(bool, const Values &, const QString &)> done, const QStringList &optional)
 {
     struct State {
         Values values;
@@ -172,8 +172,16 @@ void BridgeController::readMany(const QStringList &props, std::function<void(boo
     st->done = std::move(done);
     QPointer<BridgeController> self(this);
     for (const QString &prop : props) {
-        m_session->rpc(kTopicCurie, QStringLiteral("self:read"), {prop}, [st, prop, self](const RpcResult &r) {
+        const bool mayFail = optional.contains(prop);
+        m_session->rpc(kTopicCurie, QStringLiteral("self:read"), {prop}, [st, prop, self, mayFail](const RpcResult &r) {
             if (st->finished || !self) return;
+            if (!r.ok && mayFail && r.errorUri != QStringLiteral("closed")) {
+                if (--st->outstanding == 0) {
+                    st->finished = true;
+                    st->done(true, st->values, {});
+                }
+                return;
+            }
             if (!r.ok) {
                 st->finished = true;
                 st->done(false, {}, r.errorUri == QStringLiteral("closed") ? QStringLiteral("closed") : QStringLiteral("%1: %2").arg(prop, r.description));
@@ -220,10 +228,14 @@ void BridgeController::startMotion(const ViewMath::Motion &m)
     const double dt = m_moving ? (now - m_lastUpdateMs) / 1000.0 : 1.0 / 60.0;
     m_lastUpdateMs = now;
     QPointer<BridgeController> self(this);
-    readMany({QStringLiteral("model.extents"), QStringLiteral("view.perspective"), QStringLiteral("view.affine")},
+    readMany({QStringLiteral("model.extents"), QStringLiteral("view.perspective"), QStringLiteral("view.affine"), QStringLiteral("view.rotatable")},
              [this, self, m, dt](bool ok, const Values &v, const QString &why) {
                  if (!self) return;
                  if (!ok) return finish(false, why);
+                 // A page that says its view cannot rotate (a 2D-style view) is only panned and zoomed; one that says
+                 // nothing, or something odd, is treated as able to rotate.
+                 const QJsonValue rot = v.value(QStringLiteral("view.rotatable"));
+                 m_rotatable = !rot.isBool() || rot.toBool();
                  const auto model = extentsFromJson(v.value(QStringLiteral("model.extents")));
                  const auto view = matFromJson(v.value(QStringLiteral("view.affine")));
                  if (!model || !view || !v.value(QStringLiteral("view.perspective")).isBool()) return finish(false, tr("The browser sent a view we cannot use"));
@@ -233,7 +245,9 @@ void BridgeController::startMotion(const ViewMath::Motion &m)
                  const Layout seen = detectLayout(*view);
                  if (seen != Layout::Unknown) m_layout = seen;
 
-                 auto send = [this, self, m, dt, model = *model, view = *view, layout = m_layout, feel = m_feel](const std::optional<Extents> &visible) {
+                 Motion step = m;
+                 if (!m_rotatable) step.pitch = step.yaw = step.roll = 0;
+                 auto send = [this, self, m = step, dt, model = *model, view = *view, layout = m_layout, feel = m_feel](const std::optional<Extents> &visible) {
                      if (!self) return;
                      if (!m_moving) writeMany({{QStringLiteral("motion"), true}});
                      m_moving = true;
@@ -252,7 +266,8 @@ void BridgeController::startMotion(const ViewMath::Motion &m)
                      if (!visible) return finish(false, ok ? tr("The browser sent view extents we cannot use") : why);
                      send(visible);
                  });
-             });
+             },
+             {QStringLiteral("view.rotatable")});
 }
 
 void BridgeController::reportRest()

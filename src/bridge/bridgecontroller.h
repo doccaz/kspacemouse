@@ -68,7 +68,9 @@ Q_SIGNALS:
 
 private:
     using Values = QHash<QString, QJsonValue>;
-    void readMany(const QStringList &props, std::function<void(bool ok, const Values &, const QString &why)> done);
+    /// Reads properties together. A property in \a optional that the page cannot answer is left out of the result instead of failing the read.
+    void readMany(const QStringList &props, std::function<void(bool ok, const Values &, const QString &why)> done, const QStringList &optional = {});
+    bool m_rotatable = true; ///< the page's own say on whether its view can rotate (when it says)
     void writeMany(const QList<std::pair<QString, QJsonValue>> &writes);
     /// The writes of one update, bracketed by a transaction so the page applies them together.
     void writeTransaction(const QList<std::pair<QString, QJsonValue>> &writes);
