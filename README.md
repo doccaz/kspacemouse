@@ -78,7 +78,7 @@ settings that follow the application you are working in, and later radial menus,
 ## Installing from the build service
 
 Packages are built on the [openSUSE Build Service](https://build.opensuse.org/project/show/home:emendonca:kspacemouse)
-for Tumbleweed, Leap 16.0 and Fedora (43, 44). On openSUSE:
+for Tumbleweed, Leap 16.0, Fedora (43, 44), Debian 13, Ubuntu (25.10, 26.04) and Arch. On openSUSE:
 
 ```
 sudo zypper addrepo https://download.opensuse.org/repositories/home:/emendonca:/kspacemouse/openSUSE_Tumbleweed/home:emendonca:kspacemouse.repo
@@ -87,6 +87,15 @@ sudo zypper refresh && sudo zypper install kspacemouse
 
 Use `openSUSE_Leap_16.0` instead of `openSUSE_Tumbleweed` on Leap. spacenavd is installed as a dependency; start it with
 `sudo systemctl enable --now spacenavd`.
+
+Fedora (`Fedora_43`, `Fedora_44`): `sudo dnf config-manager addrepo --from-repofile=https://download.opensuse.org/repositories/home:/emendonca:/kspacemouse/Fedora_44/home:emendonca:kspacemouse.repo`, then `sudo dnf install kspacemouse`.
+
+Debian 13 and Ubuntu (`Debian_13`, `xUbuntu_25.10`, `xUbuntu_26.04`): add the repository key and source from
+`https://download.opensuse.org/repositories/home:/emendonca:/kspacemouse/<name>/` (`Release.key`), then `sudo apt install kspacemouse`.
+
+Arch: the `Arch_Extra` repository at the same address works as a pacman repository; spacenavd is in the AUR.
+
+The Debian, Ubuntu and Arch packages build on OBS but have not been installed and tried on those systems yet; reports are welcome.
 
 ## Making buttons do things
 
