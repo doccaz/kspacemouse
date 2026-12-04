@@ -99,6 +99,10 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/org.kde.kspacemo
 %{_datadir}/knotifications6/kspacemouse.notifyrc
 %{_datadir}/kspacemouse/
 %{_datadir}/metainfo/org.kde.kspacemouse.metainfo.xml
-%{_kf6_plugindir}/plasma/kcms/systemsettings/kcm_kspacemouse.so
+%if 0%{?suse_version}
+%{_libdir}/qt6/plugins/plasma/kcms/systemsettings/kcm_kspacemouse.so
+%else
+%{_libdir}/qt6/plugins/kf6/plasma/kcms/systemsettings/kcm_kspacemouse.so
+%endif
 
 
