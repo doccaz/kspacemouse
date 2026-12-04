@@ -85,8 +85,9 @@ Order: capture Onshape's real tree (raise the trace's 400-char limit or dump it)
 Scope: per-button actions (key combo, mouse click, scroll, run command, D-Bus call, KWin/global shortcut, macro = sequence with delays, built-in sensitivity actions), profile overrides of button actions, then a "Plasma navigation" profile for the puck. Logic tested against a fake `InputSender`; the real uinput path checked on the device with `libinput debug-events`. Button presses come from raw button events. **HW checkpoint 2** after the engine works.
 
 **Known limits to remember:**
-- Per-button key sending is still spacenavd's own X11 keysym emulation (one key per button) until the action engine replaces it.
-- Profiles override motion settings only (no button actions yet).
+- Button actions come from the action engine (uinput); spacenavd's own X11 keysym binding on the Buttons tab still exists and wins for buttons it binds.
+- Profiles override motion settings and button actions (global actions can be switched off per application with "Nothing").
+- Phase 5 is not released yet (CHANGELOG "Unreleased"); not tried with real uinput on other desktops than this Plasma/Wayland machine.
 - Installed by hand with `sudo cmake --install` (no package yet); the daemon runs as a systemd user service.
 - `/etc/spnavrc` on the dev machine has `led = off` from a Save test.
 
@@ -160,3 +161,12 @@ Per-user settings (profiles, bindings, bridge) live in KConfig; device-level set
 
 ## UI/UX backlog (to revisit when we polish the KCM)
 - **3D test tab**: add a tab with a real 3D object (e.g. a model/cube via Qt Quick 3D) that translates/rotates from live puck motion, so users can *feel* sensitivity, dead zone, invert and swap-Y/Z changes before applying. Feed it from SettingsModel.motion (already normalized to [-1,1]); preview should reflect pending (unapplied) edits if practical. Check Qt Quick 3D availability/packaging first (qt6-quick3d); fall back to a QML-only wireframe cube if the dependency is too heavy.
+
+## NavLib findings from the Windows-driver peer, third pass (2026-12-04; detail in its notes/native-maps/navlib-motion-findings.md)
+Read from code unless marked inference. Use when doing backlog items 7 and 9 (driver-faithful step scaling, motion modes):
+- Navigation modes: 0 Examine, 1 FreeCamera, 2 Walk, 3 Helicopter, 4 TargetCamera, 5 Orbit, 6 Fly, 7 Microscope. Only 1, 2, 3, 6 get sensor characteristics and velocity easing; 0, 4, 5 none; 7 uses the stronger of two axes x 0.008. Walk has 5 km/h and 1.5 m eye height.
+- dt is seconds (double), clamped to 0.064 s; the frame handler multiplies the whole 6-vector by dt (the pipeline outputs per-second rates). Inference: first-person rotation is in*(pi/400) per frame (frame-rate dependent), translation per second.
+- Perspective pan uses tan(fov/2) (fov is horizontal): pan = -in * tan(fov/2) * k, move_z = -in_z * k, where k = camera-to-pivot distance; ortho pan = -in * viewHeight/2.
+- Settings keys: MotionModel, AutoPivot, PivotVisibility, LockHorizon, DominantMotion, LockStandardViews, SelectionFollower, LockSketchPlane, SuspendInput, LockTo3dviews, MoveObjects, AutokeyAnimation, FirstPersonEaseOut (600), FloorQueryRate (1), InputLatency (0). Default mode is Examine.
+- Inference: first-person modes ease out over ~600 ms after input stops; examine/target/orbit stop with the input. Our 250 ms `motion=false` debounce is therefore not the driver's 600 ms (which is first-person only).
+- Still open: raw vs normalised input scale at the lambda; axis modes 3/4 look unimplemented.
