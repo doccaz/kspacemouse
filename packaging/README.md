@@ -4,6 +4,7 @@ SPDX-License-Identifier: CC0-1.0
 -->
 # Packaging
 
-- `kspacemouse.spec`, `kspacemouse.changes`, `_service`: openSUSE and Fedora RPMs (built on OBS).
+- `kspacemouse.spec`, `kspacemouse.changes`: openSUSE and Fedora RPMs; `kspacemouse.dsc` and `debian/` (shipped as `debian.tar.xz`): Debian and Ubuntu; `PKGBUILD`: Arch. All are built from one OBS package, `home:emendonca:kspacemouse/kspacemouse`.
+- Source for OBS: `git archive --format=tar.gz --prefix=kspacemouse-VERSION/ -o kspacemouse-VERSION.tar.gz vVERSION`, committed next to those files (`osc add`, `osc ci`).
 - Local test build: `git ls-files -z | tar --null -T - --transform 's,^,kspacemouse-VERSION/,' -czf SOURCES/kspacemouse-VERSION.tar.gz`, then `rpmbuild -bb --define "_topdir DIR" packaging/kspacemouse.spec`.
 - The AppStream metadata is `data/org.kde.kspacemouse.metainfo.xml`; the udev rule is `data/70-kspacemouse-uinput.rules`.
