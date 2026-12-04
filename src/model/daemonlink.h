@@ -27,6 +27,9 @@ class DaemonLink : public QObject
     Q_PROPERTY(int bridgeActiveClients READ bridgeActiveClients NOTIFY bridgeChanged)
     Q_PROPERTY(QStringList bridgeAllowedOrigins READ bridgeAllowedOrigins NOTIFY bridgeChanged)
     Q_PROPERTY(QStringList bridgeAllowedClients READ bridgeAllowedClients NOTIFY bridgeChanged)
+    Q_PROPERTY(bool actionsAvailable READ actionsAvailable NOTIFY bridgeChanged)
+    Q_PROPERTY(QVariantMap buttonActions READ buttonActions NOTIFY bridgeChanged)  ///< {button: {type, keys|button, hold}}
+    Q_PROPERTY(QString actionsError READ actionsError NOTIFY bridgeChanged)
     Q_PROPERTY(QStringList bridgeSuggestedApps READ bridgeSuggestedApps NOTIFY bridgeChanged)
     Q_PROPERTY(QVariantMap bridgeCommands READ bridgeCommands NOTIFY bridgeChanged)               ///< {application: {activeSet, categories: [...]}}
     Q_PROPERTY(QVariantMap bridgeButtonBindings READ bridgeButtonBindings NOTIFY bridgeChanged)   ///< {application: {context: {button: {category, id}}}}
@@ -58,6 +61,15 @@ public:
     int bridgeActiveClients() const { return m_bridge.value(QStringLiteral("BridgeActiveClients")).toInt(); }
     QStringList bridgeAllowedOrigins() const { return m_bridge.value(QStringLiteral("BridgeAllowedOrigins")).toStringList(); }
     QStringList bridgeAllowedClients() const { return m_bridge.value(QStringLiteral("BridgeAllowedClients")).toStringList(); }
+    bool actionsAvailable() const { return m_running && m_bridge.value(QStringLiteral("ActionsAvailable")).toBool(); }
+    QVariantMap buttonActions() const;
+    QString actionsError() const { return m_bridge.value(QStringLiteral("ActionsError")).toString(); }
+    /// Make \a button press a key combination typed as "ctrl+shift+z". Returns why it is not valid, or an empty string.
+    Q_INVOKABLE QString setKeysAction(int button, const QString &keyText, bool hold);
+    /// Make \a button click ("left", "middle" or "right"). Returns why it is not valid, or an empty string.
+    Q_INVOKABLE QString setClickAction(int button, const QString &mouseButton, bool hold);
+    Q_INVOKABLE void clearButtonAction(int button);
+    Q_INVOKABLE QString keyTextProblem(const QString &keyText) const; ///< empty if valid
     QStringList bridgeSuggestedApps() const { return m_bridge.value(QStringLiteral("BridgeSuggestedApps")).toStringList(); }
     Q_INVOKABLE void useSuggestedButtons(const QString &application);
     QVariantMap bridgeCommands() const;

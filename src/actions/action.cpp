@@ -3,6 +3,7 @@
 #include "action.h"
 
 #include <QJsonArray>
+#include <QObject>
 #include <QSet>
 #include <linux/input-event-codes.h>
 
@@ -151,6 +152,41 @@ std::optional<Action> Action::fromJson(const QJsonObject &json)
     }
     if (!a.isValid()) return std::nullopt;
     return a;
+}
+
+QString Action::keyTextProblem(const QString &text)
+{
+    if (text.trimmed().isEmpty()) return QObject::tr("Type a key combination, for example ctrl+z");
+    QSet<int> seen;
+    const QStringList parts = text.split(QLatin1Char('+'));
+    for (const QString &raw : parts) {
+        const QString name = raw.trimmed();
+        if (name.isEmpty()) return QObject::tr("Keys are joined with +, for example ctrl+shift+z");
+        const int code = KeyNames::codeFor(name);
+        if (code == 0) return QObject::tr("Unknown key: %1").arg(name);
+        if (seen.contains(code)) return QObject::tr("The key %1 is there twice").arg(name);
+        seen.insert(code);
+    }
+    if (parts.size() > maxKeys()) return QObject::tr("At most %1 keys at once").arg(maxKeys());
+    return QString();
+}
+
+std::optional<Action> Action::fromKeyText(const QString &text, bool hold)
+{
+    if (!keyTextProblem(text).isEmpty()) return std::nullopt;
+    Action a;
+    a.type = Keys;
+    a.hold = hold;
+    for (const QString &name : text.split(QLatin1Char('+'))) a.keys.append(KeyNames::codeFor(name));
+    return a.isValid() ? std::optional<Action>(a) : std::nullopt;
+}
+
+QString Action::keyText() const
+{
+    if (type != Keys) return QString();
+    QStringList names;
+    for (int k : keys) names << KeyNames::nameFor(k);
+    return names.join(QLatin1Char('+'));
 }
 
 QString Action::summary() const

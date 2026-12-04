@@ -193,6 +193,7 @@ KCM.SimpleKCM {
             QQC2.TabButton { text: i18n("Profiles") }
             QQC2.TabButton { text: i18n("Device") }
             QQC2.TabButton { text: i18n("Bridge") }
+            QQC2.TabButton { text: i18n("Actions") }
         }
 
         StackLayout {
@@ -660,6 +661,14 @@ KCM.SimpleKCM {
             BridgePage {
                 objectName: "bridgePage"
                 daemon: kcm.daemon
+                buttonCount: root.model.numButtons > 0 ? root.model.numButtons : 2
+            }
+
+            // ---- Actions page ---------------------------------------------------------
+            ActionsPage {
+                objectName: "actionsPage"
+                daemon: kcm.daemon
+                model: root.model
                 buttonCount: root.model.numButtons > 0 ? root.model.numButtons : 2
             }
         }

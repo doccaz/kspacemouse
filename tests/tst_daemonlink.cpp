@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 // DaemonLink: how the KCM talks to kspacemouse-daemon (window feed, window picking, suspending profiles).
+#include "actionengine.h"
 #include "bridgeservice.h"
 #include "daemoncore.h"
 #include "daemondbus.h"
@@ -16,6 +17,13 @@
 #include <QTest>
 
 using namespace Spnav;
+
+struct SilentSender : InputSender {
+    bool available() override { return true; }
+    QString error() const override { return QString(); }
+    void press(int) override {}
+    void release(int) override {}
+};
 
 class TstDaemonLink : public QObject
 {
@@ -344,6 +352,73 @@ private Q_SLOTS:
         link->useSuggestedButtons(QStringLiteral("Onshape")); // nothing to apply without its commands: harmless
         QTest::qWait(100);
         QVERIFY(bridge->buttonBindings().isEmpty());
+    }
+
+    // ---- button actions on the desktop, as the KCM sees them ----
+    void theKcmReportsWhetherTheDaemonCanDoButtonActions()
+    {
+        startDaemon();
+        link->start();
+        QTRY_VERIFY(link->isRunning());
+        QVERIFY(!link->actionsAvailable()); // this daemon has no action engine
+        QVERIFY(link->buttonActions().isEmpty());
+    }
+
+    void theKcmSetsAndClearsKeyAndClickActions()
+    {
+        SilentSender sender;
+        ActionEngine actions(core, &sender);
+        actions.setSettingsPath(dir.filePath(QStringLiteral("actions.json")));
+        dbus->setActionEngine(&actions);
+        startDaemon();
+        link->start();
+        QTRY_VERIFY(link->actionsAvailable());
+
+        QCOMPARE(link->setKeysAction(1, QStringLiteral("ctrl+shift+z"), false), QString()); // no problem
+        QTRY_VERIFY(link->buttonActions().contains(QStringLiteral("1")));
+        const QVariantMap a = link->buttonActions().value(QStringLiteral("1")).toMap();
+        QCOMPARE(a.value(QStringLiteral("type")).toString(), QStringLiteral("keys"));
+        QCOMPARE(a.value(QStringLiteral("keys")).toStringList(), (QStringList{QStringLiteral("ctrl"), QStringLiteral("shift"), QStringLiteral("z")}));
+        QCOMPARE(actions.bindings().get(1)->keyText(), QStringLiteral("ctrl+shift+z"));
+
+        QCOMPARE(link->setClickAction(0, QStringLiteral("middle"), true), QString());
+        QTRY_VERIFY(link->buttonActions().contains(QStringLiteral("0")));
+        QCOMPARE(link->buttonActions().value(QStringLiteral("0")).toMap().value(QStringLiteral("hold")).toBool(), true);
+
+        link->clearButtonAction(1);
+        QTRY_VERIFY(!link->buttonActions().contains(QStringLiteral("1")));
+        QVERIFY(link->buttonActions().contains(QStringLiteral("0"))); // the other is untouched
+        dbus->setActionEngine(nullptr);
+    }
+
+    void aBadKeyTextIsRefusedWithAReasonAndNothingIsSent()
+    {
+        SilentSender sender;
+        ActionEngine actions(core, &sender);
+        actions.setSettingsPath(dir.filePath(QStringLiteral("actions.json")));
+        dbus->setActionEngine(&actions);
+        startDaemon();
+        link->start();
+        QTRY_VERIFY(link->actionsAvailable());
+        const QString why = link->setKeysAction(0, QStringLiteral("ctrl+banana"), false);
+        QVERIFY(why.contains(QStringLiteral("banana")));
+        QCOMPARE(link->keyTextProblem(QStringLiteral("ctrl+z")), QString());
+        QVERIFY(!link->keyTextProblem(QStringLiteral("ctrl+")).isEmpty());
+        QCOMPARE(link->setClickAction(0, QStringLiteral("side"), false).isEmpty(), false); // unknown mouse button
+        QTest::qWait(150);
+        QVERIFY(actions.bindings().isEmpty());
+        dbus->setActionEngine(nullptr);
+    }
+
+    void withoutADaemonTheActionCallsAreHarmless()
+    {
+        link->start();
+        QTest::qWait(100);
+        QVERIFY(!link->actionsAvailable());
+        link->setKeysAction(0, QStringLiteral("ctrl+z"), false);
+        link->setClickAction(0, QStringLiteral("left"), false);
+        link->clearButtonAction(0);
+        QVERIFY(link->buttonActions().isEmpty());
     }
 
     void theBridgeStateIsForgottenWhenTheDaemonGoesAway()

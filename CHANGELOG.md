@@ -6,12 +6,14 @@ All notable changes are listed here, newest first. The format follows
 ## [Unreleased]
 
 ### Added
-- **Button actions on the desktop (first step, set over D-Bus only).** A device button can press a key combination or
+- **Button actions on the desktop, with an Actions tab.** A device button can press a key combination or
   click a mouse button, as a tap (press and release when the button goes down) or a hold (keys stay down until the button
   comes up). Keys are named physical keys (`ctrl`, `z`, `f5`, `pageup`, ...). Set one with
   `qdbus6 org.kde.kspacemouse /KSpaceMouse org.kde.kspacemouse.Daemon.SetButtonAction 1 '{"type":"keys","keys":["ctrl","z"]}'`
-  (button 1 is the second button), clear it with `ClearButtonAction`; they are remembered in `~/.config/kspacemouse/actions.json`.
-  There is no settings page yet, and per-application actions and macros come later.
+  (button 1 is the second button), clear it with `ClearButtonAction`; the tab does the same; they are remembered in `~/.config/kspacemouse/actions.json`.
+  The new **Actions** tab sets them without the command line: one row per device button, choose *Nothing*, *Press keys*
+  (typed as `ctrl+shift+z`, checked as you type) or *Click*, and optionally *Hold*. It applies immediately and warns
+  about buttons spacenavd handles itself and about why input cannot be sent. Per-application actions and macros come later.
   - One router decides who acts on a press: a web page the bridge is driving keeps the buttons (so Onshape's reset and
     command buttons are unaffected), and a button spacenavd binds itself (Buttons tab) is left to spacenavd.
   - Nothing is left stuck: whatever is held is released when the button comes up, the daemon is paused, the device goes

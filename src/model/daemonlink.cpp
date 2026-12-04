@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 #include "daemonlink.h"
 
+#include "action.h"
+
 #include <QDBusConnection>
 #include <QJsonDocument>
 #include <QJsonObject>
@@ -105,7 +107,8 @@ void DaemonLink::applyBridge(const QVariantMap &props)
 {
     bool any = false;
     for (auto it = props.cbegin(); it != props.cend(); ++it) {
-        if (!it.key().startsWith(QLatin1String("Bridge"))) continue;
+        // the bridge and the button actions live in the daemon too, and share this mirror
+        if (!it.key().startsWith(QLatin1String("Bridge")) && !it.key().startsWith(QLatin1String("Actions")) && it.key() != QLatin1String("ButtonActions")) continue;
         m_bridge.insert(it.key(), it.value());
         any = true;
     }
@@ -126,6 +129,30 @@ static QVariantMap jsonProperty(const QVariantMap &bridge, const char *name)
 {
     return QJsonDocument::fromJson(bridge.value(QLatin1String(name)).toString().toUtf8()).object().toVariantMap();
 }
+QVariantMap DaemonLink::buttonActions() const { return jsonProperty(m_bridge, "ButtonActions"); }
+
+QString DaemonLink::keyTextProblem(const QString &keyText) const { return Action::keyTextProblem(keyText); }
+
+QString DaemonLink::setKeysAction(int button, const QString &keyText, bool hold)
+{
+    const auto action = Action::fromKeyText(keyText, hold);
+    if (!action) return Action::keyTextProblem(keyText);
+    callDaemon(QStringLiteral("SetButtonAction"), {button, QString::fromUtf8(QJsonDocument(action->toJson()).toJson(QJsonDocument::Compact))});
+    return QString();
+}
+
+QString DaemonLink::setClickAction(int button, const QString &mouseButton, bool hold)
+{
+    QJsonObject o{{QStringLiteral("type"), QStringLiteral("click")}, {QStringLiteral("button"), mouseButton}};
+    if (hold) o.insert(QStringLiteral("hold"), true);
+    const auto action = Action::fromJson(o);
+    if (!action) return tr("Unknown mouse button: %1").arg(mouseButton);
+    callDaemon(QStringLiteral("SetButtonAction"), {button, QString::fromUtf8(QJsonDocument(action->toJson()).toJson(QJsonDocument::Compact))});
+    return QString();
+}
+
+void DaemonLink::clearButtonAction(int button) { callDaemon(QStringLiteral("ClearButtonAction"), {button}); }
+
 QVariantMap DaemonLink::bridgeCommands() const { return jsonProperty(m_bridge, "BridgeCommands"); }
 QVariantMap DaemonLink::bridgeButtonBindings() const { return jsonProperty(m_bridge, "BridgeButtonBindings"); }
 

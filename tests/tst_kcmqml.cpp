@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 // Loads the real KCM QML offscreen against the fake spacenavd and exercises the Buttons tab.
+#include "actionengine.h"
 #include "bridgeservice.h"
 #include "bridgetesthelpers.h"
 #include "daemoncore.h"
@@ -61,6 +62,22 @@ struct BridgeRig {
     std::unique_ptr<BridgeService> bridge;
     QString svc;
     ~BridgeRig() { QDBusConnection::sessionBus().unregisterService(svc); }
+};
+
+struct QuietSender : InputSender {
+    bool available() override { return true; }
+    QString error() const override { return QString(); }
+    void press(int) override {}
+    void release(int) override {}
+};
+
+struct ActionRig {
+    QTemporaryDir dir;
+    QuietSender sender;
+    std::unique_ptr<DaemonDBus> dbus;
+    std::unique_ptr<ActionEngine> engine;
+    QString svc;
+    ~ActionRig() { QDBusConnection::sessionBus().unregisterService(svc); }
 };
 
 class TstKcmQml : public QObject
@@ -249,13 +266,268 @@ private Q_SLOTS:
         std::unique_ptr<QObject> guObj(guComp.create());
         QVERIFY(guObj);
         const int limit = guObj->property("gu").toInt() * 34; // the window is 36 grid units; leave room for scrollbar and margins
-        const char *tabs[] = {"motionPage", "devicePage", "buttonsPage", "profilesPage", "bridgePage"};
+        const char *tabs[] = {"motionPage", "devicePage", "buttonsPage", "profilesPage", "bridgePage", "actionsPage"};
         for (const char *name : tabs) {
             auto *page = v->rootObject()->findChild<QQuickItem *>(QString::fromLatin1(name));
             QVERIFY2(page, name);
             qInfo() << "page width" << name << page->implicitWidth() << "limit" << limit;
             QVERIFY2(page->implicitWidth() <= limit, qPrintable(QStringLiteral("%1 needs %2 px, the limit is %3").arg(QString::fromLatin1(name)).arg(page->implicitWidth()).arg(limit)));
         }
+    }
+
+    // ---- Actions tab ----
+    std::unique_ptr<ActionRig> startActionDaemon(bool withEngine = true)
+    {
+        auto r = std::make_unique<ActionRig>();
+        r->svc = QStringLiteral("org.kde.kspacemouse.actionstab%1").arg(QCoreApplication::applicationPid());
+        r->dbus = std::make_unique<DaemonDBus>(core);
+        if (withEngine) {
+            r->engine = std::make_unique<ActionEngine>(core, &r->sender);
+            r->engine->setSettingsPath(r->dir.filePath(QStringLiteral("actions.json")));
+            r->dbus->setActionEngine(r->engine.get());
+        }
+        if (!r->dbus->registerOn(QDBusConnection::sessionBus(), r->svc)) return nullptr;
+        daemonLink->setService(r->svc);
+        daemonLink->start();
+        return r;
+    }
+    void selectActionsTab()
+    {
+        auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
+        QVERIFY(tabs->setProperty("currentIndex", 7));
+        QTest::qWait(100);
+    }
+    QQuickItem *actionPart(int button, const char *name)
+    {
+        QQuickItem *row = nullptr;
+        QMetaObject::invokeMethod(byName("actionRows"), "itemAt", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, button));
+        return row ? row->findChild<QQuickItem *>(QString::fromLatin1(name)) : nullptr;
+    }
+
+    void actionsTabSaysSoWhenTheDaemonIsNotRunning()
+    {
+        selectActionsTab();
+        QVERIFY(byName("actionsPage"));
+        QTRY_VERIFY(byName("actionsDaemonMissing")->property("visible").toBool());
+        QVERIFY(!actionPart(0, "actionTypeCombo")->property("enabled").toBool());
+    }
+
+    void actionsTabSaysSoWhenTheDaemonCannotDoActions()
+    {
+        NEED_BUS();
+        auto rig = startActionDaemon(false);
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->isRunning());
+        selectActionsTab();
+        QTRY_VERIFY(byName("actionsUnavailable")->property("visible").toBool());
+        QVERIFY(!actionPart(0, "actionTypeCombo")->property("enabled").toBool());
+    }
+
+    void actionsTabHasOneRowPerDeviceButtonAndStartsOnNothing()
+    {
+        NEED_BUS();
+        auto rig = startActionDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->actionsAvailable());
+        selectActionsTab();
+        QTRY_COMPARE(byName("actionRows")->property("count").toInt(), 3); // the test device has three buttons
+        for (int i = 0; i < 3; ++i) {
+            QVERIFY(actionPart(i, "actionTypeCombo")->property("enabled").toBool());
+            QCOMPARE(actionPart(i, "actionTypeCombo")->property("currentIndex").toInt(), 0);
+            QVERIFY(!actionPart(i, "actionKeysField")->property("visible").toBool());
+            QVERIFY(!actionPart(i, "actionClickCombo")->property("visible").toBool());
+            QVERIFY(!actionPart(i, "actionHoldCheck")->property("visible").toBool());
+        }
+    }
+
+    void actionsTabShowsActionsThatAlreadyExist()
+    {
+        NEED_BUS();
+        auto rig = startActionDaemon();
+        QVERIFY(rig);
+        rig->engine->setAction(0, *Action::fromKeyText(QStringLiteral("ctrl+shift+z"), false));
+        Action click;
+        click.type = Action::Click;
+        click.mouseButton = 0x112; // BTN_MIDDLE
+        click.hold = true;
+        rig->engine->setAction(2, click);
+        QTRY_VERIFY(daemonLink->actionsAvailable());
+        selectActionsTab();
+        QTRY_COMPARE(actionPart(0, "actionTypeCombo")->property("currentIndex").toInt(), 1);
+        QCOMPARE(actionPart(0, "actionKeysField")->property("text").toString(), QStringLiteral("ctrl+shift+z"));
+        QVERIFY(actionPart(0, "actionKeysField")->property("visible").toBool());
+        QVERIFY(!actionPart(0, "actionHoldCheck")->property("checked").toBool());
+        QTRY_COMPARE(actionPart(2, "actionTypeCombo")->property("currentIndex").toInt(), 2);
+        QVERIFY(actionPart(2, "actionClickCombo")->property("visible").toBool());
+        QCOMPARE(actionPart(2, "actionClickCombo")->property("currentText").toString(), QStringLiteral("Middle"));
+        QVERIFY(actionPart(2, "actionHoldCheck")->property("checked").toBool());
+    }
+
+    void actionsTabTypingAValidComboSetsTheAction()
+    {
+        NEED_BUS();
+        auto rig = startActionDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->actionsAvailable());
+        selectActionsTab();
+        QTRY_VERIFY(actionPart(0, "actionTypeCombo"));
+        auto *type = actionPart(0, "actionTypeCombo");
+        QVERIFY(type->setProperty("currentIndex", 1));
+        QMetaObject::invokeMethod(type, "activated", Q_ARG(int, 1));
+        QTRY_VERIFY(actionPart(0, "actionKeysField")->property("visible").toBool());
+        QVERIFY(rig->engine->bindings().isEmpty()); // nothing yet: no combination typed
+        auto *field = actionPart(0, "actionKeysField");
+        field->setProperty("text", QStringLiteral("ctrl+z"));
+        QMetaObject::invokeMethod(field, "editingFinished");
+        QTRY_VERIFY(rig->engine->bindings().get(0).has_value());
+        QCOMPARE(rig->engine->bindings().get(0)->keyText(), QStringLiteral("ctrl+z"));
+        QVERIFY(actionPart(0, "actionProblem")->property("text").toString().isEmpty());
+    }
+
+    void actionsTabRefusesABadComboAndSaysWhy()
+    {
+        NEED_BUS();
+        auto rig = startActionDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->actionsAvailable());
+        selectActionsTab();
+        QTRY_VERIFY(actionPart(0, "actionTypeCombo"));
+        auto *type = actionPart(0, "actionTypeCombo");
+        QVERIFY(type->setProperty("currentIndex", 1));
+        QMetaObject::invokeMethod(type, "activated", Q_ARG(int, 1));
+        auto *field = actionPart(0, "actionKeysField");
+        field->setProperty("text", QStringLiteral("ctrl+banana"));
+        QMetaObject::invokeMethod(field, "editingFinished");
+        QTest::qWait(150);
+        QVERIFY(rig->engine->bindings().isEmpty());
+        QVERIFY(actionPart(0, "actionProblem")->property("visible").toBool());
+        QVERIFY(actionPart(0, "actionProblem")->property("text").toString().contains(QStringLiteral("banana")));
+        field->setProperty("text", QStringLiteral("ctrl+x"));
+        QMetaObject::invokeMethod(field, "editingFinished");
+        QTRY_VERIFY(rig->engine->bindings().get(0).has_value());
+        QTRY_VERIFY(!actionPart(0, "actionProblem")->property("visible").toBool());
+    }
+
+    void actionsTabClicksAndHoldWork()
+    {
+        NEED_BUS();
+        auto rig = startActionDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->actionsAvailable());
+        selectActionsTab();
+        QTRY_VERIFY(actionPart(1, "actionTypeCombo"));
+        auto *type = actionPart(1, "actionTypeCombo");
+        QVERIFY(type->setProperty("currentIndex", 2));
+        QMetaObject::invokeMethod(type, "activated", Q_ARG(int, 2));
+        QTRY_VERIFY(rig->engine->bindings().get(1).has_value());
+        QCOMPARE(rig->engine->bindings().get(1)->type, Action::Click);
+        QCOMPARE(rig->engine->bindings().get(1)->mouseButton, 0x110); // BTN_LEFT, the first choice
+        // pick the right button
+        auto *click = actionPart(1, "actionClickCombo");
+        QVERIFY(click->setProperty("currentIndex", 2));
+        QMetaObject::invokeMethod(click, "activated", Q_ARG(int, 2));
+        QTRY_COMPARE(rig->engine->bindings().get(1)->mouseButton, 0x111); // BTN_RIGHT
+        // and hold it
+        auto *hold = actionPart(1, "actionHoldCheck");
+        QVERIFY(hold->setProperty("checked", true));
+        QMetaObject::invokeMethod(hold, "toggled");
+        QTRY_VERIFY(rig->engine->bindings().get(1)->hold);
+        QCOMPARE(rig->engine->bindings().get(1)->mouseButton, 0x111); // still the right button
+    }
+
+    void actionsTabFollowsChangesMadeOutsideIt()
+    {
+        NEED_BUS();
+        auto rig = startActionDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->actionsAvailable());
+        selectActionsTab();
+        QTRY_VERIFY(actionPart(0, "actionTypeCombo"));
+        auto *type = actionPart(0, "actionTypeCombo");
+        QVERIFY(type->setProperty("currentIndex", 1)); // the user picks "Press keys" here...
+        QMetaObject::invokeMethod(type, "activated", Q_ARG(int, 1));
+        auto *field = actionPart(0, "actionKeysField");
+        field->setProperty("text", QStringLiteral("ctrl+z"));
+        QMetaObject::invokeMethod(field, "editingFinished");
+        QTRY_VERIFY(rig->engine->bindings().get(0).has_value());
+        QTRY_COMPARE(actionPart(0, "actionTypeCombo")->property("currentIndex").toInt(), 1);
+        rig->engine->clearAction(0);                   // ...and someone clears it from the command line
+        QTRY_COMPARE(actionPart(0, "actionTypeCombo")->property("currentIndex").toInt(), 0);
+        QTRY_VERIFY(!actionPart(0, "actionKeysField")->property("visible").toBool());
+        rig->engine->setAction(0, *Action::fromKeyText(QStringLiteral("f6"), false)); // or sets another one
+        QTRY_COMPARE(actionPart(0, "actionKeysField")->property("text").toString(), QStringLiteral("f6"));
+    }
+
+    void actionsTabHoldKeepsTheKeys()
+    {
+        NEED_BUS();
+        auto rig = startActionDaemon();
+        QVERIFY(rig);
+        rig->engine->setAction(0, *Action::fromKeyText(QStringLiteral("shift+space"), false));
+        QTRY_VERIFY(daemonLink->actionsAvailable());
+        selectActionsTab();
+        QTRY_COMPARE(actionPart(0, "actionTypeCombo")->property("currentIndex").toInt(), 1);
+        auto *hold = actionPart(0, "actionHoldCheck");
+        QVERIFY(hold->setProperty("checked", true));
+        QMetaObject::invokeMethod(hold, "toggled");
+        QTRY_VERIFY(rig->engine->bindings().get(0)->hold);
+        QCOMPARE(rig->engine->bindings().get(0)->keyText(), QStringLiteral("shift+space"));
+    }
+
+    void actionsTabChoosingNothingClearsTheAction()
+    {
+        NEED_BUS();
+        auto rig = startActionDaemon();
+        QVERIFY(rig);
+        rig->engine->setAction(0, *Action::fromKeyText(QStringLiteral("f5"), false));
+        QTRY_VERIFY(daemonLink->actionsAvailable());
+        selectActionsTab();
+        QTRY_COMPARE(actionPart(0, "actionTypeCombo")->property("currentIndex").toInt(), 1);
+        auto *type = actionPart(0, "actionTypeCombo");
+        QVERIFY(type->setProperty("currentIndex", 0));
+        QMetaObject::invokeMethod(type, "activated", Q_ARG(int, 0));
+        QTRY_VERIFY(rig->engine->bindings().isEmpty());
+        QTRY_VERIFY(!actionPart(0, "actionKeysField")->property("visible").toBool());
+    }
+
+    void actionsTabWarnsAboutButtonsSpacenavdHandlesItself()
+    {
+        NEED_BUS();
+        auto rig = startActionDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->actionsAvailable());
+        selectActionsTab();
+        // the fixture binds button 1 (a built-in action) and button 2 (a key) in spacenavd; button 0 is free
+        QTRY_VERIFY(actionPart(1, "actionSpacenavdNote")->property("visible").toBool());
+        QVERIFY(actionPart(2, "actionSpacenavdNote")->property("visible").toBool());
+        QVERIFY(!actionPart(0, "actionSpacenavdNote")->property("visible").toBool());
+    }
+
+    void actionsTabShowsWhyInputCannotBeSent()
+    {
+        NEED_BUS();
+        struct DeadSender : InputSender {
+            bool available() override { return false; }
+            QString error() const override { return QStringLiteral("Cannot open /dev/uinput: Permission denied"); }
+            void press(int) override {}
+            void release(int) override {}
+        } dead;
+        auto r = std::make_unique<ActionRig>();
+        r->svc = QStringLiteral("org.kde.kspacemouse.actionstab%1").arg(QCoreApplication::applicationPid());
+        r->dbus = std::make_unique<DaemonDBus>(core);
+        r->engine = std::make_unique<ActionEngine>(core, &dead);
+        r->engine->setSettingsPath(r->dir.filePath(QStringLiteral("actions.json")));
+        r->dbus->setActionEngine(r->engine.get());
+        QVERIFY(r->dbus->registerOn(QDBusConnection::sessionBus(), r->svc));
+        daemonLink->setService(r->svc);
+        daemonLink->start();
+        QTRY_VERIFY(daemonLink->actionsAvailable());
+        r->engine->setAction(0, *Action::fromKeyText(QStringLiteral("a"), false));
+        selectActionsTab();
+        QVERIFY(!byName("actionsErrorMessage")->property("visible").toBool());
+        Q_EMIT core->rawButton(0, true); // a press that cannot be sent
+        QTRY_VERIFY(byName("actionsErrorMessage")->property("visible").toBool());
+        QVERIFY(byName("actionsErrorMessage")->property("text").toString().contains(QStringLiteral("uinput")));
     }
 
     // ---- Bridge tab ----

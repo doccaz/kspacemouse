@@ -151,6 +151,60 @@ private Q_SLOTS:
         QCOMPARE(c.summary(), QStringLiteral("Middle click"));
     }
 
+    // ---- typing a combination as text ("ctrl+shift+z") ----
+    void keyTextParsesToAKeyCombo()
+    {
+        const auto a = Action::fromKeyText(QStringLiteral("ctrl+shift+z"), false);
+        QVERIFY(a);
+        QCOMPARE(a->type, Action::Keys);
+        QCOMPARE(a->keys, (QList<int>{KEY_LEFTCTRL, KEY_LEFTSHIFT, KEY_Z}));
+        QVERIFY(!a->hold);
+        QVERIFY(Action::fromKeyText(QStringLiteral("space"), true)->hold);
+        QCOMPARE(Action::fromKeyText(QStringLiteral("  Ctrl + Z "), false)->keys, (QList<int>{KEY_LEFTCTRL, KEY_Z})); // case and spaces do not matter
+        QCOMPARE(Action::fromKeyText(QStringLiteral("f5"), false)->keys, QList<int>{KEY_F5});
+    }
+
+    void keyTextProblemsAreExplained_data()
+    {
+        QTest::addColumn<QString>("text");
+        QTest::addColumn<QString>("mention");
+        QTest::newRow("empty") << "" << "combination";
+        QTest::newRow("only spaces") << "   " << "combination";
+        QTest::newRow("unknown key") << "ctrl+banana" << "banana";
+        QTest::newRow("empty part") << "ctrl++z" << "joined";
+        QTest::newRow("leading plus") << "+z" << "joined";
+        QTest::newRow("trailing plus") << "ctrl+" << "joined";
+        QTest::newRow("same key twice") << "ctrl+ctrl" << "ctrl";
+        QTest::newRow("too many keys") << "a+b+c+d+e+f+g" << "6";
+        QTest::newRow("just a plus") << "+" << "joined";
+    }
+    void keyTextProblemsAreExplained()
+    {
+        QFETCH(QString, text);
+        QFETCH(QString, mention);
+        QVERIFY(!Action::fromKeyText(text, false));
+        const QString why = Action::keyTextProblem(text);
+        QVERIFY2(!why.isEmpty(), "a bad text must come with a reason");
+        if (!mention.isEmpty()) QVERIFY2(why.contains(mention, Qt::CaseInsensitive), qPrintable(why));
+    }
+
+    void validKeyTextHasNoProblem()
+    {
+        QVERIFY(Action::keyTextProblem(QStringLiteral("ctrl+shift+z")).isEmpty());
+        QVERIFY(Action::keyTextProblem(QStringLiteral("f12")).isEmpty());
+    }
+
+    void aKeyComboCanBeShownAsTextAndReadBack()
+    {
+        const auto a = Action::fromKeyText(QStringLiteral("ctrl+alt+delete"), false);
+        QCOMPARE(a->keyText(), QStringLiteral("ctrl+alt+delete"));
+        QCOMPARE(Action::fromKeyText(a->keyText(), false)->keys, a->keys);
+        Action click;
+        click.type = Action::Click;
+        click.mouseButton = BTN_LEFT;
+        QCOMPARE(click.keyText(), QString()); // only key combos have key text
+    }
+
     // ---- which action each button runs ----
     void actionsAreKeptPerButtonAndValidated()
     {

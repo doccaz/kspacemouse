@@ -32,6 +32,10 @@ struct Action {
     QJsonObject toJson() const;
     /// nullopt for anything that is not a valid action.
     static std::optional<Action> fromJson(const QJsonObject &json);
+    /// A combination typed as text: "ctrl+shift+z". nullopt for anything that is not valid; keyTextProblem says why.
+    static std::optional<Action> fromKeyText(const QString &text, bool hold);
+    static QString keyTextProblem(const QString &text); ///< empty when the text is a valid combination
+    QString keyText() const;                            ///< "ctrl+shift+z"; empty for a click
     /// "Ctrl+Shift+Z", "Hold Space", "Middle click"
     QString summary() const;
     bool operator==(const Action &o) const { return type == o.type && keys == o.keys && mouseButton == o.mouseButton && hold == o.hold; }

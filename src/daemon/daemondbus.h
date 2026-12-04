@@ -30,6 +30,7 @@ class DaemonDBus : public QObject, public QDBusContext
     // The web bridge (browser CAD such as Onshape). "unavailable" when the daemon was built or started without it.
     // What the buttons do on the desktop (key combinations, clicks); see ActionEngine.
     Q_PROPERTY(QString ButtonActions READ buttonActions)   // JSON: {button: {type: keys|click, ...}}
+    Q_PROPERTY(bool ActionsAvailable READ actionsAvailable) // this daemon has an action engine
     Q_PROPERTY(QString ActionsError READ actionsError)     // why input cannot be sent, empty when it can
     Q_PROPERTY(bool BridgeEnabled READ bridgeEnabled WRITE setBridgeEnabled)
     Q_PROPERTY(QString BridgeState READ bridgeState) // off | listening | failed | unavailable
@@ -69,6 +70,7 @@ public:
     void setActionEngine(ActionEngine *engine);
     QString buttonActions() const;
     QString actionsError() const;
+    bool actionsAvailable() const { return m_actions != nullptr; }
     bool bridgeEnabled() const;
     void setBridgeEnabled(bool on);
     QString bridgeState() const;

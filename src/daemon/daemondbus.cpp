@@ -162,7 +162,7 @@ void DaemonDBus::setActionEngine(ActionEngine *engine)
     m_actions = engine;
     if (!engine) return;
     connect(engine, &ActionEngine::changed, this, [this] {
-        notify({{QStringLiteral("ButtonActions"), buttonActions()}, {QStringLiteral("ActionsError"), actionsError()}});
+        notify({{QStringLiteral("ButtonActions"), buttonActions()}, {QStringLiteral("ActionsError"), actionsError()}, {QStringLiteral("ActionsAvailable"), actionsAvailable()}});
     });
 }
 

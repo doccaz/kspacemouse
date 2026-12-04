@@ -366,6 +366,7 @@ private Q_SLOTS:
         dbus->setActionEngine(&actions);
         QDBusInterface i(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.kde.kspacemouse.Daemon"));
         QCOMPARE(i.property("ButtonActions").toString(), QStringLiteral("{}"));
+        QVERIFY(i.property("ActionsAvailable").toBool());
         PropertiesListener listener;
         QDBusConnection::sessionBus().connect(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.freedesktop.DBus.Properties"),
                                               QStringLiteral("PropertiesChanged"), &listener, SLOT(onChanged(QString, QVariantMap, QStringList)));
@@ -400,6 +401,7 @@ private Q_SLOTS:
         QDBusInterface i(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.kde.kspacemouse.Daemon"));
         QCOMPARE(i.property("ButtonActions").toString(), QStringLiteral("{}"));
         QCOMPARE(i.property("ActionsError").toString(), QString());
+        QVERIFY(!i.property("ActionsAvailable").toBool());
         QDBusReply<bool> r = i.call(QStringLiteral("SetButtonAction"), 0, QStringLiteral("{\"type\":\"click\",\"button\":\"left\"}"));
         QVERIFY(r.isValid() && !r.value());
     }
