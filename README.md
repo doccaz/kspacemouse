@@ -80,24 +80,104 @@ settings that follow the application you are working in, and later radial menus,
 ## Installing from the build service
 
 Packages are built on the [openSUSE Build Service](https://build.opensuse.org/project/show/home:emendonca:kspacemouse)
-for Tumbleweed, Leap 16.0, Fedora (43, 44), Debian 13, Ubuntu (25.10, 26.04) and Arch. On openSUSE:
+(project `home:emendonca:kspacemouse`) for **openSUSE Tumbleweed and Leap 16.0, Fedora 43 and 44, Debian 13, Ubuntu 25.10
+and 26.04, and Arch**. Pick your system, paste the block, then follow [After installing](#after-installing). The
+repositories are signed with the project key, fingerprint `7F0B E066 4FD8 9DC8 70EC 7D43 8E95 5315 2D76 C052`.
 
+The Debian, Ubuntu and Arch packages build cleanly but have not been tried on those systems yet; reports are welcome.
+
+### openSUSE Tumbleweed
+
+```bash
+sudo zypper addrepo --refresh https://download.opensuse.org/repositories/home:/emendonca:/kspacemouse/openSUSE_Tumbleweed/home:emendonca:kspacemouse.repo
+sudo zypper --gpg-auto-import-keys refresh
+sudo zypper install kspacemouse
 ```
-sudo zypper addrepo https://download.opensuse.org/repositories/home:/emendonca:/kspacemouse/openSUSE_Tumbleweed/home:emendonca:kspacemouse.repo
-sudo zypper refresh && sudo zypper install kspacemouse
+
+### openSUSE Leap 16.0
+
+```bash
+sudo zypper addrepo --refresh https://download.opensuse.org/repositories/home:/emendonca:/kspacemouse/openSUSE_Leap_16.0/home:emendonca:kspacemouse.repo
+sudo zypper --gpg-auto-import-keys refresh
+sudo zypper install kspacemouse
 ```
 
-Use `openSUSE_Leap_16.0` instead of `openSUSE_Tumbleweed` on Leap. spacenavd is installed as a dependency; start it with
-`sudo systemctl enable --now spacenavd`.
+### Fedora 43 or 44
 
-Fedora (`Fedora_43`, `Fedora_44`): `sudo dnf config-manager addrepo --from-repofile=https://download.opensuse.org/repositories/home:/emendonca:/kspacemouse/Fedora_44/home:emendonca:kspacemouse.repo`, then `sudo dnf install kspacemouse`.
+```bash
+# use Fedora_43 instead of Fedora_44 on Fedora 43
+sudo dnf config-manager addrepo --from-repofile=https://download.opensuse.org/repositories/home:/emendonca:/kspacemouse/Fedora_44/home:emendonca:kspacemouse.repo
+sudo dnf install kspacemouse
+```
 
-Debian 13 and Ubuntu (`Debian_13`, `xUbuntu_25.10`, `xUbuntu_26.04`): add the repository key and source from
-`https://download.opensuse.org/repositories/home:/emendonca:/kspacemouse/<name>/` (`Release.key`), then `sudo apt install kspacemouse`.
+### Debian 13
 
-Arch: the `Arch_Extra` repository at the same address works as a pacman repository; spacenavd is in the AUR.
+```bash
+REPO=https://download.opensuse.org/repositories/home:/emendonca:/kspacemouse/Debian_13
+curl -fsSL $REPO/Release.key | gpg --dearmor | sudo tee /etc/apt/trusted.gpg.d/home_emendonca_kspacemouse.gpg >/dev/null
+echo "deb $REPO/ /" | sudo tee /etc/apt/sources.list.d/home_emendonca_kspacemouse.list
+sudo apt update
+sudo apt install kspacemouse
+```
 
-The Debian, Ubuntu and Arch packages build on OBS but have not been installed and tried on those systems yet; reports are welcome.
+### Ubuntu 25.10 or 26.04
+
+```bash
+# use xUbuntu_26.04 instead of xUbuntu_25.10 on Ubuntu 26.04
+REPO=https://download.opensuse.org/repositories/home:/emendonca:/kspacemouse/xUbuntu_25.10
+curl -fsSL $REPO/Release.key | gpg --dearmor | sudo tee /etc/apt/trusted.gpg.d/home_emendonca_kspacemouse.gpg >/dev/null
+echo "deb $REPO/ /" | sudo tee /etc/apt/sources.list.d/home_emendonca_kspacemouse.list
+sudo apt update
+sudo apt install kspacemouse
+```
+
+### Arch Linux
+
+spacenavd is not in the official repositories; install it from the AUR first (for example `yay -S spacenavd`).
+
+```bash
+curl -fsSL https://download.opensuse.org/repositories/home:/emendonca:/kspacemouse/Arch_Extra/x86_64/home_emendonca_kspacemouse_Arch_Extra.key | sudo pacman-key --add -
+sudo pacman-key --lsign-key 7F0BE0664FD89DC870EC7D438E9553152D76C052
+printf '\n[home_emendonca_kspacemouse_Arch_Extra]\nServer = https://download.opensuse.org/repositories/home:/emendonca:/kspacemouse/Arch_Extra/$arch\n' | sudo tee -a /etc/pacman.conf >/dev/null
+sudo pacman -Sy kspacemouse
+```
+
+### After installing
+
+```bash
+# 1. The driver that talks to the device (the package depends on it; on Arch it comes from the AUR)
+sudo systemctl enable --now spacenavd
+
+# 2. Let the logged-in user create the virtual keyboard and mouse that button actions use
+sudo udevadm control --reload && sudo udevadm trigger --subsystem-match=misc --sysname-match=uinput
+
+# 3. The tray daemon, for your user (it then starts with every graphical session)
+systemctl --user enable --now kspacemouse-daemon.service
+
+# 4. Open the settings: System Settings > Input Devices > 3D Mouse, or
+kcmshell6 kcm_kspacemouse
+```
+
+If System Settings does not list the **3D Mouse** page yet, restart it (`kquitapp6 systemsettings`, then start it again).
+If button actions say they cannot send input, log out and in once so the udev rule's access applies to your session.
+The Onshape bridge stays off until you switch it on in the **Bridge** tab.
+
+### Updating and removing
+
+Updates arrive with your normal system updates. To remove kspacemouse and its repository:
+
+```bash
+# openSUSE
+sudo zypper remove kspacemouse && sudo zypper removerepo home_emendonca_kspacemouse
+# Fedora
+sudo dnf remove kspacemouse && sudo rm /etc/yum.repos.d/*emendonca*kspacemouse*.repo
+# Debian and Ubuntu
+sudo apt remove kspacemouse && sudo rm /etc/apt/sources.list.d/home_emendonca_kspacemouse.list /etc/apt/trusted.gpg.d/home_emendonca_kspacemouse.gpg
+# Arch: delete the [home_emendonca_kspacemouse_Arch_Extra] block from /etc/pacman.conf, then
+sudo pacman -R kspacemouse
+```
+
+Prefer to build it yourself? See [Install](#install) for building from source, and `packaging/` for the spec, Debian files and PKGBUILD.
 
 ## Making buttons do things
 
