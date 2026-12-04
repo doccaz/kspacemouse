@@ -396,10 +396,21 @@ QVariantMap ProfilesModel::buttons() const
             m.insert(QStringLiteral("mode"), QStringLiteral("keys"));
             m.insert(QStringLiteral("keys"), o->action.keyText());
             m.insert(QStringLiteral("hold"), o->action.hold);
-        } else {
+        } else if (o->action.type == Action::Click) {
             m.insert(QStringLiteral("mode"), QStringLiteral("click"));
             m.insert(QStringLiteral("mouse"), it.value().toObject().value(QStringLiteral("button")).toString());
             m.insert(QStringLiteral("hold"), o->action.hold);
+        } else if (o->action.type == Action::Scroll) {
+            m.insert(QStringLiteral("mode"), QStringLiteral("scroll"));
+            m.insert(QStringLiteral("direction"), it.value().toObject().value(QStringLiteral("direction")).toString());
+            m.insert(QStringLiteral("notches"), o->action.notches);
+            m.insert(QStringLiteral("hold"), o->action.hold);
+        } else if (o->action.type == Action::Run) {
+            m.insert(QStringLiteral("mode"), QStringLiteral("run"));
+            m.insert(QStringLiteral("command"), o->action.commandText());
+        } else {
+            m.insert(QStringLiteral("mode"), QStringLiteral("macro"));
+            m.insert(QStringLiteral("macro"), o->action.macroText());
         }
         out.insert(it.key(), m);
     }
@@ -440,4 +451,39 @@ void ProfilesModel::clearButton(int button)
 {
     Profile *p = cur();
     if (p && p->buttons.clear(button)) touch();
+}
+
+QString ProfilesModel::setButtonScroll(int button, const QString &direction, int notches, bool hold)
+{
+    Profile *p = cur();
+    if (!p) return tr("No profile is selected");
+    QJsonObject o{{QStringLiteral("type"), QStringLiteral("scroll")}, {QStringLiteral("direction"), direction}, {QStringLiteral("notches"), notches}};
+    if (hold) o.insert(QStringLiteral("hold"), true);
+    const auto action = Action::fromJson(o);
+    if (!action) return notches < 1 || notches > Action::maxNotches() ? tr("Scroll by 1 to %1 notches").arg(Action::maxNotches()) : tr("Unknown scroll direction: %1").arg(direction);
+    if (!p->buttons.setAction(button, *action)) return button < 0 || button >= ActionBindings::maxButtons() ? tr("There is no button %1").arg(button + 1) : QString();
+    touch();
+    return QString();
+}
+
+QString ProfilesModel::setButtonRun(int button, const QString &commandText)
+{
+    Profile *p = cur();
+    if (!p) return tr("No profile is selected");
+    const auto action = Action::fromCommandText(commandText);
+    if (!action) return Action::commandTextProblem(commandText);
+    if (!p->buttons.setAction(button, *action)) return button < 0 || button >= ActionBindings::maxButtons() ? tr("There is no button %1").arg(button + 1) : QString();
+    touch();
+    return QString();
+}
+
+QString ProfilesModel::setButtonMacro(int button, const QString &macroText)
+{
+    Profile *p = cur();
+    if (!p) return tr("No profile is selected");
+    const auto action = Action::fromMacroText(macroText);
+    if (!action) return Action::macroTextProblem(macroText);
+    if (!p->buttons.setAction(button, *action)) return button < 0 || button >= ActionBindings::maxButtons() ? tr("There is no button %1").arg(button + 1) : QString();
+    touch();
+    return QString();
 }

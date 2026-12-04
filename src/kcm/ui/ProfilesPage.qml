@@ -364,12 +364,13 @@ ColumnLayout {
                 id: brow
                 required property int index
                 readonly property var say: page.profiles.buttons[String(index)] || null
-                // 0 same as everywhere, 1 nothing, 2 press keys, 3 click
-                readonly property int modelMode: say ? (say.mode === "nothing" ? 1 : (say.mode === "keys" ? 2 : 3)) : 0
+                // 0 same as everywhere, 1 nothing, 2 press keys, 3 click, 4 scroll, 5 run a command, 6 macro
+                readonly property int modelMode: say ? ({"nothing": 1, "keys": 2, "click": 3, "scroll": 4, "run": 5, "macro": 6}[say.mode] || 0) : 0
                 property int userMode: -1
                 readonly property int mode: userMode >= 0 ? userMode : modelMode
                 property string problem: ""
                 readonly property var clickIds: ["left", "middle", "right"]
+                readonly property var scrollIds: ["up", "down", "left", "right"]
                 Layout.fillWidth: true
                 spacing: Kirigami.Units.smallSpacing
 
@@ -385,6 +386,14 @@ ColumnLayout {
                         brow.problem = page.profiles.setButtonKeys(brow.index, keysField.text, holdCheck.checked)
                     } else if (brow.mode === 3) {
                         brow.problem = page.profiles.setButtonClick(brow.index, brow.clickIds[clickCombo.currentIndex], holdCheck.checked)
+                    } else if (brow.mode === 4) {
+                        brow.problem = page.profiles.setButtonScroll(brow.index, brow.scrollIds[scrollDirection.currentIndex], scrollNotches.value, holdCheck.checked)
+                    } else if (brow.mode === 5) {
+                        if (runField.text.trim() === "") { brow.problem = ""; return }
+                        brow.problem = page.profiles.setButtonRun(brow.index, runField.text)
+                    } else if (brow.mode === 6) {
+                        if (macroField.text.trim() === "") { brow.problem = ""; return }
+                        brow.problem = page.profiles.setButtonMacro(brow.index, macroField.text)
                     }
                 }
 
@@ -394,7 +403,7 @@ ColumnLayout {
                     QQC2.ComboBox {
                         objectName: "profileButtonMode"
                         Layout.preferredWidth: Kirigami.Units.gridUnit * 10
-                        model: [i18n("Same as everywhere"), i18n("Nothing"), i18n("Press keys"), i18n("Click")]
+                        model: [i18n("Same as everywhere"), i18n("Nothing"), i18n("Press keys"), i18n("Click"), i18n("Scroll"), i18n("Run a command"), i18n("Macro")]
                         currentIndex: brow.mode
                         onActivated: i => {
                             brow.userMode = i
@@ -407,8 +416,8 @@ ColumnLayout {
                     QQC2.CheckBox {
                         id: holdCheck
                         objectName: "profileButtonHold"
-                        visible: brow.mode >= 2
-                        text: i18n("Hold")
+                        visible: brow.mode >= 2 && brow.mode <= 4
+                        text: brow.mode === 4 ? i18n("Keep scrolling") : i18n("Hold")
                         checked: brow.say ? !!brow.say.hold : false
                         onToggled: brow.apply()
                     }
@@ -433,6 +442,50 @@ ColumnLayout {
                     model: [i18n("Left"), i18n("Middle"), i18n("Right")]
                     currentIndex: brow.say && brow.say.mode === "click" ? Math.max(0, brow.clickIds.indexOf(brow.say.mouse)) : 0
                     onActivated: brow.apply()
+                }
+                RowLayout {
+                    visible: brow.mode === 4
+                    Layout.leftMargin: Kirigami.Units.gridUnit * 5 + Kirigami.Units.largeSpacing
+                    spacing: Kirigami.Units.largeSpacing
+                    QQC2.ComboBox {
+                        id: scrollDirection
+                        objectName: "profileButtonScrollDirection"
+                        Layout.preferredWidth: Kirigami.Units.gridUnit * 7
+                        model: [i18n("Up"), i18n("Down"), i18n("Left"), i18n("Right")]
+                        currentIndex: brow.say && brow.say.mode === "scroll" ? Math.max(0, brow.scrollIds.indexOf(brow.say.direction)) : 1
+                        onActivated: brow.apply()
+                    }
+                    QQC2.SpinBox {
+                        id: scrollNotches
+                        objectName: "profileButtonScrollNotches"
+                        from: 1
+                        to: 20
+                        value: brow.say && brow.say.mode === "scroll" ? (brow.say.notches || 1) : 1
+                        onValueModified: brow.apply()
+                    }
+                    QQC2.Label { text: i18n("notches"); opacity: 0.7 }
+                }
+                QQC2.TextField {
+                    id: runField
+                    objectName: "profileButtonRun"
+                    visible: brow.mode === 5
+                    Layout.fillWidth: true
+                    Layout.leftMargin: Kirigami.Units.gridUnit * 5 + Kirigami.Units.largeSpacing
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+                    placeholderText: i18n("A command, for example firefox --new-window")
+                    text: brow.say && brow.say.mode === "run" ? brow.say.command : ""
+                    onEditingFinished: brow.apply()
+                }
+                QQC2.TextField {
+                    id: macroField
+                    objectName: "profileButtonMacro"
+                    visible: brow.mode === 6
+                    Layout.fillWidth: true
+                    Layout.leftMargin: Kirigami.Units.gridUnit * 5 + Kirigami.Units.largeSpacing
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+                    placeholderText: i18n("Steps separated by ;, for example ctrl+a; wait 100; ctrl+c")
+                    text: brow.say && brow.say.mode === "macro" ? brow.say.macro : ""
+                    onEditingFinished: brow.apply()
                 }
                 QQC2.Label {
                     objectName: "profileButtonProblem"

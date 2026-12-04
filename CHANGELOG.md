@@ -19,7 +19,10 @@ All notable changes are listed here, newest first. The format follows
   arguments (`firefox --new-window`, `notify-send "two words"`): words are split on spaces, double quotes group, and it is
   never passed through a shell. A *macro* plays up to 32 steps written as text, `ctrl+a; wait 100; click left;
   scroll down 2; f5`, with pauses of up to 5 s (15 s in all). A macro runs once per press, one at a time, and stops at
-  once if the daemon pauses, the device goes away, the profile or an action changes, or the daemon quits.
+  once if the daemon pauses, the device goes away, the profile or an action changes, or the daemon quits. The Actions and
+  Profiles tabs edit all of them. A udev rule (`70-kspacemouse-uinput.rules`) is installed so the person at the machine can
+  use `/dev/uinput` without a hand-made ACL. Passing a button to a spacenav-aware application needs nothing new: leave it as
+  *Nothing*, which is what the Actions tab and profiles already offer.
 - **Per-application button actions, with an editor on the Profiles tab.** A profile in `profiles.json` may
   carry an optional `"buttons"` section: for each button either an action of its own or `{"type":"none"}` to switch a
   global action off while that application has focus. A button the profile does not mention keeps its global action;

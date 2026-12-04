@@ -352,6 +352,53 @@ private Q_SLOTS:
         QTRY_COMPARE(profilesModel->buttons().value(QStringLiteral("2")).toMap().value(QStringLiteral("mouse")).toString(), QStringLiteral("middle"));
     }
 
+    void profilesTabScrollRunAndMacroEditTheProfile()
+    {
+        selectProfilesTab();
+        profilesModel->setCurrent(1);
+        pickProfileButtonMode(2, 4); // scroll
+        QTRY_VERIFY(profilesModel->buttons().contains(QStringLiteral("2")));
+        QCOMPARE(profilesModel->buttons().value(QStringLiteral("2")).toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("scroll"));
+        auto *dir = profileButtonPart(2, "profileButtonScrollDirection");
+        QVERIFY(dir->setProperty("currentIndex", 2));
+        QMetaObject::invokeMethod(dir, "activated", Q_ARG(int, 2));
+        QTRY_COMPARE(profilesModel->buttons().value(QStringLiteral("2")).toMap().value(QStringLiteral("direction")).toString(), QStringLiteral("left"));
+        auto *notches = profileButtonPart(2, "profileButtonScrollNotches");
+        QVERIFY(notches->setProperty("value", 3));
+        QMetaObject::invokeMethod(notches, "valueModified");
+        QTRY_COMPARE(profilesModel->buttons().value(QStringLiteral("2")).toMap().value(QStringLiteral("notches")).toInt(), 3);
+        // run a command
+        pickProfileButtonMode(2, 5);
+        QTRY_VERIFY(profileButtonPart(2, "profileButtonRun")->property("visible").toBool());
+        auto *run = profileButtonPart(2, "profileButtonRun");
+        run->setProperty("text", QStringLiteral("firefox --new-window"));
+        QMetaObject::invokeMethod(run, "editingFinished");
+        QTRY_COMPARE(profilesModel->buttons().value(QStringLiteral("2")).toMap().value(QStringLiteral("command")).toString(), QStringLiteral("firefox --new-window"));
+        // and a macro, with a bad one refused first
+        pickProfileButtonMode(2, 6);
+        auto *macro = profileButtonPart(2, "profileButtonMacro");
+        macro->setProperty("text", QStringLiteral("ctrl+banana"));
+        QMetaObject::invokeMethod(macro, "editingFinished");
+        QTRY_VERIFY(profileButtonPart(2, "profileButtonProblem")->property("text").toString().contains(QStringLiteral("banana")));
+        macro->setProperty("text", QStringLiteral("ctrl+a; wait 50; ctrl+c"));
+        QMetaObject::invokeMethod(macro, "editingFinished");
+        QTRY_COMPARE(profilesModel->buttons().value(QStringLiteral("2")).toMap().value(QStringLiteral("macro")).toString(), QStringLiteral("ctrl+a; wait 50; ctrl+c"));
+        // it shows back when the profile is selected again
+        profilesModel->setCurrent(0);
+        profilesModel->setCurrent(1);
+        QTRY_COMPARE(profileButtonPart(2, "profileButtonMode")->property("currentIndex").toInt(), 6);
+        QCOMPARE(profileButtonPart(2, "profileButtonMacro")->property("text").toString(), QStringLiteral("ctrl+a; wait 50; ctrl+c"));
+        // and a macro and a command the page never typed itself show up in a profile's rows
+        profilesModel->setCurrent(0);
+        QCOMPARE(profilesModel->setButtonMacro(1, QStringLiteral("f5; wait 20; f6")), QString());
+        QCOMPARE(profilesModel->setButtonRun(2, QStringLiteral("ls -l")), QString());
+        profilesModel->setCurrent(1);
+        profilesModel->setCurrent(0);
+        QTRY_COMPARE(profileButtonPart(1, "profileButtonMode")->property("currentIndex").toInt(), 6);
+        QCOMPARE(profileButtonPart(1, "profileButtonMacro")->property("text").toString(), QStringLiteral("f5; wait 20; f6"));
+        QCOMPARE(profileButtonPart(2, "profileButtonRun")->property("text").toString(), QStringLiteral("ls -l"));
+    }
+
     void profilesTabRefusesABadComboAndSaysWhy()
     {
         selectProfilesTab();
@@ -572,6 +619,95 @@ private Q_SLOTS:
         QTRY_VERIFY(!actionPart(0, "actionKeysField")->property("visible").toBool());
         rig->engine->setAction(0, *Action::fromKeyText(QStringLiteral("f6"), false)); // or sets another one
         QTRY_COMPARE(actionPart(0, "actionKeysField")->property("text").toString(), QStringLiteral("f6"));
+    }
+
+    void actionsTabScrollRunAndMacroCanBeSetFromTheRows()
+    {
+        NEED_BUS();
+        auto rig = startActionDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->actionsAvailable());
+        selectActionsTab();
+        QTRY_VERIFY(actionPart(0, "actionTypeCombo"));
+        auto pick = [&](int button, int index) {
+            auto *combo = actionPart(button, "actionTypeCombo");
+            QVERIFY(combo->setProperty("currentIndex", index));
+            QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, index));
+        };
+        // Scroll: the direction and number of notches, and "keep scrolling"
+        pick(0, 3);
+        QTRY_VERIFY(rig->engine->bindings().get(0).has_value());
+        QCOMPARE(rig->engine->bindings().get(0)->type, Action::Scroll);
+        QCOMPARE(rig->engine->bindings().get(0)->scrollDirection, int(Action::ScrollDown)); // the first choice shown is "Down" for a scroll
+        auto *dir = actionPart(0, "actionScrollDirection");
+        QVERIFY(dir->setProperty("currentIndex", 3));
+        QMetaObject::invokeMethod(dir, "activated", Q_ARG(int, 3));
+        QTRY_COMPARE(rig->engine->bindings().get(0)->scrollDirection, int(Action::ScrollRight));
+        auto *notches = actionPart(0, "actionScrollNotches");
+        QVERIFY(notches->setProperty("value", 4));
+        QMetaObject::invokeMethod(notches, "valueModified");
+        QTRY_COMPARE(rig->engine->bindings().get(0)->notches, 4);
+        auto *hold = actionPart(0, "actionHoldCheck");
+        QVERIFY(hold->property("visible").toBool());
+        QVERIFY(hold->setProperty("checked", true));
+        QMetaObject::invokeMethod(hold, "toggled");
+        QTRY_VERIFY(rig->engine->bindings().get(0)->hold);
+        QCOMPARE(rig->engine->bindings().get(0)->notches, 4); // the others stayed
+        // Run a command
+        pick(1, 4);
+        QTRY_VERIFY(actionPart(1, "actionRunField")->property("visible").toBool());
+        QVERIFY(!rig->engine->bindings().get(1).has_value()); // nothing typed yet
+        QVERIFY(!actionPart(1, "actionHoldCheck")->property("visible").toBool()); // a program has no "hold"
+        auto *run = actionPart(1, "actionRunField");
+        run->setProperty("text", QStringLiteral("notify-send \"two words\""));
+        QMetaObject::invokeMethod(run, "editingFinished");
+        QTRY_VERIFY(rig->engine->bindings().get(1).has_value());
+        QCOMPARE(rig->engine->bindings().get(1)->program, QStringLiteral("notify-send"));
+        QCOMPARE(rig->engine->bindings().get(1)->args, QStringList{QStringLiteral("two words")});
+        // a macro
+        pick(2, 5);
+        QTRY_VERIFY(actionPart(2, "actionMacroField")->property("visible").toBool());
+        auto *macro = actionPart(2, "actionMacroField");
+        macro->setProperty("text", QStringLiteral("ctrl+a; wait 100; ctrl+c"));
+        QMetaObject::invokeMethod(macro, "editingFinished");
+        QTRY_VERIFY(rig->engine->bindings().get(2).has_value());
+        QCOMPARE(rig->engine->bindings().get(2)->steps.size(), 3);
+        // and the rows show them back
+        QTRY_COMPARE(actionPart(1, "actionRunField")->property("text").toString(), QStringLiteral("notify-send \"two words\""));
+        QTRY_COMPARE(actionPart(2, "actionMacroField")->property("text").toString(), QStringLiteral("ctrl+a; wait 100; ctrl+c"));
+        QCOMPARE(actionPart(0, "actionTypeCombo")->property("currentIndex").toInt(), 3);
+        QCOMPARE(actionPart(1, "actionTypeCombo")->property("currentIndex").toInt(), 4);
+        QCOMPARE(actionPart(2, "actionTypeCombo")->property("currentIndex").toInt(), 5);
+    }
+
+    void actionsTabBadCommandsAndMacrosAreRefusedWithAReason()
+    {
+        NEED_BUS();
+        auto rig = startActionDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->actionsAvailable());
+        selectActionsTab();
+        QTRY_VERIFY(actionPart(0, "actionTypeCombo"));
+        auto pick = [&](int button, int index) {
+            auto *combo = actionPart(button, "actionTypeCombo");
+            QVERIFY(combo->setProperty("currentIndex", index));
+            QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, index));
+        };
+        pick(0, 4);
+        auto *run = actionPart(0, "actionRunField");
+        run->setProperty("text", QStringLiteral("foo \"bar"));
+        QMetaObject::invokeMethod(run, "editingFinished");
+        QTRY_VERIFY(actionPart(0, "actionProblem")->property("visible").toBool());
+        QVERIFY(actionPart(0, "actionProblem")->property("text").toString().contains(QStringLiteral("quote"), Qt::CaseInsensitive));
+        QVERIFY(rig->engine->bindings().isEmpty());
+        pick(1, 5);
+        QTest::qWait(100);
+        QVERIFY(!actionPart(1, "actionProblem")->property("visible").toBool()); // nothing typed yet: no complaint
+        auto *macro = actionPart(1, "actionMacroField");
+        macro->setProperty("text", QStringLiteral("ctrl+a; ctrl+banana"));
+        QMetaObject::invokeMethod(macro, "editingFinished");
+        QTRY_VERIFY(actionPart(1, "actionProblem")->property("text").toString().contains(QStringLiteral("banana")));
+        QVERIFY(rig->engine->bindings().isEmpty());
     }
 
     void actionsTabHoldKeepsTheKeys()

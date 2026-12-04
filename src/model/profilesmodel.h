@@ -99,6 +99,9 @@ public:
     /// Each returns why the edit was refused (and changes nothing), or an empty string.
     Q_INVOKABLE QString setButtonKeys(int button, const QString &keyText, bool hold);
     Q_INVOKABLE QString setButtonClick(int button, const QString &mouseButton, bool hold);
+    Q_INVOKABLE QString setButtonScroll(int button, const QString &direction, int notches, bool hold);
+    Q_INVOKABLE QString setButtonRun(int button, const QString &commandText);
+    Q_INVOKABLE QString setButtonMacro(int button, const QString &macroText);
     Q_INVOKABLE void setButtonNothing(int button);
     Q_INVOKABLE void clearButton(int button); ///< the button keeps its global action again
     Q_INVOKABLE void setInvertedAt(int axis, bool v);

@@ -44,6 +44,8 @@ settings that follow the application you are working in, and later radial menus,
 - 🪟 **Per-application profiles**: Blender gets one sensitivity, Orca Slicer another. A profile changes only the motion
   settings you tick while its application has focus, then puts everything back. "Use the Window I'm In…" picks the
   application for you.
+- 🔘 **Buttons that do things on the desktop**: press a key combination, click, scroll, run a program or play a short
+  macro, everywhere or only while a given application has focus. See [Making buttons do things](#making-buttons-do-things).
 - 🌐 **A web bridge for browser CAD**: move the view in **Onshape** with the puck, with no Python service, userscript or
   browser extension. Off until you switch it on; only the websites and applications you list can connect. See
   [Using it with Onshape](#using-it-with-onshape).
@@ -71,6 +73,35 @@ settings that follow the application you are working in, and later radial menus,
     <td></td>
   </tr>
 </table>
+
+## Making buttons do things
+
+Open **System Settings → 3D Mouse → Actions**: one row per device button. Choose what it does:
+
+| Action | Example |
+|---|---|
+| **Press keys** | `ctrl+shift+z`, or `f5`. Tap presses and releases; *Hold* keeps the keys down while the button is down |
+| **Click** | left, middle or right; *Hold* for drag-like use |
+| **Scroll** | up, down, left or right by some notches; *Keep scrolling* repeats while the button is held |
+| **Run a command** | `firefox --new-window`, `notify-send "two words"`. Words split on spaces, double quotes group, it is run directly and **never through a shell** |
+| **Macro** | `ctrl+a; wait 100; ctrl+c; click left; scroll down 2`: up to 32 steps, pauses up to 5 s |
+
+Changes apply at once. To make a button behave differently in one application, use the **Profiles** tab: *Buttons while it
+applies* lets each button be *Same as everywhere*, *Nothing* (switch the global action off in that application) or
+any of the actions above; it is saved with Apply like the rest of the profile.
+
+Good to know:
+
+- Input is sent through a virtual keyboard-and-mouse device made with `/dev/uinput`, created the first time an action runs.
+  The installed udev rule (`70-kspacemouse-uinput.rules`) gives the person at the machine access; if it is missing the Actions
+  tab says why input cannot be sent. Keys are *physical* keys (what your layout makes of them is up to the desktop).
+- Who handles a button: a web page the bridge is driving keeps the buttons (so Onshape's own button commands are not
+  disturbed), and a button spacenavd binds itself (Buttons tab) stays spacenavd's, the Actions tab says so. Everything else is
+  yours.
+- **Passing a button through to an application** (Blender, FreeCAD and other spacenav-aware programs read the buttons
+  themselves) needs nothing special: leave it as *Nothing*, or choose *Nothing* in that application's profile.
+- Nothing is left stuck: held keys are released when the button comes up, the daemon is paused, the device goes away,
+  the profile changes or the daemon quits.
 
 ## Using it with Onshape
 

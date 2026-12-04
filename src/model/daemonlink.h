@@ -68,6 +68,11 @@ public:
     Q_INVOKABLE QString setKeysAction(int button, const QString &keyText, bool hold);
     /// Make \a button click ("left", "middle" or "right"). Returns why it is not valid, or an empty string.
     Q_INVOKABLE QString setClickAction(int button, const QString &mouseButton, bool hold);
+    Q_INVOKABLE QString setScrollAction(int button, const QString &direction, int notches, bool hold);
+    Q_INVOKABLE QString setRunAction(int button, const QString &commandText);
+    Q_INVOKABLE QString setMacroAction(int button, const QString &macroText);
+    Q_INVOKABLE QString commandTextProblem(const QString &text) const;
+    Q_INVOKABLE QString macroTextProblem(const QString &text) const;
     Q_INVOKABLE void clearButtonAction(int button);
     Q_INVOKABLE QString keyTextProblem(const QString &keyText) const; ///< empty if valid
     QStringList bridgeSuggestedApps() const { return m_bridge.value(QStringLiteral("BridgeSuggestedApps")).toStringList(); }

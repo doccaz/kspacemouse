@@ -410,6 +410,57 @@ private Q_SLOTS:
         dbus->setActionEngine(nullptr);
     }
 
+    void theKcmSetsScrollRunAndMacroActionsAndSeesTheirText()
+    {
+        SilentSender sender;
+        ActionEngine actions(core, &sender);
+        actions.setSettingsPath(dir.filePath(QStringLiteral("actions.json")));
+        dbus->setActionEngine(&actions);
+        startDaemon();
+        link->start();
+        QTRY_VERIFY(link->actionsAvailable());
+
+        QCOMPARE(link->setScrollAction(0, QStringLiteral("down"), 3, true), QString());
+        QCOMPARE(link->setRunAction(1, QStringLiteral("notify-send \"two words\" body")), QString());
+        QCOMPARE(link->setMacroAction(2, QStringLiteral("ctrl+a; wait 100; ctrl+c")), QString());
+        QTRY_COMPARE(link->buttonActions().size(), 3);
+        const QVariantMap sc = link->buttonActions().value(QStringLiteral("0")).toMap();
+        QCOMPARE(sc.value(QStringLiteral("direction")).toString(), QStringLiteral("down"));
+        QCOMPARE(sc.value(QStringLiteral("notches")).toInt(), 3);
+        QCOMPARE(sc.value(QStringLiteral("hold")).toBool(), true);
+        const QVariantMap run = link->buttonActions().value(QStringLiteral("1")).toMap();
+        QCOMPARE(run.value(QStringLiteral("text")).toString(), QStringLiteral("notify-send \"two words\" body")); // ready to show and edit
+        const QVariantMap mac = link->buttonActions().value(QStringLiteral("2")).toMap();
+        QCOMPARE(mac.value(QStringLiteral("text")).toString(), QStringLiteral("ctrl+a; wait 100; ctrl+c"));
+        QCOMPARE(link->buttonActions().value(QStringLiteral("0")).toMap().value(QStringLiteral("summary")).toString(), QStringLiteral("Hold Scroll down x3"));
+        dbus->setActionEngine(nullptr);
+    }
+
+    void badScrollRunAndMacroInputIsRefusedWithAReason()
+    {
+        SilentSender sender;
+        ActionEngine actions(core, &sender);
+        actions.setSettingsPath(dir.filePath(QStringLiteral("actions.json")));
+        dbus->setActionEngine(&actions);
+        startDaemon();
+        link->start();
+        QTRY_VERIFY(link->actionsAvailable());
+        QVERIFY(!link->setScrollAction(0, QStringLiteral("sideways"), 1, false).isEmpty());
+        QVERIFY(!link->setScrollAction(0, QStringLiteral("up"), 0, false).isEmpty());
+        QVERIFY(!link->setScrollAction(0, QStringLiteral("up"), 99, false).isEmpty());
+        QVERIFY(link->setRunAction(0, QStringLiteral("foo \"bar")).contains(QStringLiteral("quote"), Qt::CaseInsensitive));
+        QVERIFY(!link->setRunAction(0, QString()).isEmpty());
+        QVERIFY(link->setMacroAction(0, QStringLiteral("ctrl+a; ctrl+banana")).contains(QStringLiteral("banana")));
+        QVERIFY(!link->setMacroAction(0, QString()).isEmpty());
+        QCOMPARE(link->commandTextProblem(QStringLiteral("ls -l")), QString());
+        QVERIFY(!link->commandTextProblem(QString()).isEmpty());
+        QCOMPARE(link->macroTextProblem(QStringLiteral("a; wait 10")), QString());
+        QVERIFY(!link->macroTextProblem(QStringLiteral("wait")).isEmpty());
+        QTest::qWait(150);
+        QVERIFY(actions.bindings().isEmpty()); // nothing was sent
+        dbus->setActionEngine(nullptr);
+    }
+
     void withoutADaemonTheActionCallsAreHarmless()
     {
         link->start();

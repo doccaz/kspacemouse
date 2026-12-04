@@ -129,7 +129,21 @@ static QVariantMap jsonProperty(const QVariantMap &bridge, const char *name)
 {
     return QJsonDocument::fromJson(bridge.value(QLatin1String(name)).toString().toUtf8()).object().toVariantMap();
 }
-QVariantMap DaemonLink::buttonActions() const { return jsonProperty(m_bridge, "ButtonActions"); }
+QVariantMap DaemonLink::buttonActions() const
+{
+    // The daemon sends each action as JSON; add what the page shows and edits as text.
+    const QJsonObject all = QJsonDocument::fromJson(m_bridge.value(QStringLiteral("ButtonActions")).toString().toUtf8()).object();
+    QVariantMap out;
+    for (auto it = all.begin(); it != all.end(); ++it) {
+        QVariantMap m = it.value().toObject().toVariantMap();
+        if (const auto a = Action::fromJson(it.value().toObject())) {
+            m.insert(QStringLiteral("summary"), a->summary());
+            m.insert(QStringLiteral("text"), a->type == Action::Run ? a->commandText() : (a->type == Action::Macro ? a->macroText() : a->keyText()));
+        }
+        out.insert(it.key(), m);
+    }
+    return out;
+}
 
 QString DaemonLink::keyTextProblem(const QString &keyText) const { return Action::keyTextProblem(keyText); }
 
@@ -150,6 +164,35 @@ QString DaemonLink::setClickAction(int button, const QString &mouseButton, bool 
     callDaemon(QStringLiteral("SetButtonAction"), {button, QString::fromUtf8(QJsonDocument(action->toJson()).toJson(QJsonDocument::Compact))});
     return QString();
 }
+
+QString DaemonLink::setScrollAction(int button, const QString &direction, int notches, bool hold)
+{
+    QJsonObject o{{QStringLiteral("type"), QStringLiteral("scroll")}, {QStringLiteral("direction"), direction}, {QStringLiteral("notches"), notches}};
+    if (hold) o.insert(QStringLiteral("hold"), true);
+    const auto action = Action::fromJson(o);
+    if (!action) return notches < 1 || notches > Action::maxNotches() ? tr("Scroll by 1 to %1 notches").arg(Action::maxNotches()) : tr("Unknown scroll direction: %1").arg(direction);
+    callDaemon(QStringLiteral("SetButtonAction"), {button, QString::fromUtf8(QJsonDocument(action->toJson()).toJson(QJsonDocument::Compact))});
+    return QString();
+}
+
+QString DaemonLink::setRunAction(int button, const QString &commandText)
+{
+    const auto action = Action::fromCommandText(commandText);
+    if (!action) return Action::commandTextProblem(commandText);
+    callDaemon(QStringLiteral("SetButtonAction"), {button, QString::fromUtf8(QJsonDocument(action->toJson()).toJson(QJsonDocument::Compact))});
+    return QString();
+}
+
+QString DaemonLink::setMacroAction(int button, const QString &macroText)
+{
+    const auto action = Action::fromMacroText(macroText);
+    if (!action) return Action::macroTextProblem(macroText);
+    callDaemon(QStringLiteral("SetButtonAction"), {button, QString::fromUtf8(QJsonDocument(action->toJson()).toJson(QJsonDocument::Compact))});
+    return QString();
+}
+
+QString DaemonLink::commandTextProblem(const QString &text) const { return Action::commandTextProblem(text); }
+QString DaemonLink::macroTextProblem(const QString &text) const { return Action::macroTextProblem(text); }
 
 void DaemonLink::clearButtonAction(int button) { callDaemon(QStringLiteral("ClearButtonAction"), {button}); }
 

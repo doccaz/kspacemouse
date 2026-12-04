@@ -15,6 +15,7 @@ ColumnLayout {
     property int buttonCount: 2
     readonly property bool usable: daemon.running && daemon.actionsAvailable
     readonly property var clickIds: ["left", "middle", "right"]
+    readonly property var scrollIds: ["up", "down", "left", "right"]
 
     spacing: Kirigami.Units.largeSpacing
 
@@ -55,7 +56,7 @@ ColumnLayout {
             required property int index
             // what the daemon has for this button, and what the user has just picked while it catches up
             readonly property var act: page.daemon.buttonActions[String(index)] || null
-            readonly property int daemonMode: act ? (act.type === "keys" ? 1 : 2) : 0
+            readonly property int daemonMode: act ? ({"keys": 1, "click": 2, "scroll": 3, "run": 4, "macro": 5}[act.type] || 0) : 0
             property int userMode: -1
             readonly property int mode: userMode >= 0 ? userMode : daemonMode
             readonly property bool boundBySpacenavd: (page.model.buttonAction[index] || 0) !== 0 || (page.model.keyMap[index] || 0) !== 0
@@ -77,6 +78,14 @@ ColumnLayout {
                     row.problem = page.daemon.setKeysAction(row.index, keysField.text, holdCheck.checked)
                 } else if (row.mode === 2) {
                     row.problem = page.daemon.setClickAction(row.index, page.clickIds[clickCombo.currentIndex], holdCheck.checked)
+                } else if (row.mode === 3) {
+                    row.problem = page.daemon.setScrollAction(row.index, page.scrollIds[scrollDirection.currentIndex], scrollNotches.value, holdCheck.checked)
+                } else if (row.mode === 4) {
+                    if (runField.text.trim() === "") { row.problem = ""; return }
+                    row.problem = page.daemon.setRunAction(row.index, runField.text)
+                } else if (row.mode === 5) {
+                    if (macroField.text.trim() === "") { row.problem = ""; return }
+                    row.problem = page.daemon.setMacroAction(row.index, macroField.text)
                 }
             }
 
@@ -87,7 +96,7 @@ ColumnLayout {
                     objectName: "actionTypeCombo"
                     Layout.preferredWidth: Kirigami.Units.gridUnit * 9
                     enabled: page.usable
-                    model: [i18n("Nothing"), i18n("Press keys"), i18n("Click")]
+                    model: [i18n("Nothing"), i18n("Press keys"), i18n("Click"), i18n("Scroll"), i18n("Run a command"), i18n("Macro")]
                     currentIndex: row.mode
                     onActivated: i => {
                         row.userMode = i
@@ -99,9 +108,9 @@ ColumnLayout {
                 QQC2.CheckBox {
                     id: holdCheck
                     objectName: "actionHoldCheck"
-                    visible: row.mode !== 0
+                    visible: row.mode >= 1 && row.mode <= 3
                     enabled: page.usable
-                    text: i18n("Hold")
+                    text: row.mode === 3 ? i18n("Keep scrolling") : i18n("Hold")
                     checked: row.act ? !!row.act.hold : false
                     onToggled: row.apply()
                 }
@@ -128,6 +137,54 @@ ColumnLayout {
                 model: [i18n("Left"), i18n("Middle"), i18n("Right")]
                 currentIndex: row.act && row.act.type === "click" ? Math.max(0, page.clickIds.indexOf(row.act.button)) : 0
                 onActivated: row.apply()
+            }
+            RowLayout {
+                visible: row.mode === 3
+                Layout.leftMargin: Kirigami.Units.gridUnit * 5 + Kirigami.Units.largeSpacing
+                spacing: Kirigami.Units.largeSpacing
+                QQC2.ComboBox {
+                    id: scrollDirection
+                    objectName: "actionScrollDirection"
+                    enabled: page.usable
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 7
+                    model: [i18n("Up"), i18n("Down"), i18n("Left"), i18n("Right")]
+                    currentIndex: row.act && row.act.type === "scroll" ? Math.max(0, page.scrollIds.indexOf(row.act.direction)) : 1
+                    onActivated: row.apply()
+                }
+                QQC2.SpinBox {
+                    id: scrollNotches
+                    objectName: "actionScrollNotches"
+                    enabled: page.usable
+                    from: 1
+                    to: 20
+                    value: row.act && row.act.type === "scroll" ? (row.act.notches || 1) : 1
+                    onValueModified: row.apply()
+                }
+                QQC2.Label { text: i18n("notches"); opacity: 0.7 }
+            }
+            QQC2.TextField {
+                id: runField
+                objectName: "actionRunField"
+                visible: row.mode === 4
+                enabled: page.usable
+                Layout.fillWidth: true
+                Layout.leftMargin: Kirigami.Units.gridUnit * 5 + Kirigami.Units.largeSpacing
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+                placeholderText: i18n("A command, for example firefox --new-window")
+                text: row.act && row.act.type === "run" ? row.act.text : ""
+                onEditingFinished: row.apply()
+            }
+            QQC2.TextField {
+                id: macroField
+                objectName: "actionMacroField"
+                visible: row.mode === 5
+                enabled: page.usable
+                Layout.fillWidth: true
+                Layout.leftMargin: Kirigami.Units.gridUnit * 5 + Kirigami.Units.largeSpacing
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+                placeholderText: i18n("Steps separated by ;, for example ctrl+a; wait 100; ctrl+c")
+                text: row.act && row.act.type === "macro" ? row.act.text : ""
+                onEditingFinished: row.apply()
             }
             QQC2.Label {
                 objectName: "actionProblem"

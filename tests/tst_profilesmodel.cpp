@@ -212,6 +212,48 @@ private Q_SLOTS:
         QCOMPARE(changed.count(), 5);
     }
 
+    void aProfileCanScrollRunACommandOrPlayAMacro()
+    {
+        QTemporaryDir dir;
+        auto *m = twoProfiles(dir);
+        QVERIFY(m);
+        QCOMPARE(m->setButtonScroll(0, QStringLiteral("left"), 2, true), QString());
+        QCOMPARE(m->setButtonRun(1, QStringLiteral("firefox --new-window")), QString());
+        QCOMPARE(m->setButtonMacro(2, QStringLiteral("ctrl+a; wait 50; ctrl+c")), QString());
+        const QVariantMap b = m->buttons();
+        QCOMPARE(b.value(QStringLiteral("0")).toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("scroll"));
+        QCOMPARE(b.value(QStringLiteral("0")).toMap().value(QStringLiteral("direction")).toString(), QStringLiteral("left"));
+        QCOMPARE(b.value(QStringLiteral("0")).toMap().value(QStringLiteral("notches")).toInt(), 2);
+        QCOMPARE(b.value(QStringLiteral("0")).toMap().value(QStringLiteral("hold")).toBool(), true);
+        QCOMPARE(b.value(QStringLiteral("1")).toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("run"));
+        QCOMPARE(b.value(QStringLiteral("1")).toMap().value(QStringLiteral("command")).toString(), QStringLiteral("firefox --new-window"));
+        QCOMPARE(b.value(QStringLiteral("2")).toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("macro"));
+        QCOMPARE(b.value(QStringLiteral("2")).toMap().value(QStringLiteral("macro")).toString(), QStringLiteral("ctrl+a; wait 50; ctrl+c"));
+        QVERIFY(m->isDirty());
+        QVERIFY(m->save());
+        ProfileSet back;
+        QString err;
+        QVERIFY(ProfileStore::load(dir.filePath(QStringLiteral("p.json")), &back, &err));
+        QCOMPARE(back.profiles[0].buttons.get(1)->action.program, QStringLiteral("firefox"));
+        QCOMPARE(back.profiles[0].buttons.get(2)->action.steps.size(), 3);
+    }
+
+    void badScrollRunAndMacroInputIsRefusedWithoutChangingTheProfile()
+    {
+        QTemporaryDir dir;
+        auto *m = twoProfiles(dir);
+        QVERIFY(m);
+        QVERIFY(!m->setButtonScroll(0, QStringLiteral("sideways"), 1, false).isEmpty());
+        QVERIFY(!m->setButtonScroll(0, QStringLiteral("up"), 99, false).isEmpty());
+        QVERIFY(!m->setButtonRun(0, QStringLiteral("a \"b")).isEmpty());
+        QVERIFY(!m->setButtonMacro(0, QStringLiteral("ctrl+banana")).isEmpty());
+        QVERIFY(m->buttons().isEmpty());
+        QVERIFY(!m->isDirty());
+        QVERIFY(!m->setButtonScroll(-1, QStringLiteral("up"), 1, false).isEmpty());
+        QVERIFY(!m->setButtonRun(5000, QStringLiteral("x")).isEmpty());
+        QVERIFY(!m->setButtonMacro(-1, QStringLiteral("a")).isEmpty());
+    }
+
     void buttonsBelongToTheSelectedProfileOnly()
     {
         QTemporaryDir dir;
