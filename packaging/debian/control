@@ -1,0 +1,38 @@
+Source: kspacemouse
+Section: utils
+Priority: optional
+Maintainer: Erico Mendonca <noreply@example.invalid>
+Build-Depends: debhelper-compat (= 13),
+               cmake (>= 3.20),
+               extra-cmake-modules,
+               pkgconf,
+               libxkbcommon-dev,
+               qt6-base-dev (>= 6.6),
+               qt6-declarative-dev,
+               qt6-websockets-dev,
+               libkf6coreaddons-dev,
+               libkf6dbusaddons-dev,
+               libkf6i18n-dev,
+               libkf6notifications-dev,
+               libkf6statusnotifieritem-dev,
+               libkf6kcmutils-dev,
+               libkirigami-dev,
+               appstream
+Standards-Version: 4.7.0
+Homepage: https://github.com/doccaz/kspacemouse
+Rules-Requires-Root: no
+
+Package: kspacemouse
+Architecture: any
+Depends: ${shlibs:Depends}, ${misc:Depends},
+         spacenavd,
+         qml6-module-qtquick-controls,
+         qml6-module-qtquick-layouts,
+         qml6-module-org-kde-kirigami,
+         qml6-module-org-kde-kcmutils
+Description: Plasma settings, tray and button actions for 3Dconnexion SpaceMouse
+ KSpaceMouse adds a "3D Mouse" page to System Settings and a tray daemon on
+ top of the spacenavd driver: a live test view, motion, button and device
+ settings, per-application profiles that follow the focused window, button
+ actions (key combinations, clicks, scrolling, commands and macros) and a
+ bridge that lets browser CAD such as Onshape use the device.

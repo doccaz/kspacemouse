@@ -1,6 +1,7 @@
-<!-- SPDX-FileCopyrightText: 2026 KSpaceMouse contributors -->
+<!-- SPDX-FileCopyrightText: 2026 Erico Mendonca -->
 <!-- SPDX-License-Identifier: CC0-1.0 -->
-<!-- Builds the revision below. For a release, set revision to the tag (vX.Y.Z) and versionformat to X.Y.Z. -->
+<!-- Run locally with `osc service manualrun`; it leaves a plain kspacemouse-VERSION.tar.gz that every distro builds from.
+     For a release, set revision to the tag (vX.Y.Z) and versionformat to X.Y.Z. -->
 <services>
   <service name="obs_scm" mode="manual">
     <param name="url">https://github.com/doccaz/kspacemouse.git</param>
@@ -9,8 +10,8 @@
     <param name="versionformat">0.4.0</param>
     <param name="filename">kspacemouse</param>
   </service>
-  <service name="tar" mode="buildtime"/>
-  <service name="recompress" mode="buildtime">
+  <service name="tar" mode="manual"/>
+  <service name="recompress" mode="manual">
     <param name="file">*.tar</param>
     <param name="compression">gz</param>
   </service>

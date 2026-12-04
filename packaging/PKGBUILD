@@ -1,0 +1,25 @@
+# SPDX-FileCopyrightText: 2026 Erico Mendonca
+# SPDX-License-Identifier: CC0-1.0
+# Maintainer: Erico Mendonca <noreply@example.invalid>
+pkgname=kspacemouse
+pkgver=0.4.0
+pkgrel=1
+pkgdesc='Plasma settings, tray and button actions for 3Dconnexion SpaceMouse'
+arch=(x86_64 aarch64)
+url='https://github.com/doccaz/kspacemouse'
+license=(GPL-2.0-only GPL-3.0-only)
+depends=(qt6-base qt6-declarative qt6-websockets libxkbcommon kcoreaddons kdbusaddons ki18n knotifications
+         kstatusnotifieritem kcmutils kirigami)
+makedepends=(cmake extra-cmake-modules)
+optdepends=('spacenavd: the driver kspacemouse talks to (AUR)')
+source=("$pkgname-$pkgver.tar.gz")
+sha256sums=('SKIP')
+
+build() {
+  cmake -S "$pkgname-$pkgver" -B build -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/usr -DCMAKE_INSTALL_LIBDIR=lib
+  cmake --build build
+}
+
+package() {
+  DESTDIR="$pkgdir" cmake --install build
+}
