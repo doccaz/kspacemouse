@@ -123,7 +123,7 @@ KCM.SimpleKCM {
         objectName: "navigatorTimer"
         property double last: 0
         interval: 16; repeat: true
-        running: tabs.currentIndex === 1
+        running: tabs.currentIndex === 2
         onRunningChanged: last = Date.now()
         onTriggered: { const now = Date.now(); navigator.step((now - last) / 1000); last = now }
     }
@@ -186,6 +186,7 @@ KCM.SimpleKCM {
             objectName: "tabs"
             id: tabs
             Layout.fillWidth: true
+            QQC2.TabButton { text: i18n("Overview") }
             QQC2.TabButton { text: i18n("Test") }
             QQC2.TabButton { text: i18n("3D View") }
             QQC2.TabButton { text: i18n("Motion") }
@@ -199,6 +200,15 @@ KCM.SimpleKCM {
         StackLayout {
             Layout.fillWidth: true
             currentIndex: tabs.currentIndex
+
+            // ---- Overview page --------------------------------------------------------
+            OverviewPage {
+                objectName: "overviewPage"
+                daemon: kcm.daemon
+                model: root.model
+                version: kcm.version
+                onOpenTab: index => tabs.currentIndex = index
+            }
 
             // ---- Test page ------------------------------------------------------------
             ColumnLayout {
@@ -268,7 +278,7 @@ KCM.SimpleKCM {
                         Layout.fillWidth: true
                         Layout.preferredHeight: view3dPage.viewHeight
                         Layout.preferredWidth: Kirigami.Units.gridUnit * 14
-                        active: tabs.currentIndex === 1
+                        active: tabs.currentIndex === 2
                         source: "Scene3D.qml"
                         onLoaded: item.navigator = navigator
                         QQC2.Label {
@@ -283,7 +293,7 @@ KCM.SimpleKCM {
                         id: miniDevice
                         Layout.preferredWidth: Kirigami.Units.gridUnit * 10
                         Layout.preferredHeight: view3dPage.viewHeight
-                        active: tabs.currentIndex === 1
+                        active: tabs.currentIndex === 2
                         source: "Device3D.qml"
                         onLoaded: bindDevice(item)
                     }
@@ -542,7 +552,7 @@ KCM.SimpleKCM {
                         objectName: "deviceLoader"
                         Layout.preferredWidth: Kirigami.Units.gridUnit * 12
                         Layout.preferredHeight: Kirigami.Units.gridUnit * 9
-                        active: tabs.currentIndex === 5
+                        active: tabs.currentIndex === 6
                         source: "Device3D.qml"
                         onLoaded: bindDevice(item)
                         DeviceImage { // no Qt Quick 3D: fall back to the flat drawing

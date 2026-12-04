@@ -45,8 +45,10 @@ struct FakeKcm : QObject
     Q_PROPERTY(ProfilesModel *profiles READ profiles CONSTANT)
     Q_PROPERTY(DaemonLink *daemon READ daemon CONSTANT)
     Q_PROPERTY(int startTab READ startTab CONSTANT)
+    Q_PROPERTY(QString version READ version CONSTANT)
 public:
     int startTab() const { return 0; }
+    QString version() const { return QStringLiteral(KSM_VERSION); }
     FakeKcm(SettingsModel *m, ProfilesModel *p, DaemonLink *d) : m_model(m), m_profiles(p), m_daemon(d) {}
     SettingsModel *settings() { return m_model; }
     ProfilesModel *profiles() { return m_profiles; }
@@ -180,7 +182,7 @@ private Q_SLOTS:
     {
         auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
         QVERIFY(tabs);
-        QVERIFY(tabs->setProperty("currentIndex", 3));
+        QVERIFY(tabs->setProperty("currentIndex", 4));
         QTest::qWait(100);
     }
 
@@ -244,7 +246,7 @@ private Q_SLOTS:
     void selectMotionTab()
     {
         auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
-        QVERIFY(tabs->setProperty("currentIndex", 2));
+        QVERIFY(tabs->setProperty("currentIndex", 3));
         QTest::qWait(100);
     }
     void clickCentre(QQuickItem *item)
@@ -268,7 +270,7 @@ private Q_SLOTS:
         std::unique_ptr<QObject> guObj(guComp.create());
         QVERIFY(guObj);
         const int limit = guObj->property("gu").toInt() * 34; // the window is 36 grid units; leave room for scrollbar and margins
-        const char *tabs[] = {"motionPage", "devicePage", "buttonsPage", "profilesPage", "bridgePage", "actionsPage"};
+        const char *tabs[] = {"overviewPage", "motionPage", "devicePage", "buttonsPage", "profilesPage", "bridgePage", "actionsPage"};
         for (const char *name : tabs) {
             auto *page = v->rootObject()->findChild<QQuickItem *>(QString::fromLatin1(name));
             QVERIFY2(page, name);
@@ -483,7 +485,7 @@ private Q_SLOTS:
     void selectActionsTab()
     {
         auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
-        QVERIFY(tabs->setProperty("currentIndex", 7));
+        QVERIFY(tabs->setProperty("currentIndex", 8));
         QTest::qWait(100);
     }
     QQuickItem *actionPart(int button, const char *name)
@@ -491,6 +493,119 @@ private Q_SLOTS:
         QQuickItem *row = nullptr;
         QMetaObject::invokeMethod(byName("actionRows"), "itemAt", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, button));
         return row ? row->findChild<QQuickItem *>(QString::fromLatin1(name)) : nullptr;
+    }
+
+    // ---- Overview tab ----
+    QQuickItem *tabBar() { return view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs")); }
+
+    void overviewIsTheFirstTabAndTheOneTheModuleOpensOn()
+    {
+        QCOMPARE(tabBar()->property("currentIndex").toInt(), 0);
+        QVERIFY(byName("overviewPage"));
+        QVERIFY(byName("overviewPage")->isVisible());
+        QVERIFY(!byName("motionPage")->isVisible());
+    }
+
+    void overviewNamesTheDeviceOrSaysThereIsNone()
+    {
+        QTRY_VERIFY(core->hasDevice());
+        QVERIFY2(byName("overviewDevice")->property("text").toString().contains(core->deviceName()), qPrintable(byName("overviewDevice")->property("text").toString()));
+        server.config.nButtons = 2;
+        server.dropClient(); // the device goes away
+        QTRY_VERIFY(!core->hasDevice());
+        QTRY_VERIFY(byName("overviewDevice")->property("text").toString().contains(QStringLiteral("No device"), Qt::CaseInsensitive));
+    }
+
+    void overviewSaysHowToStartTheDaemonWhenItIsNotRunning()
+    {
+        QVERIFY(!daemonLink->isRunning());
+        QVERIFY(byName("overviewDaemon")->property("text").toString().contains(QStringLiteral("not running"), Qt::CaseInsensitive));
+        QVERIFY(byName("overviewDaemonHint")->property("visible").toBool());
+        QVERIFY(byName("overviewDaemonHint")->property("text").toString().contains(QStringLiteral("systemctl --user")));
+        QVERIFY(byName("overviewActions")->property("text").toString().contains(QStringLiteral("daemon"), Qt::CaseInsensitive)); // actions need it
+    }
+
+    void overviewReportsARunningDaemonItsProfileAndButtonActions()
+    {
+        NEED_BUS();
+        auto rig = startActionDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->actionsAvailable());
+        QTRY_VERIFY(byName("overviewDaemon")->property("text").toString().contains(QStringLiteral("running")));
+        QVERIFY(!byName("overviewDaemon")->property("text").toString().contains(QStringLiteral("not running")));
+        QVERIFY(!byName("overviewDaemonHint")->property("visible").toBool());
+        QVERIFY(byName("overviewActions")->property("text").toString().contains(QStringLiteral("ready"), Qt::CaseInsensitive));
+        QVERIFY(byName("overviewProfile")->property("text").toString().contains(QStringLiteral("No profile"), Qt::CaseInsensitive));
+    }
+
+    void overviewSaysWhenARunningDaemonCannotRunButtonActions()
+    {
+        NEED_BUS();
+        auto rig = startActionDaemon(false); // a daemon with no action engine
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->isRunning());
+        QTRY_VERIFY(byName("overviewActions")->property("text").toString().contains(QStringLiteral("not available")));
+        QVERIFY(!byName("overviewActions")->property("text").toString().endsWith(QLatin1Char(':'))); // never a blank reason
+    }
+
+    void overviewNamesTheActiveProfile()
+    {
+        NEED_BUS();
+        auto rig = startActionDaemon();
+        QVERIFY(rig);
+        Profile p;
+        p.id = QStringLiteral("blender");
+        p.name = QStringLiteral("Blender work");
+        p.appIds = {QStringLiteral("org.blender.Blender")};
+        QString err;
+        QVERIFY(ProfileStore::save(profDir.filePath(QStringLiteral("p.json")), ProfileSet{{p}, {}}, &err));
+        ProfileEngine engine;
+        engine.setStorePath(profDir.filePath(QStringLiteral("p.json")));
+        QVERIFY(engine.reload());
+        rig->dbus->setProfileEngine(&engine);
+        daemonLink->start(); // read the daemon again now that it has an engine
+        QTRY_VERIFY(daemonLink->isRunning());
+        engine.setActiveWindow({QStringLiteral("org.blender.Blender"), QStringLiteral("blender"), QStringLiteral("Cube")});
+        QTRY_COMPARE(daemonLink->activeProfile(), QStringLiteral("blender"));
+        QTRY_VERIFY2(byName("overviewProfile")->property("text").toString().contains(QStringLiteral("blender")), qPrintable(byName("overviewProfile")->property("text").toString()));
+        rig->dbus->setProfileEngine(nullptr);
+    }
+
+    void overviewSaysWhatTheBridgeIsDoing()
+    {
+        NEED_BUS();
+        auto rig = startActionDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->isRunning());
+        // a daemon with no bridge service at all
+        QTRY_VERIFY(byName("overviewBridge")->property("text").toString().contains(QStringLiteral("needs the daemon")));
+        // a bridge that is switched off
+        QTemporaryDir bridgeDir;
+        BridgeService bridge(core);
+        bridge.setSettingsPath(bridgeDir.filePath(QStringLiteral("bridge.json")));
+        bridge.setCertificateDir(bridgeDir.filePath(QStringLiteral("certs")));
+        rig->dbus->setBridgeService(&bridge);
+        bridge.load();
+        QTRY_VERIFY2(byName("overviewBridge")->property("text").toString().contains(QStringLiteral("off")), qPrintable(byName("overviewBridge")->property("text").toString()));
+        QVERIFY(byName("overviewBridge")->property("text").toString().contains(QStringLiteral("Bridge tab")));
+        rig->dbus->setBridgeService(nullptr);
+    }
+
+    void overviewShortcutsOpenTheirTabs()
+    {
+        const struct { const char *button; int tab; } go[] = {{"overviewGoTest", 1}, {"overviewGoMotion", 3}, {"overviewGoButtons", 4},
+                                                              {"overviewGoProfiles", 5}, {"overviewGoActions", 8}, {"overviewGoBridge", 7}};
+        for (const auto &g : go) {
+            tabBar()->setProperty("currentIndex", 0);
+            QVERIFY2(byName(g.button), g.button);
+            QMetaObject::invokeMethod(byName(g.button), "clicked");
+            QCOMPARE(tabBar()->property("currentIndex").toInt(), g.tab);
+        }
+    }
+
+    void overviewShowsTheVersion()
+    {
+        QVERIFY(byName("overviewVersion")->property("text").toString().contains(QStringLiteral(KSM_VERSION)));
     }
 
     void actionsTabSaysSoWhenTheDaemonIsNotRunning()
@@ -830,7 +945,7 @@ private Q_SLOTS:
     void selectBridgeTab()
     {
         auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
-        QVERIFY(tabs->setProperty("currentIndex", 6));
+        QVERIFY(tabs->setProperty("currentIndex", 7));
         QTest::qWait(100);
     }
     QQuickItem *editorItem(const char *editor, const QString &part, int i = -1)
@@ -1323,7 +1438,7 @@ private Q_SLOTS:
     void selectDeviceTab()
     {
         auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
-        QVERIFY(tabs->setProperty("currentIndex", 5));
+        QVERIFY(tabs->setProperty("currentIndex", 6));
         QTest::qWait(100);
     }
 
@@ -1624,7 +1739,7 @@ private Q_SLOTS:
     void select3dTab()
     {
         auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
-        QVERIFY(tabs->setProperty("currentIndex", 1));
+        QVERIFY(tabs->setProperty("currentIndex", 2));
         QTest::qWait(100);
     }
 
@@ -1766,7 +1881,7 @@ private Q_SLOTS:
     void selectProfilesTab()
     {
         auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
-        QVERIFY(tabs->setProperty("currentIndex", 4));
+        QVERIFY(tabs->setProperty("currentIndex", 5));
         QTest::qWait(100);
     }
     /// The page scrolls in the real window and the offscreen screen is small, so controls far down the page
@@ -1987,7 +2102,7 @@ private Q_SLOTS:
         };
 
         // Test tab: the puck pushed and twisted, button 1 held
-        shot("test", 0, 330);
+        shot("test", 1, 330);
         server.sendMotion(160, -90, 230, 70, -150, 45);
         server.sendRawButton(0, true);
         QTest::qWait(300);
@@ -1996,7 +2111,7 @@ private Q_SLOTS:
 
         // 3D view: a calm pose and a slightly tilted puck
         server.sendMotion(0, 0, 0, 100, 60, -70);
-        shot("view3d", 1, 660);
+        shot("view3d", 2, 660);
         QTest::qWait(700);
         auto *nav = view->rootObject()->findChild<QObject *>(QStringLiteral("viewNavigator"));
         QVERIFY(nav);
@@ -2006,16 +2121,16 @@ private Q_SLOTS:
         save("tab-3d-view");
         server.sendMotion(0, 0, 0, 0, 0, 0);
 
-        shot("motion", 2, 700);
+        shot("motion", 3, 700);
         save("tab-motion");
-        shot("buttons", 3, 430);
+        shot("buttons", 4, 430);
         save("tab-buttons");
-        shot("profiles", 4, 1290);
+        shot("profiles", 5, 1290);
         save("tab-profiles");
         server.sendMotion(0, 0, 0, 90, 40, -60);
-        shot("device", 5, 520);
+        shot("device", 6, 520);
         save("tab-device");
-        shot("bridge", 6, 1040);
+        shot("bridge", 7, 1040);
         save("tab-bridge");
         server.sendMotion(0, 0, 0, 0, 0, 0);
 
@@ -2042,9 +2157,14 @@ private Q_SLOTS:
         docActions.setAction(3, *Action::fromMacroText(QStringLiteral("ctrl+a; wait 100; ctrl+c; click left")));
         QTRY_VERIFY(daemonLink->actionsAvailable());
         QTRY_COMPARE(daemonLink->buttonActions().size(), 4);
-        shot("actions", 7, 500);
+        shot("actions", 8, 500);
         QTest::qWait(400);
         save("tab-actions");
+
+        // Overview tab: everything healthy, the bridge driving Onshape, a profile active, button actions ready
+        shot("overview", 0, 440);
+        QTest::qWait(400);
+        save("tab-overview");
         docDbus.setActionEngine(nullptr);
         QDBusConnection::sessionBus().unregisterService(svc);
     }
@@ -2055,7 +2175,7 @@ private Q_SLOTS:
     void no3DTextureUsesALiveItemAsItsSource()
     {
         auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
-        QVERIFY(tabs->setProperty("currentIndex", 5)); // the Device tab loads Device3D
+        QVERIFY(tabs->setProperty("currentIndex", 6)); // the Device tab loads Device3D
         auto *loader = byName("deviceLoader");
         QTRY_VERIFY(loader->property("status").toInt() != 2);
         if (loader->property("status").toInt() != 1) QSKIP("Qt Quick 3D is not usable in this environment");
@@ -2081,7 +2201,7 @@ private Q_SLOTS:
     {
         const int rounds = qEnvironmentVariableIntValue("KSM_TEARDOWN_ROUNDS") > 0 ? qEnvironmentVariableIntValue("KSM_TEARDOWN_ROUNDS") : 3;
         for (int round = 0; round < rounds; ++round) {
-            for (int tab : {1, 5}) {            // 3D View (scene + small device) and Device (device model)
+            for (int tab : {2, 6}) {            // 3D View (scene + small device) and Device (device model)
                 for (bool qmlFirst : {false, true}) {
                     std::unique_ptr<QQuickView> v(makeView());
                     QVERIFY(v);
@@ -2105,7 +2225,7 @@ private Q_SLOTS:
         auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
         const char *names[] = {"test", "view3d", "motion", "buttons", "profiles", "device"};
         for (int i = 0; i < 6; ++i) {
-            tabs->setProperty("currentIndex", i);
+            tabs->setProperty("currentIndex", i + 1);
             if (i == 0) server.sendMotion(200, -100, 0, 0, 350, 0);
             QTest::qWait(300);
             QVERIFY(view->grabWindow().save(QStringLiteral("%1/kcm_%2.png").arg(out, QString::fromLatin1(names[i]))));

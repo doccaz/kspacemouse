@@ -12,6 +12,7 @@ KSpaceMouseKCM::KSpaceMouseKCM(QObject *parent, const KPluginMetaData &metaData)
     : KQuickConfigModule(parent, metaData)
     , m_model(&m_core)
     , m_save(&m_model, &m_profiles, &m_link)
+    , m_version(metaData.version())
 {
     setButtons(Apply | Default);
     // Settings live in spacenavd, so a KCM never "represents defaults" in the KConfig sense.

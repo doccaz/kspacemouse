@@ -3,7 +3,11 @@
         "Authors": [ { "Name": "KSpaceMouse contributors" } ],
         "Description": "Configure your SpaceMouse / 3Dconnexion device",
         "Icon": "input-mouse",
-        "Name": "3D Mouse"
+        "License": "GPL-2.0-only",
+        "Name": "3D Mouse",
+        "Version": "0.5.0",
+        "Website": "https://github.com/doccaz/kspacemouse",
+        "BugReportUrl": "https://github.com/doccaz/kspacemouse/issues"
     },
     "X-KDE-Keywords": "spacemouse,3dconnexion,spacenav,space navigator,3d mouse,cad",
     "X-KDE-ServiceTypes": [ "KCModule" ],

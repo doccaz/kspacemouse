@@ -61,19 +61,19 @@ settings that follow the application you are working in, and later radial menus,
 
 <table>
   <tr>
+    <td width="33%"><a href="docs/images/tab-overview.png"><img src="docs/images/tab-overview.png" alt="Overview tab"></a><br><sub><b>Overview</b>: device, daemon, profile, bridge and actions at a glance</sub></td>
     <td width="33%"><a href="docs/images/tab-test.png"><img src="docs/images/tab-test.png" alt="Test tab"></a><br><sub><b>Test</b>: six axes and the buttons, live</sub></td>
+    <td width="33%"><a href="docs/images/tab-3d-view.png"><img src="docs/images/tab-3d-view.png" alt="3D View tab"></a><br><sub><b>3D View</b>: fly the test object</sub></td>
+  </tr>
+  <tr>
     <td width="33%"><a href="docs/images/tab-motion.png"><img src="docs/images/tab-motion.png" alt="Motion tab"></a><br><sub><b>Motion</b>: per-axis sensitivity, dead zone, invert, remap</sub></td>
+    <td width="33%"><a href="docs/images/tab-buttons.png"><img src="docs/images/tab-buttons.png" alt="Buttons tab"></a><br><sub><b>Buttons</b>: remap, built-in actions, keys</sub></td>
     <td width="33%"><a href="docs/images/tab-profiles.png"><img src="docs/images/tab-profiles.png" alt="Profiles tab"></a><br><sub><b>Profiles</b>: per-application motion and buttons, templates</sub></td>
   </tr>
   <tr>
-    <td><a href="docs/images/tab-3d-view.png"><img src="docs/images/tab-3d-view.png" alt="3D View tab"></a><br><sub><b>3D View</b>: fly the test object</sub></td>
-    <td><a href="docs/images/tab-buttons.png"><img src="docs/images/tab-buttons.png" alt="Buttons tab"></a><br><sub><b>Buttons</b>: remap, built-in actions, keys</sub></td>
-    <td><a href="docs/images/tab-device.png"><img src="docs/images/tab-device.png" alt="Device tab"></a><br><sub><b>Device</b>: LED, grab, key repeat, save and restore</sub></td>
-  </tr>
-  <tr>
-    <td><a href="docs/images/tab-bridge.png"><img src="docs/images/tab-bridge.png" alt="Bridge tab"></a><br><sub><b>Bridge</b>: browser CAD such as Onshape, allowed sites, speeds</sub></td>
-    <td><a href="docs/images/tab-actions.png"><img src="docs/images/tab-actions.png" alt="Actions tab"></a><br><sub><b>Actions</b>: keys, clicks, scrolling, commands and macros</sub></td>
-    <td></td>
+    <td width="33%"><a href="docs/images/tab-device.png"><img src="docs/images/tab-device.png" alt="Device tab"></a><br><sub><b>Device</b>: LED, grab, key repeat, save and restore</sub></td>
+    <td width="33%"><a href="docs/images/tab-bridge.png"><img src="docs/images/tab-bridge.png" alt="Bridge tab"></a><br><sub><b>Bridge</b>: browser CAD such as Onshape, allowed sites, speeds</sub></td>
+    <td width="33%"><a href="docs/images/tab-actions.png"><img src="docs/images/tab-actions.png" alt="Actions tab"></a><br><sub><b>Actions</b>: keys, clicks, scrolling, commands and macros</sub></td>
   </tr>
 </table>
 
@@ -301,7 +301,7 @@ QT_PLUGIN_PATH=$PWD/build/bin kcmshell6 kcm_kspacemouse         # the module, st
 
 - [x] Native spnav protocol client and typed configuration access
 - [x] Daemon with tray icon, notifications and D-Bus interface
-- [x] System Settings module: Test, 3D View, Motion, Buttons, Profiles, Device, Bridge, Actions
+- [x] System Settings module: Overview, Test, 3D View, Motion, Buttons, Profiles, Device, Bridge, Actions
 - [x] Per-application profiles with live motion overrides
 - [x] Action engine and macros: key combinations, clicks, scrolling, commands, macros, per-profile button actions
 - [x] Profile templates for Blender and the common slicers
@@ -309,7 +309,7 @@ QT_PLUGIN_PATH=$PWD/build/bin kcmshell6 kcm_kspacemouse         # the module, st
 - [x] Built-in web bridge for Onshape and other browser CAD (replacing the Python bridge and its userscript): works in Onshape and the DRIFT//LOCK game, off by default
 - [x] Install target, systemd user service, uninstall, CI
 - [x] udev rule for the action engine; packages on the openSUSE Build Service (openSUSE, Fedora, Debian, Ubuntu, Arch)
-- [ ] Overview and About pages
+- [x] Overview tab and an About dialog (version, licence, links) in System Settings
 
 Details and the reasoning behind each step are in [`PLAN.md`](PLAN.md).
 

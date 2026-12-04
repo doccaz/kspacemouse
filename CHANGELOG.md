@@ -5,6 +5,13 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- **Overview tab**, now the first tab and the one the module opens on: whether the device is found, whether the tray daemon
+  runs (with the command to start it when it does not), the active profile, what the browser bridge is doing, whether
+  button actions are ready, and buttons that jump to the other tabs.
+- **About dialog** in System Settings (the module's menu): version, licence, website and bug tracker now come from the
+  module's metadata. A build check keeps its version equal to the project version.
+
 ## [0.5.0] - 2026-12-04
 
 ### Added
