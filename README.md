@@ -10,6 +10,7 @@
   <img alt="KDE Plasma 6" src="https://img.shields.io/badge/KDE%20Plasma-6-1d99f3?logo=kde&logoColor=white">
   <img alt="Qt 6" src="https://img.shields.io/badge/Qt-6-41cd52?logo=qt&logoColor=white">
   <a href="#licence"><img alt="licence" src="https://img.shields.io/badge/licence-GPL--2.0%20%7C%20GPL--3.0%20%28KDE%29-blue"></a>
+  <a href="https://build.opensuse.org/package/show/home:emendonca:kspacemouse/kspacemouse"><img alt="OBS build status" src="https://build.opensuse.org/projects/home:emendonca:kspacemouse/packages/kspacemouse/badge.svg?type=default"></a>
   <a href="https://reuse.software"><img alt="REUSE compliant" src="https://img.shields.io/badge/REUSE-compliant-3da639"></a>
 </p>
 
@@ -73,6 +74,19 @@ settings that follow the application you are working in, and later radial menus,
     <td></td>
   </tr>
 </table>
+
+## Installing from the build service
+
+Packages are built on the [openSUSE Build Service](https://build.opensuse.org/project/show/home:emendonca:kspacemouse)
+for Tumbleweed, Leap 16.0 and Fedora (43, 44). On openSUSE:
+
+```
+sudo zypper addrepo https://download.opensuse.org/repositories/home:/emendonca:/kspacemouse/openSUSE_Tumbleweed/home:emendonca:kspacemouse.repo
+sudo zypper refresh && sudo zypper install kspacemouse
+```
+
+Use `openSUSE_Leap_16.0` instead of `openSUSE_Tumbleweed` on Leap. spacenavd is installed as a dependency; start it with
+`sudo systemctl enable --now spacenavd`.
 
 ## Making buttons do things
 
