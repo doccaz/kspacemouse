@@ -5,6 +5,8 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.4.0] - 2026-12-04
+
 ### Added
 - **Button actions on the desktop, with an Actions tab.** A device button can press a key combination or
   click a mouse button, as a tap (press and release when the button goes down) or a hold (keys stay down until the button
@@ -129,7 +131,8 @@ First release. It works on real hardware (a SpaceMouse Wireless over Bluetooth) 
 - The 3D test view moves the object in the camera's axes (push/pull is depth, with the sign that matches a real
   device), over a ground plane that never cuts through it.
 
-[Unreleased]: https://github.com/doccaz/kspacemouse/compare/v0.3.0...HEAD
+[Unreleased]: https://github.com/doccaz/kspacemouse/compare/v0.4.0...HEAD
+[0.4.0]: https://github.com/doccaz/kspacemouse/compare/v0.3.0...v0.4.0
 [0.3.0]: https://github.com/doccaz/kspacemouse/compare/v0.2.0...v0.3.0
 [0.2.0]: https://github.com/doccaz/kspacemouse/compare/v0.1.1...v0.2.0
 [0.1.1]: https://github.com/doccaz/kspacemouse/compare/v0.1.0...v0.1.1
