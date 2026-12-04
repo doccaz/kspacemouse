@@ -309,7 +309,7 @@ QT_PLUGIN_PATH=$PWD/build/bin kcmshell6 kcm_kspacemouse         # the module, st
 - [x] Built-in web bridge for Onshape and other browser CAD (replacing the Python bridge and its userscript): works in Onshape and the DRIFT//LOCK game, off by default
 - [x] Install target, systemd user service, uninstall, CI
 - [x] udev rule for the action engine; packages on the openSUSE Build Service (openSUSE, Fedora, Debian, Ubuntu, Arch)
-- [x] Overview tab and an About dialog (version, licence, links) in System Settings
+- [x] Overview tab (status at a glance, shortcuts, version and links)
 
 Details and the reasoning behind each step are in [`PLAN.md`](PLAN.md).
 

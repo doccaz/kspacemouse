@@ -135,8 +135,11 @@ ColumnLayout {
     QQC2.Label {
         objectName: "overviewVersion"
         Layout.fillWidth: true
+        Layout.preferredWidth: Kirigami.Units.gridUnit * 10
         opacity: 0.7
         wrapMode: Text.WordWrap
-        text: i18n("kspacemouse %1. Credits, licence and links are under About in this module's menu.", page.version)
+        textFormat: Text.StyledText
+        text: i18n("kspacemouse %1, free software under the GPL-2.0 or GPL-3.0. Source, documentation and bug reports: <a href=\"https://github.com/doccaz/kspacemouse\">github.com/doccaz/kspacemouse</a>", page.version)
+        onLinkActivated: link => Qt.openUrlExternally(link)
     }
 }

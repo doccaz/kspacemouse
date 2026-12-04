@@ -605,7 +605,11 @@ private Q_SLOTS:
 
     void overviewShowsTheVersion()
     {
-        QVERIFY(byName("overviewVersion")->property("text").toString().contains(QStringLiteral(KSM_VERSION)));
+        const QString t = byName("overviewVersion")->property("text").toString();
+        QVERIFY(t.contains(QStringLiteral(KSM_VERSION)));
+        QVERIFY(t.contains(QStringLiteral("github.com/doccaz/kspacemouse"))); // where to find the project
+        QVERIFY(t.contains(QStringLiteral("GPL")));                             // and under what licence
+        QVERIFY(!t.contains(QStringLiteral("menu")));                           // no pointing at menus that do not exist
     }
 
     void actionsTabSaysSoWhenTheDaemonIsNotRunning()
