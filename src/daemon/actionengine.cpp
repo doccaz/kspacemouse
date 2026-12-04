@@ -102,7 +102,14 @@ void ActionEngine::onRawButton(int button, bool pressed)
     if (!m_boundKnown) return;
     if (m_bridgeOwns && m_bridgeOwns()) return;
     if (m_spacenavdBound.contains(button)) return;
-    const auto action = m_bindings.get(button);
+    std::optional<Action> action;
+    const ButtonOverrides *overrides = m_profileButtons ? m_profileButtons() : nullptr;
+    if (const auto o = overrides ? overrides->get(button) : std::nullopt) {
+        if (o->nothing) return; // this application switches the button off
+        action = o->action;
+    } else {
+        action = m_bindings.get(button);
+    }
     if (!action) return;
     if (!m_sender->available()) {
         if (m_error != m_sender->error()) { m_error = m_sender->error(); Q_EMIT changed(); }

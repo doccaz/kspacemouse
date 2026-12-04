@@ -61,6 +61,8 @@ class TstActionEngine : public QObject
     FakeSender sender;
     ActionEngine *engine = nullptr;
     bool bridgeOwns = false;
+    ButtonOverrides profile;   ///< what the (pretend) active profile says
+    bool haveProfile = false;
 
     void connectCore()
     {
@@ -86,6 +88,8 @@ private Q_SLOTS:
         core->setReconnectInterval(50);
         sender = FakeSender();
         bridgeOwns = false;
+        profile = ButtonOverrides();
+        haveProfile = false;
         engine = new ActionEngine(core, &sender, this);
         engine->setSettingsPath(dir.filePath(QStringLiteral("actions.json")));
         engine->setBridgeOwnsButtons([this] { return bridgeOwns; });
@@ -227,6 +231,92 @@ private Q_SLOTS:
         server.sendRawButton(0, true);
         QTest::qWait(100);
         QVERIFY(sender.events.isEmpty());
+    }
+
+    // ---- per-application actions ----
+    void useProfile()
+    {
+        engine->setProfileButtons([this]() -> const ButtonOverrides * { return haveProfile ? &profile : nullptr; });
+    }
+
+    void aProfilesActionBeatsTheGlobalOne()
+    {
+        connectCore();
+        useProfile();
+        engine->setAction(0, keys({KEY_A}));            // global
+        profile.setAction(0, keys({KEY_B}));            // while this application has focus
+        haveProfile = true;
+        press(0);
+        QCOMPARE(sender.events, (Events{{KEY_B, true}, {KEY_B, false}}));
+    }
+
+    void aProfileCanSwitchAGlobalActionOffForItsApplication()
+    {
+        connectCore();
+        useProfile();
+        engine->setAction(0, keys({KEY_A}));
+        profile.setNothing(0);
+        haveProfile = true;
+        press(0);
+        QVERIFY(sender.events.isEmpty());
+        haveProfile = false;                            // another application: the global action is back
+        press(0);
+        QCOMPARE(sender.events.size(), 2);
+    }
+
+    void aButtonTheProfileSaysNothingAboutKeepsItsGlobalAction()
+    {
+        connectCore();
+        useProfile();
+        engine->setAction(0, keys({KEY_A}));
+        engine->setAction(1, keys({KEY_C}));
+        profile.setAction(0, keys({KEY_B}));
+        haveProfile = true;
+        press(1);
+        QCOMPARE(sender.events, (Events{{KEY_C, true}, {KEY_C, false}}));
+    }
+
+    void aProfileCanGiveAnActionToAButtonThatHasNoGlobalOne()
+    {
+        connectCore();
+        useProfile();
+        profile.setAction(2, click(BTN_MIDDLE));
+        haveProfile = true;
+        press(2);
+        QCOMPARE(sender.events, (Events{{BTN_MIDDLE, true}, {BTN_MIDDLE, false}}));
+    }
+
+    void switchingProfileReleasesWhatIsHeld()
+    {
+        connectCore();
+        useProfile();
+        profile.setAction(0, keys({KEY_LEFTSHIFT, KEY_A}, true));
+        haveProfile = true;
+        press(0);
+        QVERIFY(!sender.down().isEmpty());
+        engine->profileChanged(); // focus moved to another application
+        QVERIFY(sender.down().isEmpty());
+        haveProfile = false;
+        release(0);               // the late release adds nothing
+        QVERIFY(sender.down().isEmpty());
+    }
+
+    void aProfilesActionStillYieldsToTheBridgeAndToSpacenavd()
+    {
+        server.config.bnAction[1] = int(SpnavConfig::ActionSensInc);
+        connectCore();
+        useProfile();
+        profile.setAction(0, keys({KEY_A}));
+        profile.setAction(1, keys({KEY_B}));
+        haveProfile = true;
+        bridgeOwns = true;
+        press(0);
+        QVERIFY(sender.events.isEmpty());   // a driven page owns the buttons
+        bridgeOwns = false;
+        press(1);
+        QVERIFY(sender.events.isEmpty());   // spacenavd binds it itself
+        press(0);
+        QCOMPARE(sender.events.size(), 2);
     }
 
     // ---- nothing is left stuck ----

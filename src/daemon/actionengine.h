@@ -31,6 +31,12 @@ public:
     /// True while a page the bridge is driving should get the buttons instead.
     void setBridgeOwnsButtons(std::function<bool()> owns) { m_bridgeOwns = std::move(owns); }
 
+    /// What the active profile says about the buttons (null when no profile is active). An entry of its own beats the global
+    /// action; "nothing" switches the global one off for that application; no entry keeps the global action.
+    void setProfileButtons(std::function<const ButtonOverrides *()> provider) { m_profileButtons = std::move(provider); }
+    /// Call when the active profile changes: whatever is held was meant for the old application and is released.
+    void profileChanged() { releaseAll(); }
+
     const ActionBindings &bindings() const { return m_bindings; }
     bool setAction(int button, const Action &action); ///< saved at once; false if invalid or unchanged
     bool clearAction(int button);
@@ -56,6 +62,7 @@ private:
     InputSender *m_sender;
     ActionBindings m_bindings;
     std::function<bool()> m_bridgeOwns;
+    std::function<const ButtonOverrides *()> m_profileButtons;
     QSet<int> m_spacenavdBound;
     QHash<int, Action> m_held;   ///< button -> the hold action it is keeping down
     QHash<int, int> m_downCount; ///< key code -> how many held actions need it down

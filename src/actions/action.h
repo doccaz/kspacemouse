@@ -58,3 +58,29 @@ public:
 private:
     std::map<int, Action> m_map;
 };
+
+/// What a profile says about one button: an action of its own, or explicitly nothing (switching a global action off while
+/// that application has focus).
+struct ButtonOverride {
+    bool nothing = false;
+    Action action; ///< used when \a nothing is false
+    bool operator==(const ButtonOverride &o) const { return nothing == o.nothing && (nothing || action == o.action); }
+};
+
+/// The buttons a profile has something to say about. A button it does not mention keeps its global action.
+class ButtonOverrides
+{
+public:
+    bool setAction(int button, const Action &action); ///< false if invalid or unchanged
+    bool setNothing(int button);
+    bool clear(int button);
+    std::optional<ButtonOverride> get(int button) const;
+    bool isEmpty() const { return m_map.empty(); }
+    bool operator==(const ButtonOverrides &o) const { return m_map == o.m_map; }
+    /// {"0": {"type": "none"}, "1": {"type": "keys", ...}}
+    QJsonObject toJson() const;
+    static ButtonOverrides fromJson(const QJsonObject &json); ///< keeps what is valid
+
+private:
+    std::map<int, ButtonOverride> m_map;
+};

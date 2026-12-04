@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 // ProfilesModel: the editable list of per-application profiles behind the KCM's Profiles tab.
+#include "action.h"
 #include "profilesmodel.h"
 #include "profilestore.h"
 
@@ -87,6 +88,37 @@ private Q_SLOTS:
         QCOMPARE(s.profiles.size(), 2);
         QCOMPARE(s.profiles[1].name, QStringLiteral("Blender"));
         QCOMPARE(s.profiles[1].appIds, QStringList{QStringLiteral("org.blender.Blender")});
+    }
+
+    void buttonOverridesSurviveEditingAndSavingInTheKcm()
+    {
+        // The KCM rewrites the whole file on Apply; per-profile button actions must not be lost on the way.
+        QTemporaryDir dir;
+        const QString path = dir.filePath(QStringLiteral("p.json"));
+        ProfileSet set{{prof(QStringLiteral("blender"), QStringLiteral("Blender"), {QStringLiteral("org.blender.Blender")}), prof(QStringLiteral("plain"), QStringLiteral("Plain"), {QStringLiteral("x")})}, QString()};
+        set.profiles[0].buttons.setAction(1, *Action::fromKeyText(QStringLiteral("ctrl+shift+z"), true));
+        set.profiles[0].buttons.setNothing(0);
+        QString err;
+        QVERIFY(ProfileStore::save(path, set, &err));
+        auto *m = new ProfilesModel(this);
+        m->setStorePath(path);
+        QVERIFY(m->load());
+        m->setCurrent(0);
+        m->setCurrentName(QStringLiteral("Renamed"));   // an edit that has nothing to do with buttons
+        QVERIFY(m->save());
+        ProfileSet back;
+        QVERIFY(ProfileStore::load(path, &back, &err));
+        QCOMPARE(back.profiles[0].name, QStringLiteral("Renamed"));
+        QVERIFY(back.profiles[0].buttons.get(1).has_value());
+        QCOMPARE(back.profiles[0].buttons.get(1)->action.keyText(), QStringLiteral("ctrl+shift+z"));
+        QVERIFY(back.profiles[0].buttons.get(0)->nothing);
+        // duplicating a profile copies its buttons too
+        m->duplicateCurrent();
+        QVERIFY(m->save());
+        QVERIFY(ProfileStore::load(path, &back, &err));
+        bool copied = false;
+        for (const Profile &p : back.profiles) copied = copied || (p.id != QStringLiteral("blender") && p.buttons.get(1).has_value());
+        QVERIFY(copied);
     }
 
     void editingBackRestoresTheCleanState()

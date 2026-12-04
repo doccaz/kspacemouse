@@ -242,3 +242,59 @@ ActionBindings ActionBindings::fromJson(const QJsonObject &json)
     }
     return out;
 }
+
+bool ButtonOverrides::setAction(int button, const Action &action)
+{
+    if (button < 0 || button >= ActionBindings::maxButtons() || !action.isValid()) return false;
+    ButtonOverride o;
+    o.action = action;
+    const auto it = m_map.find(button);
+    if (it != m_map.end() && it->second == o) return false;
+    m_map[button] = o;
+    return true;
+}
+
+bool ButtonOverrides::setNothing(int button)
+{
+    if (button < 0 || button >= ActionBindings::maxButtons()) return false;
+    ButtonOverride o;
+    o.nothing = true;
+    const auto it = m_map.find(button);
+    if (it != m_map.end() && it->second == o) return false;
+    m_map[button] = o;
+    return true;
+}
+
+bool ButtonOverrides::clear(int button)
+{
+    return m_map.erase(button) > 0;
+}
+
+std::optional<ButtonOverride> ButtonOverrides::get(int button) const
+{
+    const auto it = m_map.find(button);
+    if (it == m_map.end()) return std::nullopt;
+    return it->second;
+}
+
+QJsonObject ButtonOverrides::toJson() const
+{
+    QJsonObject out;
+    for (const auto &b : m_map)
+        out.insert(QString::number(b.first), b.second.nothing ? QJsonObject{{QStringLiteral("type"), QStringLiteral("none")}} : b.second.action.toJson());
+    return out;
+}
+
+ButtonOverrides ButtonOverrides::fromJson(const QJsonObject &json)
+{
+    ButtonOverrides out;
+    for (auto it = json.begin(); it != json.end(); ++it) {
+        bool isNumber = false;
+        const int button = it.key().toInt(&isNumber);
+        if (!isNumber || !it.value().isObject()) continue;
+        const QJsonObject o = it.value().toObject();
+        if (o.value(QStringLiteral("type")).toString() == QLatin1String("none")) out.setNothing(button);
+        else if (const auto a = Action::fromJson(o)) out.setAction(button, *a);
+    }
+    return out;
+}

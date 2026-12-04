@@ -1,5 +1,6 @@
 // SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
+#include "action.h"
 #include "profileengine.h"
 #include "profilematcher.h"
 #include "profilestore.h"
@@ -95,6 +96,60 @@ private Q_SLOTS:
         QCOMPARE(out == sample(), true);
         QVERIFY(!out.profiles[1].motion.sensitivity.has_value()); // absent stays absent
     }
+    void buttonOverridesSurviveTheRoundTripAndAreOptional()
+    {
+        ProfileSet set = sample();
+        set.profiles[0].buttons.setAction(1, *Action::fromKeyText(QStringLiteral("ctrl+z"), false));
+        set.profiles[0].buttons.setNothing(0);
+        ProfileSet out;
+        QString err;
+        QVERIFY2(ProfileStore::fromJson(ProfileStore::toJson(set), &out, &err), qPrintable(err));
+        QVERIFY(out == set);
+        QVERIFY(out.profiles[0].buttons.get(1).has_value());
+        QVERIFY(out.profiles[0].buttons.get(0)->nothing);
+        QVERIFY(out.profiles[1].buttons.isEmpty()); // a profile without any stays without any
+        // and a profile without them writes no "buttons" key at all, so files stay as they were
+        QVERIFY(!ProfileStore::toJson(sample()).contains("buttons"));
+    }
+
+    void profilesThatDifferOnlyInTheirButtonsAreDifferent()
+    {
+        Profile a = sample().profiles[0], b = a;
+        QVERIFY(a == b);
+        b.buttons.setAction(0, *Action::fromKeyText(QStringLiteral("f5"), false));
+        QVERIFY(!(a == b)); // the model's unsaved-changes tracking relies on this
+        a.buttons.setAction(0, *Action::fromKeyText(QStringLiteral("f5"), false));
+        QVERIFY(a == b);
+        b.buttons.setNothing(0);
+        QVERIFY(!(a == b));
+    }
+
+    void aFileWrittenBeforeButtonOverridesExistedLoadsUnchanged()
+    {
+        const QByteArray old = "{\"version\":1,\"profiles\":[{\"id\":\"orca-slicer\",\"name\":\"Orca Slicer\","
+                               "\"match\":{\"appIds\":[\"orca-slicer\"],\"classes\":[\"orca-slicer\"]},\"motion\":{\"sensitivity\":0.3}}]}";
+        ProfileSet out;
+        QString err;
+        QVERIFY2(ProfileStore::fromJson(old, &out, &err), qPrintable(err));
+        QCOMPARE(out.profiles.size(), 1);
+        QVERIFY(out.profiles[0].buttons.isEmpty());
+        QCOMPARE(*out.profiles[0].motion.sensitivity, 0.3);
+    }
+
+    void badButtonOverridesAreDroppedNotFatal()
+    {
+        const QByteArray text = "{\"version\":1,\"profiles\":[{\"id\":\"a\",\"name\":\"A\",\"match\":{\"appIds\":[\"a\"]},"
+                                "\"buttons\":{\"0\":{\"type\":\"keys\",\"keys\":[\"f5\"]},\"1\":{\"type\":\"nope\"},\"x\":7}}]}";
+        ProfileSet out;
+        QString err;
+        QVERIFY2(ProfileStore::fromJson(text, &out, &err), qPrintable(err));
+        QVERIFY(out.profiles[0].buttons.get(0).has_value());
+        QVERIFY(!out.profiles[0].buttons.get(1).has_value());
+        const QByteArray notAnObject = "{\"version\":1,\"profiles\":[{\"id\":\"a\",\"name\":\"A\",\"match\":{\"appIds\":[\"a\"]},\"buttons\":[1,2]}]}";
+        QVERIFY2(ProfileStore::fromJson(notAnObject, &out, &err), qPrintable(err));
+        QVERIFY(out.profiles[0].buttons.isEmpty());
+    }
+
     void rejectsUnknownFutureVersion()
     {
         ProfileSet out;

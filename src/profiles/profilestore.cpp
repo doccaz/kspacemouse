@@ -42,6 +42,7 @@ QByteArray toJson(const ProfileSet &set)
         }
         if (p.motion.swapYZ) m[QStringLiteral("swapYZ")] = *p.motion.swapYZ;
         if (!m.isEmpty()) o[QStringLiteral("motion")] = m;
+        if (!p.buttons.isEmpty()) o[QStringLiteral("buttons")] = p.buttons.toJson(); // optional, so files without it stay as they were
         profiles << o;
     }
     QJsonObject root{{QStringLiteral("version"), FormatVersion}, {QStringLiteral("profiles"), profiles}};
@@ -113,6 +114,7 @@ bool fromJson(const QByteArray &json, ProfileSet *out, QString *error)
             p.motion.invert = arr;
         }
         if (m.contains(QStringLiteral("swapYZ"))) p.motion.swapYZ = m.value(QStringLiteral("swapYZ")).toBool();
+        if (o.value(QStringLiteral("buttons")).isObject()) p.buttons = ButtonOverrides::fromJson(o.value(QStringLiteral("buttons")).toObject());
         set.profiles << p;
     }
     QString verr;

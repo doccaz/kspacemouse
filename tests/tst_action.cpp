@@ -247,6 +247,52 @@ private Q_SLOTS:
         QVERIFY(!got.get(1) && !got.get(2));
         QCOMPARE(got.toJson().keys(), QStringList{QStringLiteral("0")});
     }
+
+    // ---- what a profile can say about a button: an action, or explicitly nothing ----
+    void aProfileCanOverrideWithAnActionOrWithNothing()
+    {
+        ButtonOverrides o;
+        QVERIFY(o.isEmpty());
+        Action undo = *Action::fromKeyText(QStringLiteral("ctrl+z"), false);
+        QVERIFY(o.setAction(0, undo));
+        QVERIFY(o.setNothing(1));
+        QVERIFY(!o.setAction(0, undo));   // same again
+        QVERIFY(!o.setNothing(1));
+        QVERIFY(o.get(0) && !o.get(0)->nothing && o.get(0)->action == undo);
+        QVERIFY(o.get(1) && o.get(1)->nothing);
+        QVERIFY(!o.get(2));               // no say: the global action applies
+        QVERIFY(o.setNothing(0));         // replaced
+        QVERIFY(o.get(0)->nothing);
+        QVERIFY(o.clear(0));
+        QVERIFY(!o.clear(0));
+        QVERIFY(!o.get(0));
+    }
+
+    void overridesAreValidated()
+    {
+        ButtonOverrides o;
+        Action empty;
+        empty.type = Action::Keys;
+        QVERIFY(!o.setAction(0, empty));
+        QVERIFY(!o.setAction(-1, *Action::fromKeyText(QStringLiteral("a"), false)));
+        QVERIFY(!o.setNothing(ActionBindings::maxButtons()));
+        QVERIFY(o.isEmpty());
+    }
+
+    void overridesRoundTripThroughJsonAndTolerateJunk()
+    {
+        ButtonOverrides o;
+        o.setAction(0, *Action::fromKeyText(QStringLiteral("shift+space"), true));
+        o.setNothing(3);
+        QVERIFY(ButtonOverrides::fromJson(o.toJson()) == o);
+        QCOMPARE(o.toJson().value(QStringLiteral("3")).toObject().value(QStringLiteral("type")).toString(), QStringLiteral("none"));
+        const auto messy = QJsonDocument::fromJson("{\"0\":{\"type\":\"none\"},\"1\":{\"type\":\"keys\",\"keys\":[\"nope\"]},\"x\":{\"type\":\"none\"},"
+                                                   "\"2\":5,\"-1\":{\"type\":\"none\"},\"99999\":{\"type\":\"none\"}}").object();
+        const ButtonOverrides got = ButtonOverrides::fromJson(messy);
+        QVERIFY(got.get(0) && got.get(0)->nothing);
+        QVERIFY(!got.get(1) && !got.get(2));
+        QCOMPARE(got.toJson().keys(), QStringList{QStringLiteral("0")});
+    }
 };
 
 QTEST_GUILESS_MAIN(TstAction)

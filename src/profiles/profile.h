@@ -1,6 +1,8 @@
 // SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 #pragma once
+#include "action.h"
+
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -34,10 +36,11 @@ struct Profile {
     QStringList classes;
     QString titleRegex;
     MotionOverrides motion;
+    ButtonOverrides buttons; ///< what the buttons do while this profile is active (optional)
     bool operator==(const Profile &o) const
     {
         return id == o.id && name == o.name && appIds == o.appIds && classes == o.classes && titleRegex == o.titleRegex
-            && motion == o.motion;
+            && motion == o.motion && buttons == o.buttons;
     }
 };
 

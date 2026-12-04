@@ -97,6 +97,12 @@ int main(int argc, char **argv)
     ActionEngine actions(&core, &inputSender);
     actions.setBridgeOwnsButtons([&bridge] { return bridge.activeClientCount() > 0; }); // a page we are driving gets the buttons
     dbus.setActionEngine(&actions);
+    actions.setProfileButtons([&engine]() -> const ButtonOverrides * {
+        const Profile *p = engine.activeProfile();
+        return p ? &p->buttons : nullptr;
+    });
+    QObject::connect(&engine, &ProfileEngine::activeProfileChanged, &actions, [&actions](const QString &) { actions.profileChanged(); });
+    QObject::connect(&engine, &ProfileEngine::profilesChanged, &actions, &ActionEngine::profileChanged);
     actions.load();
     if (!dbus.exportObject(QDBusConnection::sessionBus())) {
         qWarning("could not export /KSpaceMouse on the session bus");
