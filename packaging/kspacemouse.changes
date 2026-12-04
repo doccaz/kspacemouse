@@ -1,0 +1,7 @@
+-------------------------------------------------------------------
+Fri Dec  4 18:00:00 UTC 2026 - KSpaceMouse contributors <noreply@example.invalid>
+
+- Update to 0.4.0:
+  * Button actions: key combinations, clicks, scrolling, commands and
+    macros, global and per application, with editors in System Settings
+  * udev rule so the logged-in user can create the virtual input device

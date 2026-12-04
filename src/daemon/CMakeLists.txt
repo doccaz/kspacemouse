@@ -24,3 +24,4 @@ install(FILES ${CMAKE_SOURCE_DIR}/data/kspacemouse-tracker.js DESTINATION ${KDE_
 # Button actions send input through /dev/uinput; this grants the person at the machine access to it.
 set(KSPACEMOUSE_UDEV_RULES_DIR "${CMAKE_INSTALL_PREFIX}/lib/udev/rules.d" CACHE PATH "Where the udev rule for /dev/uinput is installed")
 install(FILES ${CMAKE_SOURCE_DIR}/data/70-kspacemouse-uinput.rules DESTINATION ${KSPACEMOUSE_UDEV_RULES_DIR})
+install(FILES ${CMAKE_SOURCE_DIR}/data/org.kde.kspacemouse.metainfo.xml DESTINATION ${KDE_INSTALL_METAINFODIR})

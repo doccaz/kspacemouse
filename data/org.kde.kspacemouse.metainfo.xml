@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!--
+SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
+SPDX-License-Identifier: CC0-1.0
+-->
+<component type="addon">
+  <id>org.kde.kspacemouse</id>
+  <extends>org.kde.systemsettings</extends>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL</project_license>
+  <name>KSpaceMouse</name>
+  <summary>Plasma settings, tray icon and button actions for 3Dconnexion SpaceMouse devices</summary>
+  <description>
+    <p>KSpaceMouse adds a "3D Mouse" page to System Settings and a tray daemon on top of the spacenavd driver.</p>
+    <ul>
+      <li>Live test view, motion, button and device settings</li>
+      <li>Per-application profiles that follow the focused window</li>
+      <li>Button actions: key combinations, clicks, scrolling, commands and macros</li>
+      <li>A bridge so browser CAD such as Onshape can use the device</li>
+    </ul>
+  </description>
+  <url type="homepage">https://github.com/doccaz/kspacemouse</url>
+  <url type="bugtracker">https://github.com/doccaz/kspacemouse/issues</url>
+  <categories><category>Settings</category><category>HardwareSettings</category></categories>
+  <provides><id>kcm_kspacemouse.desktop</id></provides>
+  <releases>
+    <release version="0.4.0" date="2026-12-04"/>
+  </releases>
+  <content_rating type="oars-1.1"/>
+</component>
