@@ -12,7 +12,7 @@ Release:        0
 Summary:        Plasma settings, tray and button actions for 3Dconnexion SpaceMouse
 License:        GPL-2.0-only OR GPL-3.0-only
 URL:            https://github.com/doccaz/kspacemouse
-Source0:        https://github.com/doccaz/kspacemouse/archive/refs/tags/v%{version}.tar.gz#/%{name}-%{version}.tar.gz
+Source0:        %{name}-%{version}.tar.gz
 BuildRequires:  cmake >= 3.20
 BuildRequires:  gcc-c++
 BuildRequires:  pkgconfig

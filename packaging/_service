@@ -1,14 +1,12 @@
 <!-- SPDX-FileCopyrightText: 2026 KSpaceMouse contributors -->
 <!-- SPDX-License-Identifier: CC0-1.0 -->
+<!-- Builds the revision below. For a release, set revision to the tag (vX.Y.Z) and versionformat to X.Y.Z. -->
 <services>
   <service name="obs_scm" mode="manual">
     <param name="url">https://github.com/doccaz/kspacemouse.git</param>
     <param name="scm">git</param>
-    <param name="revision">v0.4.0</param>
-    <param name="versionformat">@PARENT_TAG@</param>
-    <param name="versionrewrite-pattern">v(.*)</param>
-    <param name="versionrewrite-replacement">\1</param>
-    <param name="extract">packaging/kspacemouse.spec</param>
+    <param name="revision">main</param>
+    <param name="versionformat">0.4.0</param>
     <param name="filename">kspacemouse</param>
   </service>
   <service name="tar" mode="buildtime"/>
@@ -16,5 +14,4 @@
     <param name="file">*.tar</param>
     <param name="compression">gz</param>
   </service>
-  <service name="set_version" mode="buildtime"/>
 </services>
