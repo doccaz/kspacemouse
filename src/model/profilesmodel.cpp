@@ -4,6 +4,7 @@
 #include "profileengine.h"
 #include "profilestore.h"
 
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <algorithm>
 #include <cmath>
@@ -375,4 +376,68 @@ void ProfilesModel::setSwapYZ(bool v)
     if (!p || !p->motion.swapYZ || *p->motion.swapYZ == v) return;
     p->motion.swapYZ = v;
     touch();
+}
+
+QVariantMap ProfilesModel::buttons() const
+{
+    QVariantMap out;
+    const Profile *p = cur();
+    if (!p) return out;
+    const QJsonObject json = p->buttons.toJson();
+    for (auto it = json.begin(); it != json.end(); ++it) {
+        bool ok = false;
+        const int button = it.key().toInt(&ok);
+        const auto o = ok ? p->buttons.get(button) : std::nullopt;
+        if (!o) continue;
+        QVariantMap m;
+        if (o->nothing) {
+            m.insert(QStringLiteral("mode"), QStringLiteral("nothing"));
+        } else if (o->action.type == Action::Keys) {
+            m.insert(QStringLiteral("mode"), QStringLiteral("keys"));
+            m.insert(QStringLiteral("keys"), o->action.keyText());
+            m.insert(QStringLiteral("hold"), o->action.hold);
+        } else {
+            m.insert(QStringLiteral("mode"), QStringLiteral("click"));
+            m.insert(QStringLiteral("mouse"), it.value().toObject().value(QStringLiteral("button")).toString());
+            m.insert(QStringLiteral("hold"), o->action.hold);
+        }
+        out.insert(it.key(), m);
+    }
+    return out;
+}
+
+QString ProfilesModel::setButtonKeys(int button, const QString &keyText, bool hold)
+{
+    Profile *p = cur();
+    if (!p) return tr("No profile is selected");
+    const auto action = Action::fromKeyText(keyText, hold);
+    if (!action) return Action::keyTextProblem(keyText);
+    if (!p->buttons.setAction(button, *action)) return button < 0 || button >= ActionBindings::maxButtons() ? tr("There is no button %1").arg(button + 1) : QString(); // unchanged is fine
+    touch();
+    return QString();
+}
+
+QString ProfilesModel::setButtonClick(int button, const QString &mouseButton, bool hold)
+{
+    Profile *p = cur();
+    if (!p) return tr("No profile is selected");
+    QJsonObject o{{QStringLiteral("type"), QStringLiteral("click")}, {QStringLiteral("button"), mouseButton}};
+    if (hold) o.insert(QStringLiteral("hold"), true);
+    const auto action = Action::fromJson(o);
+    if (!action) return tr("Unknown mouse button: %1").arg(mouseButton);
+    if (!p->buttons.setAction(button, *action)) return button < 0 || button >= ActionBindings::maxButtons() ? tr("There is no button %1").arg(button + 1) : QString();
+    touch();
+    return QString();
+}
+
+void ProfilesModel::setButtonNothing(int button)
+{
+    Profile *p = cur();
+    if (p && p->buttons.setNothing(button)) touch();
+}
+
+void ProfilesModel::clearButton(int button)
+{
+    Profile *p = cur();
+    if (p && p->buttons.clear(button)) touch();
 }

@@ -526,6 +526,7 @@ KCM.SimpleKCM {
                 objectName: "profilesPage"
                 profiles: kcm.profiles
                 daemon: kcm.daemon
+                buttonCount: root.model.numButtons > 0 ? root.model.numButtons : 2
             }
 
             // ---- Device page ----------------------------------------------------------

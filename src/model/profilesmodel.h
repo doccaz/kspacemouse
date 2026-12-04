@@ -6,6 +6,7 @@
 #include <QAbstractListModel>
 #include <QHash>
 #include <QVariantList>
+#include <QVariantMap>
 
 /// The editable list of per-application profiles behind the KCM's Profiles tab. Holds an edit buffer
 /// over profiles.json; the daemon follows the file, so saving is all it takes to put changes live.
@@ -34,6 +35,9 @@ class ProfilesModel : public QAbstractListModel
     Q_PROPERTY(QVariantList inverted READ inverted NOTIFY profileChanged)
     Q_PROPERTY(bool overrideSwapYZ READ overrideSwapYZ WRITE setOverrideSwapYZ NOTIFY profileChanged)
     Q_PROPERTY(bool swapYZ READ swapYZ WRITE setSwapYZ NOTIFY profileChanged)
+    /// What the current profile says about buttons: {"1": {mode: keys|click|nothing, keys: "ctrl+z", mouse: "left", hold: bool}}.
+    /// Buttons it does not mention are not listed (they keep their global action).
+    Q_PROPERTY(QVariantMap buttons READ buttons NOTIFY profileChanged)
 public:
     enum Roles { IdRole = Qt::UserRole + 1, NameRole, SummaryRole };
     explicit ProfilesModel(QObject *parent = nullptr);
@@ -91,6 +95,12 @@ public:
     Q_INVOKABLE void removeClassAt(int i);
     Q_INVOKABLE void useWindow(const QString &appId, const QString &windowClass); ///< add what the window is known by
     Q_INVOKABLE void setAxisSensitivityAt(int axis, double v);
+    QVariantMap buttons() const;
+    /// Each returns why the edit was refused (and changes nothing), or an empty string.
+    Q_INVOKABLE QString setButtonKeys(int button, const QString &keyText, bool hold);
+    Q_INVOKABLE QString setButtonClick(int button, const QString &mouseButton, bool hold);
+    Q_INVOKABLE void setButtonNothing(int button);
+    Q_INVOKABLE void clearButton(int button); ///< the button keeps its global action again
     Q_INVOKABLE void setInvertedAt(int axis, bool v);
 
 Q_SIGNALS:

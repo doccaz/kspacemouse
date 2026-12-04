@@ -132,6 +132,8 @@ private Q_SLOTS:
             a.id = QStringLiteral("blender"); a.name = QStringLiteral("Blender"); a.appIds = {QStringLiteral("org.blender.Blender")};
             a.motion.sensitivity = 2.0;
             b.id = QStringLiteral("freecad"); b.name = QStringLiteral("FreeCAD"); b.classes = {QStringLiteral("FreeCAD")};
+            b.buttons.setAction(1, *Action::fromKeyText(QStringLiteral("ctrl+z"), true));
+            a.buttons.setNothing(0);
             QString err;
             QVERIFY(ProfileStore::save(profDir.filePath(QStringLiteral("p.json")), ProfileSet{{a, b}, {}}, &err));
         }
@@ -273,6 +275,120 @@ private Q_SLOTS:
             qInfo() << "page width" << name << page->implicitWidth() << "limit" << limit;
             QVERIFY2(page->implicitWidth() <= limit, qPrintable(QStringLiteral("%1 needs %2 px, the limit is %3").arg(QString::fromLatin1(name)).arg(page->implicitWidth()).arg(limit)));
         }
+    }
+
+    // ---- Profiles tab: what the buttons do while a profile applies ----
+    QQuickItem *profileButtonPart(int button, const char *name)
+    {
+        QQuickItem *row = nullptr;
+        QMetaObject::invokeMethod(byName("profileButtonRows"), "itemAt", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, button));
+        return row ? row->findChild<QQuickItem *>(QString::fromLatin1(name)) : nullptr;
+    }
+    void pickProfileButtonMode(int button, int index)
+    {
+        auto *combo = profileButtonPart(button, "profileButtonMode");
+        QVERIFY(combo);
+        QVERIFY(combo->setProperty("currentIndex", index));
+        QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, index));
+    }
+
+    void profilesTabHasOneButtonRowPerDeviceButtonAndStartsOnTheGlobalAction()
+    {
+        selectProfilesTab();
+        profilesModel->setCurrent(0); // Blender in the fixture has "nothing" for button 0 only
+        QTRY_COMPARE(byName("profileButtonRows")->property("count").toInt(), 3);
+        QCOMPARE(profileButtonPart(1, "profileButtonMode")->property("currentIndex").toInt(), 0); // same as everywhere
+        QCOMPARE(profileButtonPart(2, "profileButtonMode")->property("currentIndex").toInt(), 0);
+        QVERIFY(!profileButtonPart(1, "profileButtonKeys")->property("visible").toBool());
+    }
+
+    void profilesTabShowsTheButtonsAProfileAlreadyOverrides()
+    {
+        selectProfilesTab();
+        profilesModel->setCurrent(0);
+        QTRY_COMPARE(profileButtonPart(0, "profileButtonMode")->property("currentIndex").toInt(), 1); // nothing
+        profilesModel->setCurrent(1); // FreeCAD: button 1 holds ctrl+z
+        QTRY_COMPARE(profileButtonPart(1, "profileButtonMode")->property("currentIndex").toInt(), 2); // press keys
+        QCOMPARE(profileButtonPart(1, "profileButtonKeys")->property("text").toString(), QStringLiteral("ctrl+z"));
+        QVERIFY(profileButtonPart(1, "profileButtonHold")->property("checked").toBool());
+        QCOMPARE(profileButtonPart(0, "profileButtonMode")->property("currentIndex").toInt(), 0); // FreeCAD says nothing about 0
+    }
+
+    void profilesTabChoosingNothingAndSameAsEverywhereEditsTheProfile()
+    {
+        selectProfilesTab();
+        profilesModel->setCurrent(1);
+        QVERIFY(!profilesModel->isDirty());
+        pickProfileButtonMode(2, 1); // nothing
+        QTRY_VERIFY(profilesModel->buttons().contains(QStringLiteral("2")));
+        QVERIFY(profilesModel->isDirty()); // saved with Apply, like the rest of the profile
+        pickProfileButtonMode(2, 0); // same as everywhere
+        QTRY_VERIFY(!profilesModel->buttons().contains(QStringLiteral("2")));
+    }
+
+    void profilesTabTypingKeysAndClicksEditTheProfile()
+    {
+        selectProfilesTab();
+        profilesModel->setCurrent(1);
+        pickProfileButtonMode(2, 2); // press keys: nothing typed yet, nothing set
+        QTRY_VERIFY(profileButtonPart(2, "profileButtonKeys")->property("visible").toBool());
+        QVERIFY(!profilesModel->buttons().contains(QStringLiteral("2")));
+        auto *keys = profileButtonPart(2, "profileButtonKeys");
+        keys->setProperty("text", QStringLiteral("shift+space"));
+        QMetaObject::invokeMethod(keys, "editingFinished");
+        QTRY_VERIFY(profilesModel->buttons().contains(QStringLiteral("2")));
+        QCOMPARE(profilesModel->buttons().value(QStringLiteral("2")).toMap().value(QStringLiteral("keys")).toString(), QStringLiteral("shift+space"));
+        auto *hold = profileButtonPart(2, "profileButtonHold");
+        QVERIFY(hold->setProperty("checked", true));
+        QMetaObject::invokeMethod(hold, "toggled");
+        QTRY_VERIFY(profilesModel->buttons().value(QStringLiteral("2")).toMap().value(QStringLiteral("hold")).toBool());
+        // a click instead
+        pickProfileButtonMode(2, 3);
+        QTRY_COMPARE(profilesModel->buttons().value(QStringLiteral("2")).toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("click"));
+        QCOMPARE(profilesModel->buttons().value(QStringLiteral("2")).toMap().value(QStringLiteral("mouse")).toString(), QStringLiteral("left"));
+        auto *mouse = profileButtonPart(2, "profileButtonClick");
+        QVERIFY(mouse->setProperty("currentIndex", 1));
+        QMetaObject::invokeMethod(mouse, "activated", Q_ARG(int, 1));
+        QTRY_COMPARE(profilesModel->buttons().value(QStringLiteral("2")).toMap().value(QStringLiteral("mouse")).toString(), QStringLiteral("middle"));
+    }
+
+    void profilesTabRefusesABadComboAndSaysWhy()
+    {
+        selectProfilesTab();
+        profilesModel->setCurrent(1);
+        pickProfileButtonMode(2, 2);
+        auto *keys = profileButtonPart(2, "profileButtonKeys");
+        keys->setProperty("text", QStringLiteral("ctrl+banana"));
+        QMetaObject::invokeMethod(keys, "editingFinished");
+        QTest::qWait(100);
+        QVERIFY(!profilesModel->buttons().contains(QStringLiteral("2")));
+        QVERIFY(profileButtonPart(2, "profileButtonProblem")->property("visible").toBool());
+        QVERIFY(profileButtonPart(2, "profileButtonProblem")->property("text").toString().contains(QStringLiteral("banana")));
+        keys->setProperty("text", QStringLiteral("ctrl+x"));
+        QMetaObject::invokeMethod(keys, "editingFinished");
+        QTRY_VERIFY(profilesModel->buttons().contains(QStringLiteral("2")));
+        QTRY_VERIFY(!profileButtonPart(2, "profileButtonProblem")->property("visible").toBool());
+    }
+
+    void profilesTabAHalfFinishedRowDoesNotFollowYouToAnotherProfile()
+    {
+        selectProfilesTab();
+        profilesModel->setCurrent(1);
+        pickProfileButtonMode(2, 2); // "Press keys", nothing typed yet
+        QTRY_VERIFY(profileButtonPart(2, "profileButtonKeys")->property("visible").toBool());
+        profilesModel->setCurrent(0);
+        QTRY_COMPARE(profileButtonPart(2, "profileButtonMode")->property("currentIndex").toInt(), 0);
+        QVERIFY(!profileButtonPart(2, "profileButtonKeys")->property("visible").toBool());
+    }
+
+    void profilesTabChangingProfileShowsTheOthersButtons()
+    {
+        selectProfilesTab();
+        profilesModel->setCurrent(1);
+        pickProfileButtonMode(2, 1);
+        QTRY_VERIFY(profilesModel->buttons().contains(QStringLiteral("2")));
+        profilesModel->setCurrent(0);
+        QTRY_COMPARE(profileButtonPart(2, "profileButtonMode")->property("currentIndex").toInt(), 0); // Blender has no say about button 2
     }
 
     // ---- Actions tab ----

@@ -12,6 +12,7 @@ ColumnLayout {
 
     required property var profiles // ProfilesModel
     required property var daemon   // DaemonLink
+    property int buttonCount: 2    // how many buttons the device has
     readonly property bool hasCurrent: profiles.current >= 0
     readonly property var axisShort: [i18n("X"), i18n("Y"), i18n("Z"), i18n("Rx"), i18n("Ry"), i18n("Rz")]
 
@@ -344,6 +345,105 @@ ColumnLayout {
                 text: i18n("on")
                 checked: page.profiles.swapYZ
                 onToggled: page.profiles.swapYZ = checked
+            }
+        }
+
+        // ---- what the buttons do while it applies --------------------------------------------
+        Kirigami.Heading { level: 4; text: i18n("Buttons while it applies") }
+        QQC2.Label {
+            Layout.fillWidth: true
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+            wrapMode: Text.WordWrap
+            opacity: 0.7
+            text: i18n("A button can do something else here than it does everywhere (see the Actions tab), or nothing at all. Saved with Apply, like the rest of the profile.")
+        }
+        Repeater {
+            objectName: "profileButtonRows"
+            model: Math.min(page.buttonCount, 32)
+            delegate: ColumnLayout {
+                id: brow
+                required property int index
+                readonly property var say: page.profiles.buttons[String(index)] || null
+                // 0 same as everywhere, 1 nothing, 2 press keys, 3 click
+                readonly property int modelMode: say ? (say.mode === "nothing" ? 1 : (say.mode === "keys" ? 2 : 3)) : 0
+                property int userMode: -1
+                readonly property int mode: userMode >= 0 ? userMode : modelMode
+                property string problem: ""
+                readonly property var clickIds: ["left", "middle", "right"]
+                Layout.fillWidth: true
+                spacing: Kirigami.Units.smallSpacing
+
+                Connections {
+                    target: page.profiles
+                    function onProfileChanged() { if (brow.modelMode !== 0 || brow.userMode === 0 || brow.userMode === 1) brow.userMode = -1 }
+                    function onCurrentChanged() { brow.userMode = -1; brow.problem = "" }
+                }
+
+                function apply() {
+                    if (brow.mode === 2) {
+                        if (keysField.text.trim() === "") { brow.problem = ""; return }
+                        brow.problem = page.profiles.setButtonKeys(brow.index, keysField.text, holdCheck.checked)
+                    } else if (brow.mode === 3) {
+                        brow.problem = page.profiles.setButtonClick(brow.index, brow.clickIds[clickCombo.currentIndex], holdCheck.checked)
+                    }
+                }
+
+                RowLayout {
+                    spacing: Kirigami.Units.largeSpacing
+                    QQC2.Label { text: i18n("Button %1", brow.index + 1); Layout.preferredWidth: Kirigami.Units.gridUnit * 5 }
+                    QQC2.ComboBox {
+                        objectName: "profileButtonMode"
+                        Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+                        model: [i18n("Same as everywhere"), i18n("Nothing"), i18n("Press keys"), i18n("Click")]
+                        currentIndex: brow.mode
+                        onActivated: i => {
+                            brow.userMode = i
+                            brow.problem = ""
+                            if (i === 0) page.profiles.clearButton(brow.index)
+                            else if (i === 1) page.profiles.setButtonNothing(brow.index)
+                            else brow.apply()
+                        }
+                    }
+                    QQC2.CheckBox {
+                        id: holdCheck
+                        objectName: "profileButtonHold"
+                        visible: brow.mode >= 2
+                        text: i18n("Hold")
+                        checked: brow.say ? !!brow.say.hold : false
+                        onToggled: brow.apply()
+                    }
+                }
+                QQC2.TextField {
+                    id: keysField
+                    objectName: "profileButtonKeys"
+                    visible: brow.mode === 2
+                    Layout.fillWidth: true
+                    Layout.leftMargin: Kirigami.Units.gridUnit * 5 + Kirigami.Units.largeSpacing
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+                    placeholderText: i18n("Keys joined with +, for example ctrl+shift+z")
+                    text: brow.say && brow.say.mode === "keys" ? brow.say.keys : ""
+                    onEditingFinished: brow.apply()
+                }
+                QQC2.ComboBox {
+                    id: clickCombo
+                    objectName: "profileButtonClick"
+                    visible: brow.mode === 3
+                    Layout.leftMargin: Kirigami.Units.gridUnit * 5 + Kirigami.Units.largeSpacing
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 9
+                    model: [i18n("Left"), i18n("Middle"), i18n("Right")]
+                    currentIndex: brow.say && brow.say.mode === "click" ? Math.max(0, brow.clickIds.indexOf(brow.say.mouse)) : 0
+                    onActivated: brow.apply()
+                }
+                QQC2.Label {
+                    objectName: "profileButtonProblem"
+                    visible: brow.problem !== ""
+                    Layout.fillWidth: true
+                    Layout.leftMargin: Kirigami.Units.gridUnit * 5 + Kirigami.Units.largeSpacing
+                    Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+                    wrapMode: Text.WordWrap
+                    color: Kirigami.Theme.negativeTextColor
+                    text: brow.problem
+                }
             }
         }
     }

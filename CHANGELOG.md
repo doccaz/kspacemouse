@@ -14,11 +14,12 @@ All notable changes are listed here, newest first. The format follows
   The new **Actions** tab sets them without the command line: one row per device button, choose *Nothing*, *Press keys*
   (typed as `ctrl+shift+z`, checked as you type) or *Click*, and optionally *Hold*. It applies immediately and warns
   about buttons spacenavd handles itself and about why input cannot be sent.
-- **Per-application button actions (the data and the engine; the editor comes next).** A profile in `profiles.json` may
+- **Per-application button actions, with an editor on the Profiles tab.** A profile in `profiles.json` may
   carry an optional `"buttons"` section: for each button either an action of its own or `{"type":"none"}` to switch a
   global action off while that application has focus. A button the profile does not mention keeps its global action;
   files written before this load unchanged, and the module's Apply keeps the section. Anything held is released when
-  the active profile changes.
+  the active profile changes. On the **Profiles** tab, *Buttons while it applies* shows one row per button: *Same as
+  everywhere*, *Nothing*, *Press keys* or *Click*, with *Hold*; it is saved with Apply like the rest of the profile.
   - One router decides who acts on a press: a web page the bridge is driving keeps the buttons (so Onshape's reset and
     command buttons are unaffected), and a button spacenavd binds itself (Buttons tab) is left to spacenavd.
   - Nothing is left stuck: whatever is held is released when the button comes up, the daemon is paused, the device goes

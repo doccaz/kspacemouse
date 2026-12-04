@@ -121,6 +121,143 @@ private Q_SLOTS:
         QVERIFY(copied);
     }
 
+    // ---- what the buttons do while a profile applies ----
+    ProfilesModel *twoProfiles(QTemporaryDir &dir)
+    {
+        ProfileSet set{{prof(QStringLiteral("blender"), QStringLiteral("Blender"), {QStringLiteral("org.blender.Blender")}),
+                        prof(QStringLiteral("plain"), QStringLiteral("Plain"), {QStringLiteral("x")})}, QString()};
+        QString err;
+        if (!ProfileStore::save(dir.filePath(QStringLiteral("p.json")), set, &err)) return nullptr;
+        auto *m = new ProfilesModel(this);
+        m->setStorePath(dir.filePath(QStringLiteral("p.json")));
+        if (!m->load()) return nullptr;
+        m->setCurrent(0);
+        return m;
+    }
+
+    void aProfileStartsWithNoButtonsOfItsOwn()
+    {
+        QTemporaryDir dir;
+        auto *m = twoProfiles(dir);
+        QVERIFY(m);
+        QVERIFY(m->buttons().isEmpty());
+    }
+
+    void settingKeysForAButtonShowsUpAndMakesTheModelDirty()
+    {
+        QTemporaryDir dir;
+        auto *m = twoProfiles(dir);
+        QVERIFY(m);
+        QSignalSpy changed(m, &ProfilesModel::profileChanged);
+        QVERIFY(!m->isDirty());
+        QCOMPARE(m->setButtonKeys(1, QStringLiteral("ctrl+shift+z"), true), QString());
+        QVERIFY(m->isDirty());
+        QVERIFY(changed.count() >= 1);
+        const QVariantMap b = m->buttons().value(QStringLiteral("1")).toMap();
+        QCOMPARE(b.value(QStringLiteral("mode")).toString(), QStringLiteral("keys"));
+        QCOMPARE(b.value(QStringLiteral("keys")).toString(), QStringLiteral("ctrl+shift+z"));
+        QCOMPARE(b.value(QStringLiteral("hold")).toBool(), true);
+        QVERIFY(!m->buttons().contains(QStringLiteral("0"))); // the other button is not mentioned
+    }
+
+    void aBadComboIsRefusedWithAReasonAndChangesNothing()
+    {
+        QTemporaryDir dir;
+        auto *m = twoProfiles(dir);
+        QVERIFY(m);
+        const QString why = m->setButtonKeys(0, QStringLiteral("ctrl+banana"), false);
+        QVERIFY(why.contains(QStringLiteral("banana")));
+        QVERIFY(m->buttons().isEmpty());
+        QVERIFY(!m->isDirty());
+        QVERIFY(!m->setButtonKeys(0, QString(), false).isEmpty());
+        QVERIFY(!m->setButtonClick(0, QStringLiteral("side"), false).isEmpty());
+        QVERIFY(!m->isDirty());
+        QVERIFY(!m->setButtonKeys(-1, QStringLiteral("a"), false).isEmpty()); // no such button
+        QVERIFY(!m->setButtonKeys(9999, QStringLiteral("a"), false).isEmpty());
+    }
+
+    void clicksNothingAndGoingBackToTheGlobalAction()
+    {
+        QTemporaryDir dir;
+        auto *m = twoProfiles(dir);
+        QVERIFY(m);
+        QCOMPARE(m->setButtonClick(0, QStringLiteral("middle"), false), QString());
+        QCOMPARE(m->buttons().value(QStringLiteral("0")).toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("click"));
+        QCOMPARE(m->buttons().value(QStringLiteral("0")).toMap().value(QStringLiteral("mouse")).toString(), QStringLiteral("middle"));
+        m->setButtonNothing(1);
+        QCOMPARE(m->buttons().value(QStringLiteral("1")).toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("nothing"));
+        m->clearButton(0);
+        m->clearButton(1);
+        QVERIFY(m->buttons().isEmpty());
+        QVERIFY(!m->isDirty()); // back to what is on disk
+    }
+
+    void everyButtonEditAnnouncesItselfSoThePageRefreshes()
+    {
+        QTemporaryDir dir;
+        auto *m = twoProfiles(dir);
+        QVERIFY(m);
+        QSignalSpy changed(m, &ProfilesModel::profileChanged);
+        m->setButtonNothing(0);
+        QCOMPARE(changed.count(), 1);
+        m->setButtonKeys(1, QStringLiteral("f5"), false);
+        QCOMPARE(changed.count(), 2);
+        m->setButtonClick(2, QStringLiteral("left"), false);
+        QCOMPARE(changed.count(), 3);
+        m->clearButton(0);
+        QCOMPARE(changed.count(), 4);
+        m->setButtonNothing(1); // replacing an existing entry counts too
+        QCOMPARE(changed.count(), 5);
+        m->setButtonNothing(1); // but doing the same again does not
+        QCOMPARE(changed.count(), 5);
+    }
+
+    void buttonsBelongToTheSelectedProfileOnly()
+    {
+        QTemporaryDir dir;
+        auto *m = twoProfiles(dir);
+        QVERIFY(m);
+        m->setButtonNothing(0);
+        QVERIFY(m->buttons().contains(QStringLiteral("0")));
+        m->setCurrent(1);
+        QVERIFY(m->buttons().isEmpty());
+        m->setButtonKeys(1, QStringLiteral("f5"), false);
+        m->setCurrent(0);
+        QVERIFY(m->buttons().contains(QStringLiteral("0")));
+        QVERIFY(!m->buttons().contains(QStringLiteral("1")));
+    }
+
+    void buttonEditsAreSavedWithTheProfiles()
+    {
+        QTemporaryDir dir;
+        auto *m = twoProfiles(dir);
+        QVERIFY(m);
+        m->setButtonKeys(1, QStringLiteral("ctrl+z"), false);
+        m->setButtonNothing(0);
+        QVERIFY(m->save());
+        ProfileSet back;
+        QString err;
+        QVERIFY(ProfileStore::load(dir.filePath(QStringLiteral("p.json")), &back, &err));
+        QCOMPARE(back.profiles[0].buttons.get(1)->action.keyText(), QStringLiteral("ctrl+z"));
+        QVERIFY(back.profiles[0].buttons.get(0)->nothing);
+        m->revert(); // and reverting drops unsaved ones
+        m->setButtonNothing(5);
+        m->revert();
+        QVERIFY(!m->buttons().contains(QStringLiteral("5")));
+    }
+
+    void withNoProfileSelectedTheButtonCallsAreHarmless()
+    {
+        auto *m = new ProfilesModel(this);
+        QTemporaryDir dir;
+        m->setStorePath(dir.filePath(QStringLiteral("none.json")));
+        m->load();
+        QVERIFY(!m->setButtonKeys(0, QStringLiteral("a"), false).isEmpty());
+        m->setButtonNothing(0);
+        m->clearButton(0);
+        QVERIFY(m->buttons().isEmpty());
+    }
+
     void editingBackRestoresTheCleanState()
     {
         seed({prof(QStringLiteral("a"), QStringLiteral("A"))});
