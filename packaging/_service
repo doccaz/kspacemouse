@@ -1,10 +1,5 @@
-<!-- SPDX-FileCopyrightText: 2026 Erico Mendonca -->
-<!-- SPDX-License-Identifier: CC0-1.0 -->
-<!-- The OBS package's source service: it runs on OBS when a tag is pushed to GitHub (a webhook calls the "runservice"
-     token), clones the repository, makes the tarball whose version is the newest tag, and takes the packaging files from
-     packaging/ in the same commit. Nothing is uploaded by hand. Keep a copy of this file in the OBS package. -->
 <services>
-  <service name="obs_scm">
+  <service name="tar_scm">
     <param name="scm">git</param>
     <param name="url">https://github.com/doccaz/kspacemouse.git</param>
     <param name="revision">main</param>
@@ -18,7 +13,6 @@
     <param name="extract">packaging/debian.tar.xz</param>
     <param name="extract">packaging/PKGBUILD</param>
   </service>
-  <service name="tar"/>
   <service name="recompress">
     <param name="file">*.tar</param>
     <param name="compression">gz</param>
