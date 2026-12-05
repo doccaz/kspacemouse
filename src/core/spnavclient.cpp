@@ -116,7 +116,7 @@ void SpnavClient::onReadyRead()
         m_proto = cmd & 0xff;
         m_ready = true;
         // The default mask omits raw buttons and config-change notifications.
-        request(SetEvMask, {EvMotion | EvButton | EvDev | EvCfg | EvRawButton, 0, 0, 0, 0, 0, 0}, this, [](const SpnavResponse &) {});
+        sendEventMask();
         Q_EMIT connected();
     }
     while (m_buf.size() >= PacketSize) {
@@ -164,6 +164,7 @@ void SpnavClient::handlePacket(const Packet &p)
     case UevMotion: Q_EMIT motion(p[1], p[2], p[3], p[4], p[5], p[6], p[7]); break;
     case UevPress: Q_EMIT button(p[1], true); break;
     case UevRelease: Q_EMIT button(p[1], false); break;
+    case UevRawAxis: Q_EMIT rawAxis(p[1], p[2]); break;
     case UevRawButton: Q_EMIT rawButton(p[1], p[2] != 0); break;
     case UevDev: Q_EMIT deviceChanged(p[1], p[3], p[4], p[5]); break;
     case UevCfg: Q_EMIT configChanged(p[1]); break;
@@ -219,4 +220,18 @@ void SpnavClient::requestString(quint32 req, QObject *context, StringCallback cb
     m_pending.push_back(std::move(p));
     if (!m_timeoutTimer.isActive()) m_timeoutTimer.start();
     sendPacket(req, {});
+}
+
+void SpnavClient::sendEventMask()
+{
+    qint32 mask = EvMotion | EvButton | EvDev | EvCfg | EvRawButton;
+    if (m_rawAxis) mask |= EvRawAxis;
+    request(SetEvMask, {mask, 0, 0, 0, 0, 0, 0}, this, [](const SpnavResponse &) {});
+}
+
+void SpnavClient::setRawAxisEnabled(bool on)
+{
+    if (on == m_rawAxis) return;
+    m_rawAxis = on;
+    if (m_ready) sendEventMask();
 }

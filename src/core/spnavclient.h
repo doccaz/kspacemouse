@@ -46,6 +46,10 @@ public:
     void requestString(quint32 req, QObject *context, StringCallback cb);
 
     void setRequestTimeout(int ms) { m_timeoutMs = ms; }
+    /// Also receive the device's raw axis values (one axis per event, before sensitivity, dead zone and inversion),
+    /// which keep flowing when spacenavd's sensitivity is zero. Off by default; remembered across reconnects.
+    void setRawAxisEnabled(bool on);
+    bool rawAxisEnabled() const { return m_rawAxis; }
 
 Q_SIGNALS:
     void connected();
@@ -54,6 +58,8 @@ Q_SIGNALS:
     void button(int bnum, bool pressed);
     /// Physical button state, sent even when spacenavd consumes the press for an action or key.
     void rawButton(int bnum, bool pressed);
+    /// One axis of the device (index as the device reports it) with its raw value, about +-350 at full deflection.
+    void rawAxis(int idx, int value);
     void deviceChanged(int op, int devType, int vendorId, int productId); // op: 0 add, 1 remove
     void configChanged(int cfg);
 
@@ -75,6 +81,7 @@ private:
     void failAllPending();
     void finish(Pending &p, const SpnavResponse &r);
     void sendPacket(quint32 req, const std::array<qint32, 7> &data);
+    void sendEventMask();
 
     QLocalSocket m_sock;
     QByteArray m_buf;
@@ -83,6 +90,7 @@ private:
     std::deque<Pending> m_pending;
     bool m_ready = false;
     bool m_handshaking = false;
+    bool m_rawAxis = false;
     int m_proto = 0;
     int m_timeoutMs = 2000;
 };

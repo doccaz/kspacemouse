@@ -1,7 +1,7 @@
 # SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
 # SPDX-License-Identifier: BSD-3-Clause
 
-add_library(kspacemouse_daemoncore STATIC daemoncore.h daemoncore.cpp daemondbus.h daemondbus.cpp kwintracker.h kwintracker.cpp profileapplier.h profileapplier.cpp bridgeservice.h bridgeservice.cpp actionengine.h actionengine.cpp)
+add_library(kspacemouse_daemoncore STATIC daemoncore.h daemoncore.cpp daemondbus.h daemondbus.cpp kwintracker.h kwintracker.cpp profileapplier.h profileapplier.cpp bridgeservice.h bridgeservice.cpp actionengine.h actionengine.cpp radialmenu.h radialmenu.cpp)
 target_include_directories(kspacemouse_daemoncore PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(kspacemouse_daemoncore PUBLIC kspacemouse_core kspacemouse_profiles kspacemouse_bridge kspacemouse_actions Qt6::DBus)
 set_target_properties(kspacemouse_daemoncore PROPERTIES POSITION_INDEPENDENT_CODE ON)

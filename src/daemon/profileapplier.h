@@ -5,6 +5,8 @@
 #include "profileengine.h"
 
 #include <QObject>
+#include <QString>
+#include <QTimer>
 #include <array>
 #include <optional>
 
@@ -29,12 +31,22 @@ public:
     void setSuspended(bool on);
     bool isSuspended() const { return m_suspended; }
 
+    /// While muted spacenavd's sensitivity is zero, so every other client (Blender, the bridge, a game) stands still, and
+    /// whoever muted reads the puck from the raw axis events instead (the radial menu does). Unmuting puts back whatever
+    /// the profile and the user's base say. \a limitMs > 0 unmutes by itself after that long, so a stuck caller can never
+    /// leave the puck dead. The value to restore is kept in a file for as long as it is muted: a daemon that dies muted
+    /// puts it back on its next start.
+    void setMuted(bool on, int limitMs = 0);
+    bool isMuted() const { return m_muted; }
+    void setMarkerPath(const QString &path) { m_markerPath = path; }
+
     /// Stop applying profiles and restore the base; idle() is emitted once that is done.
     /// Used when the daemon quits, so spacenavd is left as we found it.
     void release();
 
 Q_SIGNALS:
     void idle();
+    void mutedChanged(bool muted);
 
 private:
     struct Motion {
@@ -55,12 +67,18 @@ private:
     void finish();
     void checkForExternalEdit();
     void forgetDaemon();
+    void writeMarker(float sensitivity) const;
+    void removeMarker() const;
+    std::optional<float> readMarker() const;
 
     DaemonCore *m_core;
     ProfileEngine *m_engine;
     std::optional<Motion> m_base;     // the user's settings, as spacenavd had them when we first needed them
     std::optional<Motion> m_expected; // what we believe spacenavd holds now; unknown after a failed write
     QString m_applied;
+    QString m_markerPath;
+    QTimer m_muteLimit;
+    bool m_muted = false, m_recover = true;
     int m_gen = 0;                    // bumped when the connection drops, so stale callbacks are ignored
     bool m_busy = false, m_dirty = false, m_released = false, m_suspended = false, m_checkExternal = false;
 };

@@ -116,6 +116,8 @@ void FakeSpnavServer::sendMotion(int x, int y, int z, int rx, int ry, int rz, in
 { sendRaw({UevMotion, x, y, z, rx, ry, rz, period}); }
 void FakeSpnavServer::sendButton(int bnum, bool press)
 { sendRaw({press ? UevPress : UevRelease, bnum, 0, 0, 0, 0, 0, 0}); }
+void FakeSpnavServer::sendRawAxis(int idx, int value)
+{ sendRaw({UevRawAxis, idx, value, 0, 0, 0, 0, 0}); }
 void FakeSpnavServer::sendRawButton(int bnum, bool press)
 { sendRaw({UevRawButton, bnum, press ? 1 : 0, 0, 0, 0, 0, 0}); }
 void FakeSpnavServer::sendDevice(int op, int id, int devType, int vid, int pid)

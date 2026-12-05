@@ -50,6 +50,7 @@ public:
 
     void sendMotion(int x, int y, int z, int rx, int ry, int rz, int period = 16);
     void sendButton(int bnum, bool press);
+    void sendRawAxis(int idx, int value);     // one axis of the device, before sensitivity and dead zone
     void sendRawButton(int bnum, bool press); // physical press, reported even when spacenavd consumes it
     void sendDevice(int op, int id, int devType, int vid, int pid);
     void sendCfgEvent(int cfg);

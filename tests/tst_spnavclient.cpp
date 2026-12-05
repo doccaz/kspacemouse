@@ -136,6 +136,56 @@ private Q_SLOTS:
         QCOMPARE(spy.at(1).at(1).toBool(), false);
     }
 
+    void rawAxisEventsAreDecodedAndOnlyWhileAskedFor()
+    {
+        connectClient();
+        QCOMPARE(evMaskRequest.data[0] & 0x10, 0); // not by default: they arrive for every axis at the device's rate
+        QSignalSpy spy(client, &SpnavClient::rawAxis);
+        client->setRawAxisEnabled(true);
+        QTRY_VERIFY(!server.requests.empty());
+        QCOMPARE(server.requests.back().req, quint32(SetEvMask));
+        QVERIFY(server.requests.back().data[0] & 0x10);
+        QVERIFY(server.requests.back().data[0] & 0x01); // the rest of the mask is kept
+        QVERIFY(server.requests.back().data[0] & 0x20);
+        server.sendRawAxis(4, -300);
+        server.sendRawAxis(0, 12);
+        QTRY_COMPARE(spy.count(), 2);
+        QCOMPARE(spy.at(0).at(0).toInt(), 4);
+        QCOMPARE(spy.at(0).at(1).toInt(), -300);
+        QCOMPARE(spy.at(1).at(0).toInt(), 0);
+        QCOMPARE(spy.at(1).at(1).toInt(), 12);
+        server.requests.clear();
+        client->setRawAxisEnabled(false);
+        QTRY_VERIFY(!server.requests.empty());
+        QCOMPARE(server.requests.back().data[0] & 0x10, 0);
+        QVERIFY(server.requests.back().data[0] & 0x01);
+    }
+
+    void rawAxisStaysOnAcrossAReconnect()
+    {
+        connectClient();
+        client->setRawAxisEnabled(true);
+        QTRY_VERIFY(!server.requests.empty());
+        server.requests.clear();
+        server.dropClient();
+        QTRY_VERIFY(!client->isConnected());
+        QSignalSpy spy(client, &SpnavClient::connected);
+        client->connectToDaemon(server.path());
+        QVERIFY(spy.wait(2000));
+        QTRY_VERIFY(!server.requests.empty());
+        QVERIFY(server.requests.front().data[0] & 0x10); // asked for again on the new connection
+    }
+
+    void switchingRawAxisOnBeforeConnectingTakesEffectOnConnect()
+    {
+        client->setRawAxisEnabled(true);
+        QSignalSpy spy(client, &SpnavClient::connected);
+        client->connectToDaemon(server.path());
+        QVERIFY(spy.wait(2000));
+        QTRY_VERIFY(!server.requests.empty());
+        QVERIFY(server.requests.front().data[0] & 0x10);
+    }
+
     void connectRequestsRawButtonAndConfigEvents()
     {
         // spacenavd's default mask omits both; without them mapped buttons are invisible to

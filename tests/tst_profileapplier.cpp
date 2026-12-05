@@ -7,6 +7,9 @@
 #include "profileapplier.h"
 #include "profileengine.h"
 
+#include <QFile>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include <QSignalSpy>
 #include <QTemporaryDir>
 #include <QTest>
@@ -37,6 +40,13 @@ class TstProfileApplier : public QObject
         return n;
     }
     bool settled() const { return applier->isIdle(); }
+    QString markerPath() const { return dir.filePath(QStringLiteral("muted.json")); }
+    static void writeMarker(const QString &path, double sens)
+    {
+        QFile f(path);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(QJsonDocument(QJsonObject{{QStringLiteral("sensitivity"), sens}}).toJson());
+    }
 
     void setProfiles(const QList<Profile> &list)
     {
@@ -61,6 +71,8 @@ private Q_SLOTS:
         engine = new ProfileEngine(this);
         engine->setStorePath(dir.filePath(QStringLiteral("profiles.json")));
         applier = new ProfileApplier(core, engine, this);
+        applier->setMarkerPath(markerPath());
+        QFile::remove(markerPath());
     }
     void cleanup() { delete applier; delete engine; delete core; server.stopListening(); }
 
@@ -69,6 +81,182 @@ private Q_SLOTS:
         core->start();
         QTRY_VERIFY(core->isConnected());
         QTRY_VERIFY(core->hasDevice());
+    }
+
+    // ---- muting: other clients stand still while the radial menu reads the raw puck ----
+    void mutingZeroesTheSensitivityAndUnmutingRestoresTheUsersValue()
+    {
+        connectCore();
+        server.config.sens = 1.25f;
+        applier->setMuted(true);
+        QTRY_COMPARE(server.config.sens, 0.0f);
+        QTRY_VERIFY(settled());
+        QVERIFY(applier->isMuted());
+        applier->setMuted(false);
+        QTRY_COMPARE(server.config.sens, 1.25f);
+        QTRY_VERIFY(settled());
+        QVERIFY(!applier->isMuted());
+    }
+
+    void unmutingGoesBackToTheFocusedProfilesValueNotTheBase()
+    {
+        connectCore();
+        server.config.sens = 1.0f;
+        Profile p = profile(QStringLiteral("blender"), QStringLiteral("blender"));
+        p.motion.sensitivity = 2.5;
+        setProfiles({p});
+        engine->setActiveWindow(win(QStringLiteral("blender")));
+        QTRY_COMPARE(server.config.sens, 2.5f);
+        QTRY_VERIFY(settled());
+        applier->setMuted(true);
+        QTRY_COMPARE(server.config.sens, 0.0f);
+        applier->setMuted(false);
+        QTRY_COMPARE(server.config.sens, 2.5f);
+        engine->setActiveWindow(win(QStringLiteral("elsewhere")));
+        QTRY_COMPARE(server.config.sens, 1.0f); // and the base was not lost to the zero
+    }
+
+    void aProfileChangeWhileMutedDoesNotUnmute()
+    {
+        connectCore();
+        server.config.sens = 1.0f;
+        Profile p = profile(QStringLiteral("blender"), QStringLiteral("blender"));
+        p.motion.sensitivity = 2.5;
+        setProfiles({p});
+        applier->setMuted(true);
+        QTRY_COMPARE(server.config.sens, 0.0f);
+        engine->setActiveWindow(win(QStringLiteral("blender")));
+        QTRY_VERIFY(settled());
+        QCOMPARE(server.config.sens, 0.0f);
+        applier->setMuted(false);
+        QTRY_COMPARE(server.config.sens, 2.5f);
+    }
+
+    void aMarkerFileHoldsTheValueToRestoreOnlyWhileMuted()
+    {
+        connectCore();
+        server.config.sens = 1.25f;
+        QVERIFY(!QFile::exists(markerPath()));
+        applier->setMuted(true);
+        QTRY_COMPARE(server.config.sens, 0.0f);
+        QVERIFY(QFile::exists(markerPath()));
+        QFile f(markerPath());
+        QVERIFY(f.open(QIODevice::ReadOnly));
+        QCOMPARE(QJsonDocument::fromJson(f.readAll()).object().value(QStringLiteral("sensitivity")).toDouble(), 1.25);
+        f.close();
+        applier->setMuted(false);
+        QTRY_COMPARE(server.config.sens, 1.25f);
+        QTRY_VERIFY(!QFile::exists(markerPath()));
+    }
+
+    void aDaemonThatDiedMutedPutsTheValueBackOnItsNextStart()
+    {
+        writeMarker(markerPath(), 1.5);
+        server.config.sens = 0.0f; // what the dead daemon left behind
+        connectCore();
+        QTRY_COMPARE(server.config.sens, 1.5f);
+        QTRY_VERIFY(!QFile::exists(markerPath()));
+        QTRY_VERIFY(settled());
+        // and 1.5 is now the user's base, not the zero
+        Profile p = profile(QStringLiteral("blender"), QStringLiteral("blender"));
+        p.motion.sensitivity = 2.0;
+        setProfiles({p});
+        engine->setActiveWindow(win(QStringLiteral("blender")));
+        QTRY_COMPARE(server.config.sens, 2.0f);
+        engine->setActiveWindow(win(QStringLiteral("elsewhere")));
+        QTRY_COMPARE(server.config.sens, 1.5f);
+    }
+
+    void aMarkerThatCannotBeUsedIsRemovedAndChangesNothing_data()
+    {
+        QTest::addColumn<QByteArray>("content");
+        QTest::newRow("not json") << QByteArray("not json");
+        QTest::newRow("zero") << QByteArray("{\"sensitivity\":0}");
+        QTest::newRow("negative") << QByteArray("{\"sensitivity\":-3}");
+        QTest::newRow("huge") << QByteArray("{\"sensitivity\":1e9}");
+        QTest::newRow("wrong type") << QByteArray("{\"sensitivity\":\"loud\"}");
+        QTest::newRow("missing") << QByteArray("{}");
+    }
+    void aMarkerThatCannotBeUsedIsRemovedAndChangesNothing()
+    {
+        QFETCH(QByteArray, content);
+        QFile f(markerPath());
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write(content);
+        f.close();
+        server.config.sens = 1.1f;
+        connectCore();
+        QTRY_VERIFY(!QFile::exists(markerPath()));
+        QTest::qWait(100);
+        QCOMPARE(server.config.sens, 1.1f);
+        applier->setMuted(true);
+        QTRY_COMPARE(server.config.sens, 0.0f);
+        applier->setMuted(false);
+        QTRY_COMPARE(server.config.sens, 1.1f);
+    }
+
+    void mutingEndsByItselfIfNobodyUnmutes()
+    {
+        connectCore();
+        server.config.sens = 1.25f;
+        QSignalSpy spy(applier, &ProfileApplier::mutedChanged);
+        applier->setMuted(true, 150);
+        QTRY_COMPARE(server.config.sens, 0.0f);
+        QTRY_COMPARE_WITH_TIMEOUT(server.config.sens, 1.25f, 3000); // the watchdog
+        QVERIFY(!applier->isMuted());
+        QVERIFY(spy.count() >= 2);
+        QCOMPARE(spy.last().at(0).toBool(), false);
+    }
+
+    void unmutingEarlyStopsTheWatchdog()
+    {
+        connectCore();
+        applier->setMuted(true, 200);
+        QTRY_COMPARE(server.config.sens, 0.0f);
+        applier->setMuted(false);
+        QTRY_COMPARE(server.config.sens, 1.0f);
+        applier->setMuted(true); // a later mute with no limit must not be cut short by the old timer
+        QTRY_COMPARE(server.config.sens, 0.0f);
+        QTest::qWait(400);
+        QCOMPARE(server.config.sens, 0.0f);
+        applier->setMuted(false);
+        QTRY_COMPARE(server.config.sens, 1.0f);
+    }
+
+    void mutingBeforeTheDaemonIsReachableTakesEffectOnConnect()
+    {
+        server.config.sens = 1.25f;
+        applier->setMuted(true);
+        connectCore();
+        QTRY_COMPARE(server.config.sens, 0.0f);
+        applier->setMuted(false);
+        QTRY_COMPARE(server.config.sens, 1.25f);
+    }
+
+    void releaseWhileMutedLeavesTheUsersValue()
+    {
+        connectCore();
+        server.config.sens = 1.25f;
+        applier->setMuted(true);
+        QTRY_COMPARE(server.config.sens, 0.0f);
+        QSignalSpy idle(applier, &ProfileApplier::idle);
+        applier->release();
+        QTRY_COMPARE(server.config.sens, 1.25f);
+        QTRY_VERIFY(idle.count() >= 1);
+        QVERIFY(!QFile::exists(markerPath()));
+    }
+
+    void anEditByTheUserWhileMutedBecomesTheNewBase()
+    {
+        connectCore();
+        server.config.sens = 1.0f;
+        applier->setMuted(true);
+        QTRY_COMPARE(server.config.sens, 0.0f);
+        QTRY_VERIFY(settled());
+        server.config.sens = 3.0f; // someone (spnavcfg, the KCM) sets a value while the menu is open
+        server.sendCfgEvent(GcfgSens);
+        applier->setMuted(false);
+        QTRY_COMPARE(server.config.sens, 3.0f); // their edit, not the old 1.0
     }
 
     void appliesOverridesWhenItsWindowGetsFocus()
