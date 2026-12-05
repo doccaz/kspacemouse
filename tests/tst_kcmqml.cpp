@@ -1186,6 +1186,38 @@ private Q_SLOTS:
         QCOMPARE(rig->bridge->feel().zoom, 1.0);
     }
 
+    void bridgeTabHasResponseSlidersThatReachTheDaemon()
+    {
+        NEED_BUS();
+        auto rig = startBridgeDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->bridgeAvailable());
+        selectBridgeTab();
+        auto *dz = byName("bridgeDeadZoneSlider");
+        auto *curve = byName("bridgeCurveSlider");
+        QVERIFY(dz && curve);
+        QCOMPARE(dz->property("value").toDouble(), 0.0);
+        QCOMPARE(curve->property("value").toDouble(), 1.0);
+        QVERIFY(dz->setProperty("value", 20.0));
+        QMetaObject::invokeMethod(dz, "moved");
+        QTRY_COMPARE(rig->bridge->baseResponse().deadZone, 20.0);
+        QTRY_VERIFY(std::abs(byName("bridgeDeadZoneSlider")->property("value").toDouble() - 20.0) < 1e-9); // follows the daemon
+        QVERIFY(curve->setProperty("value", 1.7));
+        QMetaObject::invokeMethod(curve, "moved");
+        QTRY_COMPARE(rig->bridge->baseResponse().curve, 1.7);
+        QCOMPARE(rig->bridge->baseResponse().deadZone, 20.0); // the other is untouched
+        QMetaObject::invokeMethod(byName("resetResponseButton"), "clicked");
+        QTRY_COMPARE(rig->bridge->baseResponse().curve, 1.0);
+        QCOMPARE(rig->bridge->baseResponse().deadZone, 0.0);
+    }
+
+    void bridgeTabResponseSlidersAreDisabledWithoutABridge()
+    {
+        selectBridgeTab();
+        QVERIFY(!byName("bridgeDeadZoneSlider")->property("enabled").toBool());
+        QVERIFY(!byName("bridgeCurveSlider")->property("enabled").toBool());
+    }
+
     void bridgeTabSpeedSlidersAreDisabledWithoutABridge()
     {
         selectBridgeTab();
@@ -1954,6 +1986,28 @@ private Q_SLOTS:
         QVERIFY(pattern->setProperty("text", QStringLiteral("^ok")));
         QMetaObject::invokeMethod(pattern, "textEdited");
         QTRY_VERIFY(!byName("titlePatternError")->property("visible").toBool());
+    }
+
+    void profilesTabWebResponseBoxesReachTheModelAndLockTheirSliders()
+    {
+        selectProfilesTab();
+        profilesModel->setCurrent(1);
+        QTRY_VERIFY(!byName("overrideBridgeCurveCheck")->property("checked").toBool());
+        QVERIFY(!byName("profileCurveSlider")->property("enabled").toBool());
+        QVERIFY(!byName("profileDeadZoneSlider")->property("enabled").toBool());
+        toggleCheck(byName("overrideBridgeCurveCheck"));
+        QTRY_VERIFY(profilesModel->overrideBridgeCurve());
+        QTRY_VERIFY(byName("profileCurveSlider")->property("enabled").toBool());
+        auto *sl = byName("profileCurveSlider");
+        QVERIFY(sl->setProperty("value", 1.7));
+        QMetaObject::invokeMethod(sl, "moved");
+        QTRY_COMPARE(profilesModel->bridgeCurve(), 1.7);
+        toggleCheck(byName("overrideBridgeDeadZoneCheck"));
+        QTRY_VERIFY(profilesModel->overrideBridgeDeadZone());
+        auto *dz = byName("profileDeadZoneSlider");
+        QVERIFY(dz->setProperty("value", 12.0));
+        QMetaObject::invokeMethod(dz, "moved");
+        QTRY_COMPARE(profilesModel->bridgeDeadZone(), 12.0);
     }
 
     void profilesTabOverrideBoxesReachTheModelAndLockTheirControls()

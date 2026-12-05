@@ -189,6 +189,96 @@ private Q_SLOTS:
         QCOMPARE(zoomAmount(100, 1.0 / 60.0, Feel{2.0, 0.5, 3.0}), 3 * zoomAmount(100, 1.0 / 60.0, Feel{}));
     }
 
+    // ---- response: subtractive dead zone per axis, then a power curve on each 3-axis group's length (the driver's order)
+    void theDefaultResponseChangesNothing()
+    {
+        const Motion raw{12, -340, 7.5, -3, 350, 1};
+        const Motion m = applyResponse(raw, InputResponse{});
+        QCOMPARE(m.x, raw.x); QCOMPARE(m.y, raw.y); QCOMPARE(m.z, raw.z);
+        QCOMPARE(m.pitch, raw.pitch); QCOMPARE(m.yaw, raw.yaw); QCOMPARE(m.roll, raw.roll);
+    }
+
+    void theDeadZoneIsSubtractiveAndKeepsTheSign()
+    {
+        const Motion m = applyResponse(Motion{10, -10, 50, -50, 11, 0}, InputResponse{10, 1});
+        QCOMPARE(m.x, 0.0);      // at the threshold: nothing
+        QCOMPARE(m.y, 0.0);      // either side
+        QCOMPARE(m.z, 40.0);     // 50 - 10, so it rises from zero with no jump
+        QCOMPARE(m.pitch, -40.0);
+        QCOMPARE(m.yaw, 1.0);
+        QCOMPARE(m.roll, 0.0);
+    }
+
+    void theDeadZoneActsOnEachAxisNotOnTheGroup()
+    {
+        // a small x beside a big z: x is under the threshold and goes, z stays
+        const Motion m = applyResponse(Motion{5, 0, 100, 0, 0, 0}, InputResponse{10, 1});
+        QCOMPARE(m.x, 0.0);
+        QCOMPARE(m.z, 90.0);
+    }
+
+    void theCurveActsOnTheLengthOfEachGroupAndKeepsItsDirection()
+    {
+        // 1.7 on a vector of length 100 (half of M = 200): 200 * 0.5^1.7 = 61.57, so every axis is scaled by 0.6157
+        const double k = std::pow(0.5, 0.7);
+        const Motion m = applyResponse(Motion{60, 0, 80, 0, 0, 100}, InputResponse{0, 1.7});
+        QVERIFY(std::abs(m.x - 60 * k) < 1e-9);
+        QVERIFY(std::abs(m.z - 80 * k) < 1e-9);
+        QCOMPARE(m.y, 0.0);
+        // the rotation group is its own group: 100 alone on roll is half of M as well
+        QVERIFY(std::abs(m.roll - 100 * k) < 1e-9);
+        // and a push on translation does not bend the rotation group
+        const Motion n = applyResponse(Motion{200, 0, 0, 100, 0, 0}, InputResponse{0, 1.7});
+        QVERIFY(std::abs(n.x - 200) < 1e-9);          // length M stays M
+        QVERIFY(std::abs(n.pitch - 100 * k) < 1e-9);
+    }
+
+    void aSecondDeflectionInTheSameGroupCompressesTheFirstToo()
+    {
+        const double alone = applyResponse(Motion{100, 0, 0, 0, 0, 0}, InputResponse{0, 1.7}).x;
+        const double mixed = applyResponse(Motion{100, 0, 100, 0, 0, 0}, InputResponse{0, 1.7}).x;
+        QVERIFY(mixed > alone); // longer vector, so a smaller squeeze
+    }
+
+    void fullScaleIsFasterThanTheReferenceMaximum()
+    {
+        // 350 raw is 1.75 M; the curve keeps rising above M (about 2.6 M, per the driver)
+        const Motion m = applyResponse(Motion{350, 0, 0, 0, 0, 0}, InputResponse{0, 1.7});
+        QVERIFY(std::abs(m.x - 200 * std::pow(1.75, 1.7)) < 1e-6);
+        QVERIFY(m.x > 500);
+    }
+
+    void theDeadZoneRunsBeforeTheCurve()
+    {
+        // 30 with a dead zone of 10 leaves 20; the curve then sees 20, not 30
+        const double expected = 200 * std::pow(20.0 / 200, 1.7);
+        const Motion m = applyResponse(Motion{30, 0, 0, 0, 0, 0}, InputResponse{10, 1.7});
+        QVERIFY(std::abs(m.x - expected) < 1e-9);
+    }
+
+    void nothingStaysNothingAndOddValuesAreHarmless()
+    {
+        const Motion zero = applyResponse(Motion{}, InputResponse{20, 2.5});
+        QCOMPARE(zero.x, 0.0); QCOMPARE(zero.roll, 0.0);
+        // a curve that is not a number or not positive is treated as none; so is a negative or non-finite dead zone
+        const Motion raw{100, 0, 0, 0, 0, 0};
+        QCOMPARE(applyResponse(raw, InputResponse{-5, std::nan("")}).x, 100.0);
+        QCOMPARE(applyResponse(raw, InputResponse{std::nan(""), -1}).x, 100.0);
+    }
+
+    void sanitiseKeepsTheResponseInRange()
+    {
+        const InputResponse r = sanitizeResponse(InputResponse{9999, 99});
+        QCOMPARE(r.deadZone, maxDeadZone());
+        QCOMPARE(r.curve, maxCurve());
+        const InputResponse lo = sanitizeResponse(InputResponse{-1, 0.01});
+        QCOMPARE(lo.deadZone, 0.0);
+        QCOMPARE(lo.curve, minCurve());
+        const InputResponse bad = sanitizeResponse(InputResponse{std::nan(""), std::nan("")});
+        QCOMPARE(bad.deadZone, 0.0);
+        QCOMPARE(bad.curve, 1.0);
+    }
+
     void zoomIsSlowerThanTheReferenceAndSymmetric()
     {
         const Extents e{-10, -5, 0, 10, 15, 8};

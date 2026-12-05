@@ -32,6 +32,23 @@ struct Feel {
     double zoom = 1; ///< zooming an orthographic view
 };
 
+/// How the raw deflection is shaped before anything else, as 3Dconnexion's own driver does it (decompiled): first a
+/// subtractive dead zone on each axis (|v| <= deadZone gives 0, otherwise v moves toward zero by deadZone, so there is no
+/// jump), then a power curve on the length of each 3-axis group. The default changes nothing.
+struct InputResponse {
+    double deadZone = 0; ///< raw units (the device reaches about +-350); 0 = none
+    double curve = 1;    ///< 1 = linear; above 1 softens small deflections, below 1 sharpens them
+    bool operator==(const InputResponse &o) const { return deadZone == o.deadZone && curve == o.curve; }
+};
+inline double maxDeadZone() { return 100; }
+inline double minCurve() { return 0.5; }
+inline double maxCurve() { return 3.0; }
+/// Each value pulled into range; anything that is not a number means "none".
+InputResponse sanitizeResponse(const InputResponse &r);
+/// The dead zone, then the curve, on the translation (x, y, z) and rotation (pitch, yaw, roll) groups separately.
+/// The curve works on the group's length with a reference maximum of 200 raw units, and keeps rising above it.
+Motion applyResponse(const Motion &raw, const InputResponse &response);
+
 /// Puck deflection turned into this frame's step. The reference maths moves a fixed amount per update, which only suits
 /// models about two units across and a steady 60 updates a second; here translation follows the size of the model and
 /// every step follows the time since the last one, so a small part or a slow page does not make the view leap.

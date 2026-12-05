@@ -29,6 +29,14 @@ struct MotionOverrides {
     }
 };
 
+/// What a profile changes about how a web CAD page moves (the bridge only; spacenavd never sees these).
+struct BridgeOverrides {
+    std::optional<double> deadZone; ///< raw units, subtractive
+    std::optional<double> curve;    ///< 1 = linear
+    bool isEmpty() const { return !deadZone && !curve; }
+    bool operator==(const BridgeOverrides &o) const { return deadZone == o.deadZone && curve == o.curve; }
+};
+
 struct Profile {
     QString id;   // stable identifier (file/D-Bus friendly)
     QString name; // display name
@@ -36,11 +44,12 @@ struct Profile {
     QStringList classes;
     QString titleRegex;
     MotionOverrides motion;
+    BridgeOverrides bridge; ///< dead zone and curve for the web bridge while this profile is active (optional)
     ButtonOverrides buttons; ///< what the buttons do while this profile is active (optional)
     bool operator==(const Profile &o) const
     {
         return id == o.id && name == o.name && appIds == o.appIds && classes == o.classes && titleRegex == o.titleRegex
-            && motion == o.motion && buttons == o.buttons;
+            && motion == o.motion && bridge == o.bridge && buttons == o.buttons;
     }
 };
 

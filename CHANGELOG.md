@@ -6,6 +6,7 @@ All notable changes are listed here, newest first. The format follows
 ## [Unreleased]
 
 ### Added
+- **Dead zone and response curve for the web bridge**, in the style of 3Dconnexion's driver (decompiled): a subtractive dead zone per axis, then a power curve on the length of the translation and of the rotation vector. Sliders on the Bridge tab, and an optional override per profile on the Profiles tab (saved in `profiles.json`, applied while that profile is focused). Off by default and an exact no-op until changed; spacenavd is not involved.
 - **An application icon** (a SpaceMouse puck on its base with the blue LED ring), installed as `kspacemouse` in the hicolor theme and used by the tray, the notifications, the desktop file, the System Settings module and the AppStream metadata, which used to borrow `input-mouse`.
 
 ## [0.5.1] - 2026-12-04

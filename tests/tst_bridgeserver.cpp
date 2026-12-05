@@ -378,6 +378,35 @@ private Q_SLOTS:
         QVERIFY2(affineWrites >= 30, qPrintable(QStringLiteral("only %1 updates in a second").arg(affineWrites)));
     }
 
+    void theResponseReachesPagesConnectedBeforeAndAfter()
+    {
+        auto s = make([](BridgeServerConfig &c) { c.response = InputResponse{50, 1}; });
+        Browser a(QStringLiteral("https://driftlock.online"));
+        a.open(s->port());
+        QTRY_COMPARE_WITH_TIMEOUT(s->activeClientCount(), 1, 3000);
+        s->motion(Motion{30, 0, 0, 0, 0, 0}); // inside the dead zone: the view stays where it is
+        QTRY_VERIFY_WITH_TIMEOUT(!a.lastWrite(QStringLiteral("view.affine")).isUndefined(), 3000);
+        QVERIFY(std::abs((*matFromJson(a.lastWrite(QStringLiteral("view.affine"))))[12]) < 1e-12);
+
+        s->setResponse(InputResponse{}); // already connected: takes effect at once
+        s->motion(Motion{0, 0, 0, 0, 0, 0});
+        QTest::qWait(450);
+        a.writes.clear();
+        s->motion(Motion{30, 0, 0, 0, 0, 0});
+        QTRY_VERIFY_WITH_TIMEOUT(!a.lastWrite(QStringLiteral("view.affine")).isUndefined(), 3000);
+        QVERIFY(std::abs((*matFromJson(a.lastWrite(QStringLiteral("view.affine"))))[12]) > 1e-6);
+
+        s->setResponse(InputResponse{50, 1});
+        Browser late(QStringLiteral("https://driftlock.online")); // a page that arrives afterwards gets the current setting
+        late.open(s->port());
+        QTRY_COMPARE_WITH_TIMEOUT(s->activeClientCount(), 2, 3000);
+        s->motion(Motion{0, 0, 0, 0, 0, 0});
+        QTest::qWait(450);
+        s->motion(Motion{30, 0, 0, 0, 0, 0});
+        QTRY_VERIFY_WITH_TIMEOUT(!late.lastWrite(QStringLiteral("view.affine")).isUndefined(), 3000);
+        QVERIFY(std::abs((*matFromJson(late.lastWrite(QStringLiteral("view.affine"))))[12]) < 1e-12);
+    }
+
     void theFeelSettingsReachPagesConnectedBeforeAndAfter()
     {
         auto s = make([](BridgeServerConfig &c) { c.feel = Feel{2.0, 1.0, 1.0}; });

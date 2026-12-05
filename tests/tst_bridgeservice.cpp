@@ -5,6 +5,7 @@
 #include "bridgeservice.h"
 #include "bridgetesthelpers.h"
 #include "daemoncore.h"
+#include "profileengine.h"
 
 #include <QJsonDocument>
 #include <QDir>
@@ -382,6 +383,123 @@ private Q_SLOTS:
         QCOMPARE(again->feel().pan, 1.0); // not-a-number means "as designed"
     }
 
+    // ---- the dead zone and curve ----
+    void theResponseStartsAsNoneAndIsRememberedAndLimited()
+    {
+        auto s = make();
+        s->load();
+        QCOMPARE(s->baseResponse().deadZone, 0.0);
+        QCOMPARE(s->baseResponse().curve, 1.0);
+        s->setBaseResponse(InputResponse{12, 1.7});
+        s.reset();
+        auto again = make();
+        again->load();
+        QCOMPARE(again->baseResponse().deadZone, 12.0);
+        QCOMPARE(again->baseResponse().curve, 1.7);
+        again->setBaseResponse(InputResponse{9999, 99});
+        QCOMPARE(again->baseResponse().deadZone, ViewMath::maxDeadZone());
+        QCOMPARE(again->baseResponse().curve, ViewMath::maxCurve());
+        again->setBaseResponse(InputResponse{std::nan(""), -4});
+        QCOMPARE(again->baseResponse().deadZone, 0.0);
+        QCOMPARE(again->baseResponse().curve, ViewMath::minCurve());
+    }
+
+    void aDamagedResponseInTheFileFallsBackToNone()
+    {
+        QFile f(settings);
+        QVERIFY(f.open(QIODevice::WriteOnly));
+        f.write("{\"response\":{\"deadZone\":\"big\",\"curve\":null}}");
+        f.close();
+        auto s = make();
+        s->load();
+        QCOMPARE(s->baseResponse().deadZone, 0.0);
+        QCOMPARE(s->baseResponse().curve, 1.0);
+    }
+
+    void aProfilesOverrideWinsWhileItIsSetAndIsNeverSaved()
+    {
+        auto s = make();
+        s->load();
+        s->setBaseResponse(InputResponse{5, 1.2});
+        QCOMPARE(s->response().curve, 1.2); // nothing overridden: the base applies
+        s->setResponseOverride(20.0, 1.7);
+        QCOMPARE(s->response().deadZone, 20.0);
+        QCOMPARE(s->response().curve, 1.7);
+        QCOMPARE(s->baseResponse().curve, 1.2); // the slider's value does not move
+        s.reset();
+        auto again = make();
+        again->load();
+        QCOMPARE(again->response().curve, 1.2); // the override was not written to disk
+        again->setResponseOverride(20.0, 1.7);
+        again->setResponseOverride(std::nullopt, std::nullopt);
+        QCOMPARE(again->response().curve, 1.2);
+        QCOMPARE(again->response().deadZone, 5.0);
+    }
+
+    void aProfileMayOverrideOnlyOneOfTheTwo()
+    {
+        auto s = make();
+        s->load();
+        s->setBaseResponse(InputResponse{5, 1.2});
+        s->setResponseOverride(std::nullopt, 2.0);
+        QCOMPARE(s->response().deadZone, 5.0); // from the base
+        QCOMPARE(s->response().curve, 2.0);
+        s->setBaseResponse(InputResponse{8, 1.2}); // the base moves under an override: the other half follows it
+        QCOMPARE(s->response().deadZone, 8.0);
+        QCOMPARE(s->response().curve, 2.0);
+        s->setResponseOverride(30.0, std::nullopt);
+        QCOMPARE(s->response().deadZone, 30.0);
+        QCOMPARE(s->response().curve, 1.2);
+        s->setResponseOverride(9999.0, -1.0); // limited like everything else
+        QCOMPARE(s->response().deadZone, ViewMath::maxDeadZone());
+        QCOMPARE(s->response().curve, ViewMath::minCurve());
+    }
+
+    void theActiveProfileDecidesTheResponse()
+    {
+        auto s = make();
+        s->load();
+        s->setBaseResponse(InputResponse{5, 1.2});
+        Profile p;
+        p.id = QStringLiteral("a");
+        p.bridge.curve = 1.7;
+        s->setActiveProfile(&p);
+        QCOMPARE(s->response().curve, 1.7);
+        QCOMPARE(s->response().deadZone, 5.0);
+        p.bridge.deadZone = 12.0;
+        s->setActiveProfile(&p);
+        QCOMPARE(s->response().deadZone, 12.0);
+        s->setActiveProfile(nullptr); // no profile matches: back to the saved setting
+        QCOMPARE(s->response().curve, 1.2);
+        QCOMPARE(s->response().deadZone, 5.0);
+    }
+
+    void followingTheEngineAppliesTheFocusedProfilesResponseAndSavedEditsToo()
+    {
+        auto s = make();
+        s->load();
+        s->setBaseResponse(InputResponse{5, 1.2});
+        ProfileEngine engine;
+        engine.setStorePath(dir.filePath(QStringLiteral("profiles.json")));
+        s->followProfiles(&engine);
+        Profile p;
+        p.id = QStringLiteral("cad");
+        p.name = QStringLiteral("CAD");
+        p.appIds = {QStringLiteral("org.example.cad")};
+        p.bridge.curve = 1.8;
+        QVERIFY(engine.setProfiles(ProfileSet{{p}, {}}));
+        QCOMPARE(s->response().curve, 1.2); // nothing focused yet
+        WindowInfo w;
+        w.appId = QStringLiteral("org.example.cad");
+        engine.setActiveWindow(w);
+        QCOMPARE(s->response().curve, 1.8);
+        p.bridge.curve = 2.4; // edited and saved while it is focused: no change of profile, but it applies
+        QVERIFY(engine.setProfiles(ProfileSet{{p}, {}}));
+        QCOMPARE(s->response().curve, 2.4);
+        engine.setActiveWindow(WindowInfo{QStringLiteral("other"), QStringLiteral("other"), QString()});
+        QCOMPARE(s->response().curve, 1.2);
+    }
+
     void aDamagedFeelInTheFileFallsBackToOne()
     {
         QFile f(settings);
@@ -430,6 +548,50 @@ private Q_SLOTS:
         Q_EMIT core->motion(0, 100, 0, 0, 0, 0, 16);
         QTRY_VERIFY_WITH_TIMEOUT(!b.lastWrite(QStringLiteral("view.affine")).isUndefined(), 3000);
         QVERIFY(std::abs(std::abs((*matFromJson(b.lastWrite(QStringLiteral("view.affine"))))[13]) - 0.15) < 1e-9); // 100 * 0.0005 * 3
+    }
+
+    void theResponseChangesTheStepOfAConnectedPageWhetherSetByTheUserOrAProfile()
+    {
+        auto s = make();
+        s->load();
+        s->setEnabled(true);
+        Browser b(QStringLiteral("https://driftlock.online"));
+        b.open(s->port());
+        QTRY_COMPARE_WITH_TIMEOUT(s->activeClientCount(), 1, 3000);
+        auto push = [&](double want) {
+            Q_EMIT core->motion(0, 0, 0, 0, 0, 0, 16);
+            QTest::qWait(450); // the gesture only ends once the puck has rested a little
+            b.props[QStringLiteral("view.affine")] = matToJson(identity());
+            b.writes.clear();
+            Q_EMIT core->motion(0, 100, 0, 0, 0, 0, 16);
+            QTRY_VERIFY_WITH_TIMEOUT(!b.lastWrite(QStringLiteral("view.affine")).isUndefined(), 3000);
+            const double got = std::abs((*matFromJson(b.lastWrite(QStringLiteral("view.affine"))))[13]);
+            QVERIFY2(std::abs(got - want) < 1e-9, qPrintable(QStringLiteral("got %1, want %2").arg(got).arg(want)));
+        };
+        push(0.05);                                   // 100 * 0.0005, as designed
+        s->setBaseResponse(InputResponse{50, 1});     // already connected: takes effect at once
+        push(0.025);                                  // (100 - 50) * 0.0005
+        s->setResponseOverride(80.0, std::nullopt);   // the focused profile asks for more
+        push(0.01);
+        s->setResponseOverride(std::nullopt, std::nullopt);
+        push(0.025);
+        s->setBaseResponse(InputResponse{});
+        push(0.05);
+    }
+
+    void aSavedResponseIsInEffectWhenTheServerStartsLater()
+    {
+        auto s = make();
+        s->load();
+        s->setBaseResponse(InputResponse{50, 1}); // set while the bridge is off
+        s->setResponseOverride(80.0, std::nullopt);
+        s->setEnabled(true);
+        Browser b(QStringLiteral("https://driftlock.online"));
+        b.open(s->port());
+        QTRY_COMPARE_WITH_TIMEOUT(s->activeClientCount(), 1, 3000);
+        Q_EMIT core->motion(0, 100, 0, 0, 0, 0, 16);
+        QTRY_VERIFY_WITH_TIMEOUT(!b.lastWrite(QStringLiteral("view.affine")).isUndefined(), 3000);
+        QVERIFY(std::abs(std::abs((*matFromJson(b.lastWrite(QStringLiteral("view.affine"))))[13]) - 0.01) < 1e-9); // (100 - 80) * 0.0005
     }
 
     // ---- buttons that run the page's commands ----

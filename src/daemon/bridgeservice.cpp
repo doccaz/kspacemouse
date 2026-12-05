@@ -281,6 +281,7 @@ void BridgeService::load()
     m_origins = defaultOrigins();
     m_clients = defaultClients();
     m_feel = ViewMath::Feel{};
+    m_response = ViewMath::InputResponse{};
     m_buttons = ButtonBindings();
     m_seeded.clear();
     loadCommandCache();
@@ -298,6 +299,9 @@ void BridgeService::load()
             const QJsonObject feel = o.value(QStringLiteral("feel")).toObject();
             auto num = [&](const char *key) { const QJsonValue v = feel.value(QLatin1String(key)); return v.isDouble() ? v.toDouble() : 1.0; };
             m_feel = sanitizeFeel(ViewMath::Feel{num("pan"), num("turn"), num("zoom")});
+            const QJsonObject resp = o.value(QStringLiteral("response")).toObject();
+            const QJsonValue dz = resp.value(QStringLiteral("deadZone")), cv = resp.value(QStringLiteral("curve"));
+            m_response = ViewMath::sanitizeResponse(ViewMath::InputResponse{dz.isDouble() ? dz.toDouble() : 0.0, cv.isDouble() ? cv.toDouble() : 1.0});
             m_buttons = ButtonBindings::fromJson(o.value(QStringLiteral("buttons")).toObject());
             for (const QString &app : strings(o.value(QStringLiteral("seededDefaults")))) if (!app.isEmpty() && app.size() <= kMaxName && !m_seeded.contains(app) && m_seeded.size() < kMaxEntries) m_seeded << app;
         }
@@ -320,7 +324,8 @@ void BridgeService::save() const
                         {QStringLiteral("allowedClients"), QJsonArray::fromStringList(m_clients)},
                         {QStringLiteral("buttons"), m_buttons.toJson()},
                         {QStringLiteral("seededDefaults"), QJsonArray::fromStringList(m_seeded)},
-                        {QStringLiteral("feel"), QJsonObject{{QStringLiteral("pan"), m_feel.pan}, {QStringLiteral("turn"), m_feel.turn}, {QStringLiteral("zoom"), m_feel.zoom}}}};
+                        {QStringLiteral("feel"), QJsonObject{{QStringLiteral("pan"), m_feel.pan}, {QStringLiteral("turn"), m_feel.turn}, {QStringLiteral("zoom"), m_feel.zoom}}},
+                        {QStringLiteral("response"), QJsonObject{{QStringLiteral("deadZone"), m_response.deadZone}, {QStringLiteral("curve"), m_response.curve}}}};
     f.write(QJsonDocument(o).toJson(QJsonDocument::Indented));
     if (!f.commit()) qWarning("bridge: cannot save %s: %s", qPrintable(m_settingsPath), qPrintable(f.errorString()));
 }
@@ -370,6 +375,7 @@ void BridgeService::startServer()
     cfg.allowedOrigins = m_origins;
     cfg.allowedClients = m_clients;
     cfg.feel = m_feel;
+    cfg.response = response();
     cfg.buttons = m_buttons;
     auto server = std::make_unique<BridgeServer>(cfg);
     if (!server->start(&err)) return fail(err);
@@ -412,6 +418,44 @@ void BridgeService::setFeel(const ViewMath::Feel &feel)
     if (m_server) m_server->setFeel(f);
     save();
     Q_EMIT changed();
+}
+
+void BridgeService::setBaseResponse(const ViewMath::InputResponse &r)
+{
+    const ViewMath::InputResponse v = ViewMath::sanitizeResponse(r);
+    if (v == m_response) return;
+    m_response = v;
+    if (m_server) m_server->setResponse(response());
+    save();
+    Q_EMIT changed();
+}
+
+ViewMath::InputResponse BridgeService::response() const
+{
+    return ViewMath::sanitizeResponse(ViewMath::InputResponse{m_dzOverride.value_or(m_response.deadZone), m_curveOverride.value_or(m_response.curve)});
+}
+
+void BridgeService::setResponseOverride(std::optional<double> deadZone, std::optional<double> curve)
+{
+    if (deadZone == m_dzOverride && curve == m_curveOverride) return;
+    m_dzOverride = deadZone;
+    m_curveOverride = curve;
+    if (m_server) m_server->setResponse(response());
+}
+
+void BridgeService::setActiveProfile(const Profile *profile)
+{
+    if (profile) setResponseOverride(profile->bridge.deadZone, profile->bridge.curve);
+    else setResponseOverride(std::nullopt, std::nullopt);
+}
+
+void BridgeService::followProfiles(ProfileEngine *engine)
+{
+    if (!engine) return;
+    auto update = [this, engine] { setActiveProfile(engine->activeProfile()); };
+    connect(engine, &ProfileEngine::activeProfileChanged, this, update);
+    connect(engine, &ProfileEngine::profilesChanged, this, update);
+    update();
 }
 
 void BridgeService::resetAllowed()

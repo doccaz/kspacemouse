@@ -35,6 +35,10 @@ class ProfilesModel : public QAbstractListModel
     Q_PROPERTY(QVariantList inverted READ inverted NOTIFY profileChanged)
     Q_PROPERTY(bool overrideSwapYZ READ overrideSwapYZ WRITE setOverrideSwapYZ NOTIFY profileChanged)
     Q_PROPERTY(bool swapYZ READ swapYZ WRITE setSwapYZ NOTIFY profileChanged)
+    Q_PROPERTY(bool overrideBridgeDeadZone READ overrideBridgeDeadZone WRITE setOverrideBridgeDeadZone NOTIFY profileChanged)
+    Q_PROPERTY(double bridgeDeadZone READ bridgeDeadZone WRITE setBridgeDeadZone NOTIFY profileChanged)
+    Q_PROPERTY(bool overrideBridgeCurve READ overrideBridgeCurve WRITE setOverrideBridgeCurve NOTIFY profileChanged)
+    Q_PROPERTY(double bridgeCurve READ bridgeCurve WRITE setBridgeCurve NOTIFY profileChanged)
     /// What the current profile says about buttons: {"1": {mode: keys|click|nothing, keys: "ctrl+z", mouse: "left", hold: bool}}.
     /// Buttons it does not mention are not listed (they keep their global action).
     Q_PROPERTY(QVariantMap buttons READ buttons NOTIFY profileChanged)
@@ -80,6 +84,15 @@ public:
     bool overrideSwapYZ() const;
     void setOverrideSwapYZ(bool on);
     bool swapYZ() const;
+    // The web bridge's own dead zone and curve (not spacenavd's): raw units 0..100 and 0.5..3
+    bool overrideBridgeDeadZone() const;
+    void setOverrideBridgeDeadZone(bool on);
+    double bridgeDeadZone() const;
+    void setBridgeDeadZone(double v);
+    bool overrideBridgeCurve() const;
+    void setOverrideBridgeCurve(bool on);
+    double bridgeCurve() const;
+    void setBridgeCurve(double v);
     void setSwapYZ(bool v);
 
     Q_INVOKABLE bool load();   ///< (re)read the file; a bad file keeps the current list and sets lastError
@@ -129,5 +142,6 @@ private:
     ProfileSet m_orig, m_cur;
     int m_current = -1;
     bool m_lastDirty = false;
+    QHash<QString, BridgeOverrides> m_rememberedBridge;
     QHash<QString, MotionOverrides> m_remembered; // last values of switched-off overrides, per profile id
 };

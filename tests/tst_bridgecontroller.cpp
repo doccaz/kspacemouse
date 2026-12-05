@@ -458,6 +458,35 @@ private Q_SLOTS:
         expectNear(matFromJson(b.lastWrite(QStringLiteral("view.affine"))), stepped(identity(), m));
     }
 
+    void theResponseShapesTheMotionBeforeAnythingElse()
+    {
+        handshake();
+        const InputResponse r{10, 1.7};
+        c->setResponse(r);
+        QCOMPARE(c->response().curve, 1.7);
+        const Motion m{100, 0, 0, 0, 0, 60};
+        c->motion(m);
+        b.settle();
+        expectNear(matFromJson(b.lastWrite(QStringLiteral("view.affine"))), stepped(identity(), applyResponse(m, r)));
+    }
+
+    void aDeadZoneSilencesAWeakPushEvenForOrthographicZoom()
+    {
+        handshake();
+        b.props[QStringLiteral("view.perspective")] = false;
+        b.props[QStringLiteral("view.extents")] = extentsToJson({-3, -2, -1000, 3, 2, 1000});
+        c->setResponse(InputResponse{20, 1});
+        c->motion(Motion{0, 15, 0, 0, 0, 0}); // push/pull under the dead zone: no zoom written
+        b.settle();
+        QVERIFY(!b.lastWrite(QStringLiteral("view.extents")).isArray());
+        c->motion(Motion{0, 120, 0, 0, 0, 0});
+        b.settle();
+        const auto ext = extentsFromJson(b.lastWrite(QStringLiteral("view.extents")));
+        QVERIFY(ext);
+        const Extents want = zoomExtentsBy({-3, -2, -1000, 3, 2, 1000}, zoomAmount(100, 1.0 / 60.0, Feel{})); // 120 - 20
+        for (size_t i = 0; i < 6; ++i) QVERIFY(std::abs((*ext)[i] - want[i]) < 1e-9);
+    }
+
     void theZoomKnobOnlyAffectsOrthographicZoom()
     {
         handshake();

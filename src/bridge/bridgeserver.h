@@ -24,6 +24,7 @@ struct BridgeServerConfig {
     /// Names web apps announce that we will drive (see BridgeController).
     QStringList allowedClients = {QStringLiteral("Onshape"), QStringLiteral("WebThreeJS Sample"), QStringLiteral("DRIFT//LOCK")};
     ViewMath::Feel feel; ///< the user's speed adjustments
+    ViewMath::InputResponse response; ///< dead zone and curve applied to the puck
     ButtonBindings buttons; ///< which of the page's commands each button runs
     int maxConnections = 8;
     int requestTimeoutMs = 5000;
@@ -52,6 +53,7 @@ public:
     void setAllowedOrigins(const QStringList &origins);
     void setAllowedClients(const QStringList &names);
     void setFeel(const ViewMath::Feel &feel);
+    void setResponse(const ViewMath::InputResponse &response);
     void setButtonBindings(const ButtonBindings &bindings);
     /// The command lists of the pages connected now, by application name: {name: CommandTree::toJson()}.
     QJsonObject commandTrees() const;

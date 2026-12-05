@@ -112,6 +112,42 @@ private Q_SLOTS:
         QVERIFY(!ProfileStore::toJson(sample()).contains("buttons"));
     }
 
+    void bridgeOverridesSurviveTheRoundTripAndAreOptional()
+    {
+        ProfileSet set = sample();
+        set.profiles[0].bridge.deadZone = 12.5;
+        set.profiles[0].bridge.curve = 1.7;
+        set.profiles[1].bridge.curve = 2.0; // only one of the two
+        ProfileSet out;
+        QString err;
+        QVERIFY2(ProfileStore::fromJson(ProfileStore::toJson(set), &out, &err), qPrintable(err));
+        QVERIFY(out == set);
+        QCOMPARE(*out.profiles[0].bridge.deadZone, 12.5);
+        QVERIFY(!out.profiles[1].bridge.deadZone.has_value());
+        QCOMPARE(*out.profiles[1].bridge.curve, 2.0);
+        // a profile without them writes no "bridge" key, so files stay as they were
+        QVERIFY(!ProfileStore::toJson(sample()).contains("bridge"));
+    }
+
+    void profilesThatDifferOnlyInTheirBridgeResponseAreDifferent()
+    {
+        Profile a = sample().profiles[0], b = a;
+        b.bridge.curve = 1.7;
+        QVERIFY(!(a == b)); // the model's unsaved-changes tracking relies on this
+        a.bridge.curve = 1.7;
+        QVERIFY(a == b);
+    }
+
+    void aBridgeBlockWithWrongTypesIsDroppedNotFatal()
+    {
+        const QByteArray json = R"({"version":1,"profiles":[{"id":"a","name":"A","match":{"appIds":["x"]},"bridge":{"deadZone":"lots","curve":null}}]})";
+        ProfileSet out;
+        QString err;
+        QVERIFY2(ProfileStore::fromJson(json, &out, &err), qPrintable(err));
+        QVERIFY(!out.profiles[0].bridge.deadZone.has_value());
+        QVERIFY(!out.profiles[0].bridge.curve.has_value());
+    }
+
     void profilesThatDifferOnlyInTheirButtonsAreDifferent()
     {
         Profile a = sample().profiles[0], b = a;

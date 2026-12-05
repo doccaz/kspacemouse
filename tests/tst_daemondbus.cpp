@@ -309,6 +309,28 @@ private Q_SLOTS:
         dbus->setBridgeService(nullptr);
     }
 
+    void theBridgeResponseIsSetOverDBusAndLimited()
+    {
+        QTemporaryDir dir;
+        BridgeService bridge(core);
+        bridge.setSettingsPath(dir.filePath(QStringLiteral("bridge.json")));
+        bridge.setCertificateDir(dir.filePath(QStringLiteral("certs")));
+        bridge.setListenAddress(QHostAddress::LocalHost, 0);
+        bridge.load();
+        dbus->setBridgeService(&bridge);
+        QDBusInterface i(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.kde.kspacemouse.Daemon"));
+        QCOMPARE(i.property("BridgeDeadZone").toDouble(), 0.0);
+        QCOMPARE(i.property("BridgeCurve").toDouble(), 1.0);
+        QVERIFY(i.setProperty("BridgeDeadZone", 15.0));
+        QVERIFY(i.setProperty("BridgeCurve", 1.7));
+        QCOMPARE(i.property("BridgeDeadZone").toDouble(), 15.0);
+        QCOMPARE(i.property("BridgeCurve").toDouble(), 1.7);
+        QCOMPARE(bridge.baseResponse().deadZone, 15.0);
+        QVERIFY(i.setProperty("BridgeCurve", 1000.0));
+        QCOMPARE(i.property("BridgeCurve").toDouble(), ViewMath::maxCurve()); // limited
+        dbus->setBridgeService(nullptr);
+    }
+
     void buttonBindingsAreSetAndClearedOverDBus()
     {
         QTemporaryDir dir;

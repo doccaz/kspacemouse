@@ -258,6 +258,55 @@ ColumnLayout {
 
     Kirigami.Separator { Layout.fillWidth: true }
 
+    QQC2.Label { text: i18n("How the puck responds"); font.bold: true }
+    QQC2.Label {
+        Layout.fillWidth: true
+        Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+        wrapMode: Text.WordWrap
+        opacity: 0.7
+        text: i18n("For browser CAD only (the Motion tab covers everything else), and on top of the Motion tab's own dead zone. The dead zone ignores small pushes and fades in smoothly past it. A curve above 1 makes small pushes gentler and big ones stronger, like 3Dconnexion's own driver; 1 is a straight line. A profile can set its own on the Profiles tab.")
+    }
+    component ResponseRow: RowLayout {
+        id: responseRow
+        property string label
+        property string sliderName
+        property real from: 0
+        property real to: 1
+        property real step: 0.1
+        property real current: 0
+        property int decimals: 1
+        signal chosen(real value)
+        Layout.fillWidth: true
+        spacing: Kirigami.Units.largeSpacing
+        QQC2.Label { text: responseRow.label; Layout.preferredWidth: Kirigami.Units.gridUnit * 5 }
+        QQC2.Slider {
+            objectName: responseRow.sliderName
+            Layout.fillWidth: true
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 8
+            enabled: page.usable
+            from: responseRow.from
+            to: responseRow.to
+            stepSize: responseRow.step
+            value: responseRow.current
+            onMoved: responseRow.chosen(value)
+        }
+        QQC2.Label { text: responseRow.current.toFixed(responseRow.decimals); Layout.preferredWidth: Kirigami.Units.gridUnit * 3 }
+    }
+    ResponseRow { label: i18n("Dead zone"); sliderName: "bridgeDeadZoneSlider"; from: 0; to: 100; step: 1; decimals: 0; current: page.daemon.bridgeDeadZone; onChosen: v => page.daemon.setBridgeDeadZone(v) }
+    ResponseRow { label: i18n("Curve"); sliderName: "bridgeCurveSlider"; from: 0.5; to: 3; step: 0.05; decimals: 2; current: page.daemon.bridgeCurve; onChosen: v => page.daemon.setBridgeCurve(v) }
+    QQC2.Button {
+        objectName: "resetResponseButton"
+        text: i18n("Reset response")
+        icon.name: "edit-undo"
+        enabled: page.usable
+        onClicked: {
+            page.daemon.setBridgeDeadZone(0)
+            page.daemon.setBridgeCurve(1)
+        }
+    }
+
+    Kirigami.Separator { Layout.fillWidth: true }
+
     QQC2.Button {
         id: allowedToggle
         objectName: "allowedToggle"

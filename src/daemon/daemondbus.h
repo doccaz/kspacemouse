@@ -45,6 +45,8 @@ class DaemonDBus : public QObject, public QDBusContext
     Q_PROPERTY(QStringList BridgeSuggestedApps READ bridgeSuggestedApps) // applications we can suggest buttons for
     Q_PROPERTY(double BridgePanSpeed READ bridgePanSpeed WRITE setBridgePanSpeed)   // 1 = as designed, limited to 0.1 .. 5
     Q_PROPERTY(double BridgeTurnSpeed READ bridgeTurnSpeed WRITE setBridgeTurnSpeed)
+    Q_PROPERTY(double BridgeDeadZone READ bridgeDeadZone WRITE setBridgeDeadZone) // raw units, 0 = none
+    Q_PROPERTY(double BridgeCurve READ bridgeCurve WRITE setBridgeCurve)          // 1 = linear
     Q_PROPERTY(double BridgeZoomSpeed READ bridgeZoomSpeed WRITE setBridgeZoomSpeed)
 public:
     explicit DaemonDBus(DaemonCore *core, QObject *parent = nullptr);
@@ -87,9 +89,13 @@ public:
     QString bridgeButtonBindings() const;
     double bridgePanSpeed() const;
     double bridgeTurnSpeed() const;
+    double bridgeDeadZone() const;
+    double bridgeCurve() const;
     double bridgeZoomSpeed() const;
     void setBridgePanSpeed(double v);
     void setBridgeTurnSpeed(double v);
+    void setBridgeDeadZone(double v);
+    void setBridgeCurve(double v);
     void setBridgeZoomSpeed(double v);
 
 public Q_SLOTS:

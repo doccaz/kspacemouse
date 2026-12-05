@@ -245,7 +245,7 @@ void BridgeController::startMotion(const ViewMath::Motion &m)
                  const Layout seen = detectLayout(*view);
                  if (seen != Layout::Unknown) m_layout = seen;
 
-                 Motion step = m;
+                 Motion step = applyResponse(m, m_response); // before the zoom reads it too, so a dead zone silences that as well
                  if (!m_rotatable) step.pitch = step.yaw = step.roll = 0;
                  auto send = [this, self, m = step, dt, model = *model, view = *view, layout = m_layout, feel = m_feel](const std::optional<Extents> &visible) {
                      if (!self) return;

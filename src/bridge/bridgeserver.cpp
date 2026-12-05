@@ -54,6 +54,7 @@ public:
         controller = new BridgeController(session, this);
         controller->setAllowedClients(cfg.allowedClients);
         controller->setFeel(cfg.feel);
+        controller->setResponse(cfg.response);
         controller->setButtonBindings(cfg.buttons);
         connect(controller, &BridgeController::commandsChanged, server, [server, this] {
             Q_EMIT server->commandsChanged(controller->clientName(), controller->commandTree().toJson());
@@ -287,6 +288,12 @@ void BridgeServer::setAllowedClients(const QStringList &names)
     m_config.allowedClients = names;
     for (Connection *c : std::as_const(m_connections)) c->controller->setAllowedClients(names);
     Q_EMIT clientsChanged();
+}
+
+void BridgeServer::setResponse(const ViewMath::InputResponse &response)
+{
+    m_config.response = response;
+    for (Connection *c : std::as_const(m_connections)) c->controller->setResponse(response);
 }
 
 void BridgeServer::setFeel(const ViewMath::Feel &feel)

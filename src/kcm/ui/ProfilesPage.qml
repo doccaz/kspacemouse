@@ -369,6 +369,54 @@ ColumnLayout {
             }
         }
 
+        // ---- how browser CAD responds while it applies ----------------------------------------
+        Kirigami.Heading { level: 4; text: i18n("In browser CAD (the web bridge)") }
+        QQC2.Label {
+            Layout.fillWidth: true
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+            wrapMode: Text.WordWrap
+            opacity: 0.7
+            text: i18n("Only for web CAD such as Onshape, so set it on the profile of your browser (or the default one). Anything left off uses the Bridge tab's setting.")
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            QQC2.CheckBox {
+                objectName: "overrideBridgeDeadZoneCheck"
+                text: i18n("Dead zone")
+                checked: page.profiles.overrideBridgeDeadZone
+                onToggled: page.profiles.overrideBridgeDeadZone = checked
+            }
+            QQC2.Slider {
+                objectName: "profileDeadZoneSlider"
+                Layout.fillWidth: true
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 6
+                enabled: page.profiles.overrideBridgeDeadZone
+                from: 0; to: 100; stepSize: 1
+                value: page.profiles.bridgeDeadZone
+                onMoved: page.profiles.bridgeDeadZone = value
+            }
+            QQC2.Label { text: page.profiles.bridgeDeadZone.toFixed(0); Layout.preferredWidth: Kirigami.Units.gridUnit * 2 }
+        }
+        RowLayout {
+            Layout.fillWidth: true
+            QQC2.CheckBox {
+                objectName: "overrideBridgeCurveCheck"
+                text: i18n("Curve")
+                checked: page.profiles.overrideBridgeCurve
+                onToggled: page.profiles.overrideBridgeCurve = checked
+            }
+            QQC2.Slider {
+                objectName: "profileCurveSlider"
+                Layout.fillWidth: true
+                Layout.preferredWidth: Kirigami.Units.gridUnit * 6
+                enabled: page.profiles.overrideBridgeCurve
+                from: 0.5; to: 3; stepSize: 0.05
+                value: page.profiles.bridgeCurve
+                onMoved: page.profiles.bridgeCurve = value
+            }
+            QQC2.Label { text: page.profiles.bridgeCurve.toFixed(2); Layout.preferredWidth: Kirigami.Units.gridUnit * 2 }
+        }
+
         // ---- what the buttons do while it applies --------------------------------------------
         Kirigami.Heading { level: 4; text: i18n("Buttons while it applies") }
         QQC2.Label {

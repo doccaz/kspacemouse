@@ -226,6 +226,7 @@ Good to know:
 - **It only talks to this computer**, on `127.51.68.120:8181`, and only to the websites listed on the Bridge tab (Onshape
   by default; wildcards are refused). Removing a site disconnects its pages at once.
 - **Speeds follow the size of your model.** Three sliders (moving, turning, zooming) let you tune them; they apply live.
+- **A dead zone and a response curve for web CAD**, as in 3Dconnexion's own driver: the dead zone is subtractive (small pushes are ignored and the motion fades in smoothly past it) and the curve makes small pushes gentler and big ones stronger (1 = a straight line). Set them on the Bridge tab, or per profile on the Profiles tab (put them on your browser's profile, since they only affect the bridge). They stack on top of the Motion tab's own settings.
 - **To practise**, a free browser game such as [DRIFT//LOCK](https://driftlock.online) (made by someone else) uses the same
   connection and is on the default list.
 - Other web apps that use 3Dconnexion's web protocol may work too; add the website under *Websites allowed to connect* and

@@ -42,6 +42,12 @@ QByteArray toJson(const ProfileSet &set)
         }
         if (p.motion.swapYZ) m[QStringLiteral("swapYZ")] = *p.motion.swapYZ;
         if (!m.isEmpty()) o[QStringLiteral("motion")] = m;
+        if (!p.bridge.isEmpty()) {
+            QJsonObject b;
+            if (p.bridge.deadZone) b[QStringLiteral("deadZone")] = *p.bridge.deadZone;
+            if (p.bridge.curve) b[QStringLiteral("curve")] = *p.bridge.curve;
+            o[QStringLiteral("bridge")] = b;
+        }
         if (!p.buttons.isEmpty()) o[QStringLiteral("buttons")] = p.buttons.toJson(); // optional, so files without it stay as they were
         profiles << o;
     }
@@ -114,6 +120,9 @@ bool fromJson(const QByteArray &json, ProfileSet *out, QString *error)
             p.motion.invert = arr;
         }
         if (m.contains(QStringLiteral("swapYZ"))) p.motion.swapYZ = m.value(QStringLiteral("swapYZ")).toBool();
+        const QJsonObject br = o.value(QStringLiteral("bridge")).toObject();
+        if (br.value(QStringLiteral("deadZone")).isDouble()) p.bridge.deadZone = br.value(QStringLiteral("deadZone")).toDouble();
+        if (br.value(QStringLiteral("curve")).isDouble()) p.bridge.curve = br.value(QStringLiteral("curve")).toDouble();
         if (o.value(QStringLiteral("buttons")).isObject()) p.buttons = ButtonOverrides::fromJson(o.value(QStringLiteral("buttons")).toObject());
         set.profiles << p;
     }

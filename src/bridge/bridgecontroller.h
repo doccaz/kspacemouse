@@ -42,6 +42,9 @@ public:
     /// How the user wants the view to feel; takes effect from the next update.
     void setFeel(const ViewMath::Feel &feel) { m_feel = feel; }
     ViewMath::Feel feel() const { return m_feel; }
+    /// The dead zone and curve applied to the puck before it moves the view (none by default); from the next update.
+    void setResponse(const ViewMath::InputResponse &response) { m_response = response; }
+    ViewMath::InputResponse response() const { return m_response; }
     /// Milliseconds from any steady clock; tests replace it.
     void setClock(std::function<double()> nowMs) { m_clock = std::move(nowMs); }
 
@@ -102,6 +105,7 @@ private:
     int m_transactionId = 0;
     bool m_motionFrame = false; ///< the round trip under way is a motion frame, which will start the gesture
     ViewMath::Feel m_feel;
+    ViewMath::InputResponse m_response;
     std::function<double()> m_clock;
     double m_lastUpdateMs = 0;
     QElapsedTimer m_frameClock;

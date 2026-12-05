@@ -94,6 +94,32 @@ double framesFor(double dtSeconds)
 }
 } // namespace
 
+InputResponse sanitizeResponse(const InputResponse &r)
+{
+    auto fix = [](double v, double lo, double hi, double none) { return std::isfinite(v) ? std::clamp(v, lo, hi) : none; };
+    return InputResponse{fix(r.deadZone, 0.0, maxDeadZone(), 0.0), fix(r.curve, minCurve(), maxCurve(), 1.0)};
+}
+
+Motion applyResponse(const Motion &raw, const InputResponse &response)
+{
+    const double dz = std::isfinite(response.deadZone) && response.deadZone > 0 ? response.deadZone : 0.0;
+    const double c = std::isfinite(response.curve) && response.curve > 0 ? response.curve : 1.0;
+    constexpr double kRefMax = 200.0; // the driver's group maximum in practice
+    auto band = [dz](double v) { return std::abs(v) <= dz ? 0.0 : v - std::copysign(dz, v); };
+    auto group = [&](double &a, double &b, double &d) {
+        a = band(a); b = band(b); d = band(d);
+        if (c == 1.0) return;
+        const double m = std::sqrt(a * a + b * b + d * d);
+        if (m <= 0) return;
+        const double k = std::pow(m / kRefMax, c - 1.0);
+        a *= k; b *= k; d *= k;
+    };
+    Motion r = raw;
+    group(r.x, r.y, r.z);
+    group(r.pitch, r.yaw, r.roll);
+    return r;
+}
+
 Motion shapeMotion(const Motion &raw, const Extents &e, double dtSeconds, const Feel &feel)
 {
     const double f = framesFor(dtSeconds);

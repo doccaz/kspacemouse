@@ -509,6 +509,55 @@ private Q_SLOTS:
         QVERIFY(s.profiles[0].motion.invert); // untouched
     }
 
+    void theWebResponseIsAnOptionalOverridePerProfileThatSavesAndReloads()
+    {
+        seed({prof(QStringLiteral("profile-1"), QStringLiteral("One"))});
+        QVERIFY(m->load());
+        QVERIFY(!m->overrideBridgeDeadZone() && !m->overrideBridgeCurve());
+        m->setOverrideBridgeCurve(true);
+        QVERIFY(m->isDirty());
+        QCOMPARE(m->bridgeCurve(), 1.0); // switched on at "linear", then moved
+        m->setBridgeCurve(1.7);
+        m->setOverrideBridgeDeadZone(true);
+        m->setBridgeDeadZone(12.34);
+        QVERIFY(m->save());
+        ProfileSet s = onDisk();
+        QCOMPARE(*s.profiles[0].bridge.curve, 1.7);
+        QCOMPARE(*s.profiles[0].bridge.deadZone, 12.3); // tidy: one decimal for the dead zone, two for the curve
+        m->setBridgeCurve(1.234);
+        QVERIFY(m->save());
+        QCOMPARE(*onDisk().profiles[0].bridge.curve, 1.23);
+        m->setOverrideBridgeCurve(false);
+        QVERIFY(m->save());
+        s = onDisk();
+        QVERIFY(!s.profiles[0].bridge.curve);
+        QVERIFY(s.profiles[0].bridge.deadZone); // untouched
+        m->setOverrideBridgeCurve(true); // switching back on remembers the last value
+        QCOMPARE(m->bridgeCurve(), 1.23);
+    }
+
+    void theWebResponseIsHeldInItsRangeAndCountsAsAnOverride()
+    {
+        seed({prof(QStringLiteral("profile-1"), QStringLiteral("One"))});
+        QVERIFY(m->load());
+        m->setOverrideBridgeCurve(true);
+        m->setOverrideBridgeDeadZone(true);
+        m->setBridgeCurve(99);
+        m->setBridgeDeadZone(-5);
+        QCOMPARE(m->bridgeCurve(), 3.0);
+        QCOMPARE(m->bridgeDeadZone(), 0.0);
+        m->setBridgeCurve(0.01);
+        m->setBridgeDeadZone(1e6);
+        QCOMPARE(m->bridgeCurve(), 0.5);
+        QCOMPARE(m->bridgeDeadZone(), 100.0);
+        QVERIFY(m->data(m->index(0), ProfilesModel::SummaryRole).toString().contains(QStringLiteral("2"))); // two overrides
+        // and a profile with the override off shows nothing
+        m->setBridgeCurve(1.5);
+        m->setOverrideBridgeCurve(false);
+        m->setBridgeCurve(2.0); // ignored while off
+        QVERIFY(!m->overrideBridgeCurve());
+    }
+
     void sensitivitiesAreStoredAsTidyTwoDecimalNumbers()
     {
         // A spin box divides an integer by 100: 30 / 100 is fine, but 0.1 + 0.2 style noise must not reach the file.

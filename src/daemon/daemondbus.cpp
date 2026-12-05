@@ -112,6 +112,8 @@ void DaemonDBus::setBridgeService(BridgeService *bridge)
                 {QStringLiteral("BridgeButtonBindings"), bridgeButtonBindings()},
                 {QStringLiteral("BridgePanSpeed"), bridgePanSpeed()},
                 {QStringLiteral("BridgeTurnSpeed"), bridgeTurnSpeed()},
+                {QStringLiteral("BridgeDeadZone"), bridgeDeadZone()},
+                {QStringLiteral("BridgeCurve"), bridgeCurve()},
                 {QStringLiteral("BridgeZoomSpeed"), bridgeZoomSpeed()}});
     });
 }
@@ -132,6 +134,10 @@ void DaemonDBus::ResetBridgeAllowed() { if (m_bridge) m_bridge->resetAllowed(); 
 double DaemonDBus::bridgePanSpeed() const { return m_bridge ? m_bridge->feel().pan : 1.0; }
 double DaemonDBus::bridgeTurnSpeed() const { return m_bridge ? m_bridge->feel().turn : 1.0; }
 double DaemonDBus::bridgeZoomSpeed() const { return m_bridge ? m_bridge->feel().zoom : 1.0; }
+double DaemonDBus::bridgeDeadZone() const { return m_bridge ? m_bridge->baseResponse().deadZone : 0.0; }
+double DaemonDBus::bridgeCurve() const { return m_bridge ? m_bridge->baseResponse().curve : 1.0; }
+void DaemonDBus::setBridgeDeadZone(double v) { if (m_bridge) { auto r = m_bridge->baseResponse(); r.deadZone = v; m_bridge->setBaseResponse(r); } }
+void DaemonDBus::setBridgeCurve(double v) { if (m_bridge) { auto r = m_bridge->baseResponse(); r.curve = v; m_bridge->setBaseResponse(r); } }
 void DaemonDBus::setBridgePanSpeed(double v) { if (m_bridge) { auto f = m_bridge->feel(); f.pan = v; m_bridge->setFeel(f); } }
 void DaemonDBus::setBridgeTurnSpeed(double v) { if (m_bridge) { auto f = m_bridge->feel(); f.turn = v; m_bridge->setFeel(f); } }
 void DaemonDBus::setBridgeZoomSpeed(double v) { if (m_bridge) { auto f = m_bridge->feel(); f.zoom = v; m_bridge->setFeel(f); } }

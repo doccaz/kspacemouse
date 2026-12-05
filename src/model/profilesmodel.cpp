@@ -22,7 +22,7 @@ QHash<int, QByteArray> ProfilesModel::roleNames() const
 static int overrideCount(const Profile &p)
 {
     const MotionOverrides &m = p.motion;
-    return int(m.sensitivity.has_value()) + int(m.axisSensitivity.has_value()) + int(m.invert.has_value()) + int(m.swapYZ.has_value()) + p.buttons.size();
+    return int(m.sensitivity.has_value()) + int(m.axisSensitivity.has_value()) + int(m.invert.has_value()) + int(m.swapYZ.has_value()) + int(p.bridge.deadZone.has_value()) + int(p.bridge.curve.has_value()) + p.buttons.size();
 }
 
 QVariant ProfilesModel::data(const QModelIndex &index, int role) const
@@ -205,6 +205,7 @@ void ProfilesModel::removeCurrent()
     endRemoveRows();
     if (m_cur.defaultId == id) m_cur.defaultId.clear();
     m_remembered.remove(id);
+    m_rememberedBridge.remove(id);
     Q_EMIT countChanged();
     if (m_current >= rowCount()) m_current = rowCount() - 1;
     Q_EMIT currentChanged();
@@ -400,6 +401,55 @@ void ProfilesModel::setSwapYZ(bool v)
     Profile *p = cur();
     if (!p || !p->motion.swapYZ || *p->motion.swapYZ == v) return;
     p->motion.swapYZ = v;
+    touch();
+}
+
+static double tidy(double v, double lo, double hi, double places)
+{
+    if (!std::isfinite(v)) v = lo;
+    const double k = std::pow(10.0, places);
+    return std::round(std::clamp(v, lo, hi) * k) / k;
+}
+
+bool ProfilesModel::overrideBridgeDeadZone() const { return cur() && cur()->bridge.deadZone.has_value(); }
+void ProfilesModel::setOverrideBridgeDeadZone(bool on)
+{
+    Profile *p = cur();
+    if (!p || p->bridge.deadZone.has_value() == on) return;
+    BridgeOverrides &mem = m_rememberedBridge[p->id];
+    if (on) p->bridge.deadZone = mem.deadZone.value_or(0.0);
+    else { mem.deadZone = p->bridge.deadZone; p->bridge.deadZone.reset(); }
+    touch();
+}
+double ProfilesModel::bridgeDeadZone() const { return cur() ? cur()->bridge.deadZone.value_or(0.0) : 0.0; }
+void ProfilesModel::setBridgeDeadZone(double v)
+{
+    Profile *p = cur();
+    if (!p || !p->bridge.deadZone) return;
+    const double t = tidy(v, 0, 100, 1);
+    if (*p->bridge.deadZone == t) return;
+    p->bridge.deadZone = t;
+    touch();
+}
+
+bool ProfilesModel::overrideBridgeCurve() const { return cur() && cur()->bridge.curve.has_value(); }
+void ProfilesModel::setOverrideBridgeCurve(bool on)
+{
+    Profile *p = cur();
+    if (!p || p->bridge.curve.has_value() == on) return;
+    BridgeOverrides &mem = m_rememberedBridge[p->id];
+    if (on) p->bridge.curve = mem.curve.value_or(1.0);
+    else { mem.curve = p->bridge.curve; p->bridge.curve.reset(); }
+    touch();
+}
+double ProfilesModel::bridgeCurve() const { return cur() ? cur()->bridge.curve.value_or(1.0) : 1.0; }
+void ProfilesModel::setBridgeCurve(double v)
+{
+    Profile *p = cur();
+    if (!p || !p->bridge.curve) return;
+    const double t = tidy(v, 0.5, 3.0, 2);
+    if (*p->bridge.curve == t) return;
+    p->bridge.curve = t;
     touch();
 }
 

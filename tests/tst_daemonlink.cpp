@@ -325,6 +325,21 @@ private Q_SLOTS:
         QCOMPARE(bridge->feel().turn, 2.5);
     }
 
+    void theResponseCanBeReadAndSetFromTheKcm()
+    {
+        auto bridge = attachBridge();
+        startDaemon();
+        link->start();
+        QTRY_VERIFY(link->bridgeAvailable());
+        QCOMPARE(link->bridgeDeadZone(), 0.0);
+        QCOMPARE(link->bridgeCurve(), 1.0);
+        link->setBridgeDeadZone(14);
+        link->setBridgeCurve(1.7);
+        QTRY_COMPARE(link->bridgeDeadZone(), 14.0);
+        QTRY_COMPARE(link->bridgeCurve(), 1.7);
+        QCOMPARE(bridge->baseResponse().curve, 1.7);
+    }
+
     void buttonBindingsAndCommandListsReachTheKcm()
     {
         auto bridge = attachBridge();

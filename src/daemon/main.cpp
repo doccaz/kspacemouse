@@ -92,6 +92,7 @@ int main(int argc, char **argv)
     dbus.setProfileApplier(&applier);
     BridgeService bridge(&core); // off unless the user turned it on; see the KCM's Bridge page
     dbus.setBridgeService(&bridge);
+    bridge.followProfiles(&engine); // a profile may have its own dead zone and curve for the web
     // What the buttons do on the desktop. The virtual input device is only created the first time an action fires.
     UInputSender inputSender;
     ActionEngine actions(&core, &inputSender);

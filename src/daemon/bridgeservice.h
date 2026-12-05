@@ -3,12 +3,15 @@
 #pragma once
 #include "bridgeserver.h"
 #include "daemoncore.h"
+#include "profile.h"
+#include "profileengine.h"
 
 #include <QHostAddress>
 #include <QObject>
 #include <QStringList>
 #include <QTimer>
 #include <memory>
+#include <optional>
 
 /// The daemon's web bridge: off until the user turns it on, remembered in a small settings file, restarted if the
 /// port is busy, and fed by the puck. All the rules about who may connect live here; the server just applies them.
@@ -77,6 +80,17 @@ public:
 
     ViewMath::Feel feel() const { return m_feel; }
     void setFeel(const ViewMath::Feel &feel);
+    /// The dead zone and curve the user chose for web CAD (saved), and what applies right now: the active profile's
+    /// own values while it has some, else the saved ones.
+    ViewMath::InputResponse baseResponse() const { return m_response; }
+    ViewMath::InputResponse response() const;
+    void setBaseResponse(const ViewMath::InputResponse &r);
+    /// A profile's own dead zone and/or curve (each optional); the other half stays the saved one. Not saved.
+    void setResponseOverride(std::optional<double> deadZone, std::optional<double> curve);
+    /// Take the overrides from the focused profile (null: none).
+    void setActiveProfile(const Profile *profile);
+    /// Keep the override in step with the focused profile (and with edits saved to it).
+    void followProfiles(ProfileEngine *engine);
 
 Q_SIGNALS:
     void changed();
@@ -101,6 +115,8 @@ private:
     quint16 m_port = 8181;
     QStringList m_origins, m_clients;
     ViewMath::Feel m_feel;
+    ViewMath::InputResponse m_response;
+    std::optional<double> m_dzOverride, m_curveOverride;
     ButtonBindings m_buttons;
     QJsonObject m_commandCache;
     QStringList m_seeded; ///< applications whose suggested buttons were already considered, so clearing them is final
