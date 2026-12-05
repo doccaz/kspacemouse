@@ -107,6 +107,10 @@ add_executable(tst_action tst_action.cpp)
 target_link_libraries(tst_action PRIVATE kspacemouse_actions Qt6::Test)
 add_test(NAME tst_action COMMAND tst_action)
 
+add_executable(tst_radialgeometry tst_radialgeometry.cpp)
+target_link_libraries(tst_radialgeometry PRIVATE kspacemouse_actions Qt6::Test)
+add_test(NAME tst_radialgeometry COMMAND tst_radialgeometry)
+
 add_executable(tst_actionengine tst_actionengine.cpp)
 target_link_libraries(tst_actionengine PRIVATE fakespnavserver kspacemouse_daemoncore kspacemouse_actions Qt6::Test)
 add_test(NAME tst_actionengine COMMAND tst_actionengine)
