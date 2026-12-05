@@ -1,0 +1,22 @@
+# SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
+# SPDX-License-Identifier: CC0-1.0
+# Re-runs the OBS source service when a version tag is pushed, so the Build
+# Service builds that release. The OBS_TOKEN secret is a "runservice" token
+# limited to home:emendonca:kspacemouse/kspacemouse.
+name: OBS
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+permissions: {}
+jobs:
+  trigger:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger the OBS source service
+        env:
+          OBS_TOKEN: ${{ secrets.OBS_TOKEN }}
+        run: |
+          curl --fail-with-body -sS -X POST \
+            -H "Authorization: Token ${OBS_TOKEN}" \
+            "https://api.opensuse.org/trigger/runservice?project=home:emendonca:kspacemouse&package=kspacemouse"
