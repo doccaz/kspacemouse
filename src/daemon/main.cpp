@@ -44,7 +44,7 @@ static void updateTray(KStatusNotifierItem *tray, QAction *status, QAction *prof
     const Profile *p = engine.activeProfile();
     profile->setVisible(p != nullptr);
     if (p) profile->setText(i18n("Profile: %1", p->name.isEmpty() ? p->id : p->name));
-    tray->setToolTip(QStringLiteral("input-mouse"), i18n("KSpaceMouse"), text);
+    tray->setToolTip(QStringLiteral("kspacemouse"), i18n("KSpaceMouse"), text);
     const bool active = core.isConnected() && core.hasDevice() && !core.isPaused();
     tray->setStatus(active ? KStatusNotifierItem::Active : KStatusNotifierItem::Passive);
 }
@@ -111,7 +111,7 @@ int main(int argc, char **argv)
     KStatusNotifierItem tray(QStringLiteral("kspacemouse"));
     tray.setCategory(KStatusNotifierItem::Hardware);
     tray.setTitle(i18n("KSpaceMouse"));
-    tray.setIconByName(QStringLiteral("input-mouse"));
+    tray.setIconByName(QStringLiteral("kspacemouse"));
     tray.setStandardActionsEnabled(false);
 
     auto *menu = new QMenu;
@@ -160,7 +160,7 @@ int main(int argc, char **argv)
             n->setComponentName(QStringLiteral("kspacemouse"));
             n->setTitle(i18n("3D mouse"));
             n->setText(hadDevice ? i18n("%1 connected", core.deviceName()) : i18n("3D mouse disconnected"));
-            n->setIconName(QStringLiteral("input-mouse"));
+            n->setIconName(QStringLiteral("kspacemouse"));
             n->sendEvent();
         }
     };

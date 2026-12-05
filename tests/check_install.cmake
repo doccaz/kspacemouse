@@ -47,6 +47,7 @@ expect_file("${root}/share/applications/org.kde.kspacemouse.desktop" "the daemon
 expect_file("${root}/share/applications/kcm_kspacemouse.desktop" "the module's desktop file")
 expect_file("${root}/share/knotifications6/kspacemouse.notifyrc" "the notification definitions")
 expect_file("${root}/lib/udev/rules.d/70-kspacemouse-uinput.rules" "the udev rule for /dev/uinput")
+expect_file("${root}/share/icons/hicolor/scalable/apps/kspacemouse.svg" "the application icon")
 file(GLOB_RECURSE plugin "${root}/kcm_kspacemouse.so")
 if(NOT plugin)
     set(problems "${problems}\n  missing: the System Settings module plugin")

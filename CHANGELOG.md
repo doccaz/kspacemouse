@@ -5,6 +5,9 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- **An application icon** (a SpaceMouse puck on its base with the blue LED ring), installed as `kspacemouse` in the hicolor theme and used by the tray, the notifications, the desktop file, the System Settings module and the AppStream metadata, which used to borrow `input-mouse`.
+
 ## [0.5.1] - 2026-12-04
 
 ### Added

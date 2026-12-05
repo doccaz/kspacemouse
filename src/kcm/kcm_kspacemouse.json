@@ -2,7 +2,7 @@
     "KPlugin": {
         "Authors": [ { "Name": "KSpaceMouse contributors" } ],
         "Description": "Configure your SpaceMouse / 3Dconnexion device",
-        "Icon": "input-mouse",
+        "Icon": "kspacemouse",
         "License": "GPL-2.0-only",
         "Name": "3D Mouse",
         "Version": "0.5.1",

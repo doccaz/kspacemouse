@@ -109,6 +109,7 @@ appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/org.kde.kspacemo
 %{_prefix}/lib/udev/rules.d/70-kspacemouse-uinput.rules
 %{_datadir}/applications/org.kde.kspacemouse.desktop
 %{_datadir}/applications/kcm_kspacemouse.desktop
+%{_datadir}/icons/hicolor/scalable/apps/kspacemouse.svg
 %{_datadir}/knotifications6/kspacemouse.notifyrc
 %{_datadir}/kspacemouse/
 %{_datadir}/metainfo/org.kde.kspacemouse.metainfo.xml

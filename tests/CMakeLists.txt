@@ -130,3 +130,6 @@ endif()
 # Install into a scratch directory, check the layout and the systemd unit, then uninstall again.
 add_test(NAME install_layout COMMAND ${CMAKE_COMMAND} -DBUILD_DIR=${CMAKE_BINARY_DIR} -DSTAGE=${CMAKE_BINARY_DIR}/stage-test
          -DPREFIX=${CMAKE_INSTALL_PREFIX} -P ${CMAKE_CURRENT_SOURCE_DIR}/check_install.cmake)
+
+# Every packaging file must carry the project version, and packaging/debian.tar.xz must match packaging/debian/.
+add_test(NAME packaging_consistency COMMAND sh ${CMAKE_SOURCE_DIR}/packaging/check-consistency.sh ${CMAKE_SOURCE_DIR})

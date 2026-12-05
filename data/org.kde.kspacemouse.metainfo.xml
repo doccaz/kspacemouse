@@ -19,6 +19,7 @@ SPDX-License-Identifier: CC0-1.0
       <li>A bridge so browser CAD such as Onshape can use the device</li>
     </ul>
   </description>
+  <icon type="stock">kspacemouse</icon>
   <url type="homepage">https://github.com/doccaz/kspacemouse</url>
   <url type="bugtracker">https://github.com/doccaz/kspacemouse/issues</url>
   <categories><category>Settings</category><category>HardwareSettings</category></categories>
