@@ -98,7 +98,8 @@ Item {
         color: pal.highlightedText
         border.width: 2
         border.color: pal.highlight
-        x: root.width / 2 + root.px * root.radius - width / 2
-        y: root.height / 2 - root.py * root.radius - height / 2
+        // full deflection puts the dot's edge on the rim, not its centre (it would stick out of the menu)
+        x: root.width / 2 + root.px * (root.radius - width / 2) - width / 2
+        y: root.height / 2 - root.py * (root.radius - height / 2) - height / 2
     }
 }

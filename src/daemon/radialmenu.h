@@ -25,9 +25,9 @@ public:
         int xAxis = 0, yAxis = 2;
         int xSign = 1, ySign = 1;
         /// Raw units at full deflection, per axis. Measured on a SpaceMouse Wireless (hard pushes, 10 per direction):
-        /// right 395, left 420, away 458, toward 450 at most, so sideways is the weaker axis. The scale is a little under the
-        /// strongest push; anything past it is clamped to the rim.
-        double xFullScale = 400.0, yFullScale = 440.0;
+        /// right 395, left 420, away 458, toward 450 at most, so sideways is the weaker axis. The scale is about 90% of a firm push,
+        /// so reaching the rim does not take your hardest shove; anything past it is clamped to the rim.
+        double xFullScale = 360.0, yFullScale = 400.0;
     };
 
     RadialMenu(DaemonCore *core, ProfileApplier *applier, QObject *parent = nullptr);

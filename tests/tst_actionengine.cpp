@@ -95,8 +95,8 @@ class TstActionEngine : public QObject
     void pushPuck(double degrees, double fraction)
     {
         const double r = degrees * M_PI / 180.0;
-        server.sendRawAxis(0, int(std::lround(400 * fraction * std::sin(r))));
-        server.sendRawAxis(2, int(std::lround(440 * fraction * std::cos(r))));
+        server.sendRawAxis(0, int(std::lround(360 * fraction * std::sin(r))));
+        server.sendRawAxis(2, int(std::lround(400 * fraction * std::cos(r))));
     }
 
     void connectCore()
