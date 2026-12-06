@@ -64,5 +64,5 @@ void RadialMenu::onRawAxis(int idx, int value)
     const Radial::Result r = m_selector.update(x, y);
     Q_EMIT pointerMoved(x, y);
     if (r.active != before) Q_EMIT activeChanged(r.active);
-    if (r.picked) pick(r.active);
+    if (r.picked && m_flick) pick(r.active);
 }

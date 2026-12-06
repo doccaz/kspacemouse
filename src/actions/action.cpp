@@ -180,7 +180,7 @@ bool RadialSlot::operator==(const RadialSlot &o) const
 bool Action::operator==(const Action &o) const
 {
     return type == o.type && keys == o.keys && mouseButton == o.mouseButton && hold == o.hold && scrollDirection == o.scrollDirection
-        && notches == o.notches && program == o.program && args == o.args && steps == o.steps && slots == o.slots;
+        && notches == o.notches && program == o.program && args == o.args && steps == o.steps && slots == o.slots && flick == o.flick;
 }
 
 QStringList Action::radialLabels() const
@@ -284,6 +284,7 @@ QJsonObject Action::toJson() const
             list.append(so);
         }
         o.insert(QStringLiteral("slots"), list);
+        if (flick) o.insert(QStringLiteral("flick"), true);
         break;
     }
     }
@@ -337,6 +338,10 @@ std::optional<Action> Action::fromJson(const QJsonObject &json)
         }
     } else if (type == QLatin1String("radial")) {
         a.type = Radial;
+        if (json.contains(QStringLiteral("flick"))) {
+            if (!json.value(QStringLiteral("flick")).isBool()) return std::nullopt;
+            a.flick = json.value(QStringLiteral("flick")).toBool();
+        }
         if (!json.value(QStringLiteral("slots")).isArray()) return std::nullopt;
         const QJsonArray list = json.value(QStringLiteral("slots")).toArray();
         if (list.size() > maxSlots()) return std::nullopt;

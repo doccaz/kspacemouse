@@ -38,6 +38,9 @@ public:
         m_labels = labels;
     }
     QStringList labels() const { return m_labels; }
+    /// Whether pushing out to the rim picks the lit slice (the menu's own default; the action engine turns it off unless the action asks).
+    void setFlick(bool on) { m_flick = on; }
+    bool flick() const { return m_flick; }
     /// How long a menu may stay open without a decision; then it cancels itself.
     void setTimeout(int ms) { m_timeoutMs = ms; }
 
@@ -71,5 +74,6 @@ private:
     Axes m_axes;
     std::array<int, 6> m_raw{};
     int m_timeoutMs = 15000;
+    bool m_flick = true;
     bool m_open = false;
 };

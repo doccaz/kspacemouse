@@ -164,6 +164,7 @@ void ActionEngine::openRadial(const Action &action, int button)
     m_radialAction = action;
     m_radialButton = button;
     m_radial->setLayout(action.radialSlotCount(), action.radialLabels());
+    m_radial->setFlick(action.flick);
     m_radial->open();
 }
 

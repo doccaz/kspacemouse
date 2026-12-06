@@ -444,6 +444,23 @@ private Q_SLOTS:
         QVERIFY(back->slots.at(2).action->type == Action::Run);
     }
 
+    void radialFlickIsOffByDefaultAndRoundTrips()
+    {
+        auto parse = [](const QByteArray &json) { return Action::fromJson(QJsonDocument::fromJson(json).object()); };
+        const auto plain = parse(R"({"type":"radial","slots":[{"action":{"type":"keys","keys":["a"]}}]})");
+        QVERIFY(plain);
+        QVERIFY(!plain->flick);
+        QVERIFY(!plain->toJson().contains(QStringLiteral("flick")));
+        const auto on = parse(R"({"type":"radial","flick":true,"slots":[{"action":{"type":"keys","keys":["a"]}}]})");
+        QVERIFY(on);
+        QVERIFY(on->flick);
+        QVERIFY(!(*on == *plain));
+        const auto back = Action::fromJson(on->toJson());
+        QVERIFY(back);
+        QVERIFY(back->flick);
+        QVERIFY(!parse(R"({"type":"radial","flick":"yes","slots":[{"action":{"type":"keys","keys":["a"]}}]})"));
+    }
+
     void radialJsonKeepsWhatIsValidAndRejectsTheRest()
     {
         auto parse = [](const QByteArray &json) { return Action::fromJson(QJsonDocument::fromJson(json).object()); };

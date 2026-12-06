@@ -69,6 +69,8 @@ struct Action {
     /// Radial: the slices, clockwise from North (one to eight). Each holds an ordinary action that runs as a tap, never
     /// another menu. The button opens the menu; the puck picks.
     std::vector<RadialSlot> slots;
+    /// Radial: whether shoving the puck out to its limit picks the lit slice (off by default; otherwise a second tap picks).
+    bool flick = false;
 
     bool isValid() const;
     /// Radial: how many slices the menu is drawn with, 4 for up to four slots and 8 beyond that.

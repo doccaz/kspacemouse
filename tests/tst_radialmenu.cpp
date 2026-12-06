@@ -125,6 +125,22 @@ private Q_SLOTS:
         QTRY_COMPARE(server.config.sens, 1.25f);
     }
 
+    void withFlickOffTheRimPicksNothing()
+    {
+        menu->setFlick(false);
+        menu->open();
+        QTRY_COMPARE(server.config.sens, 0.0f);
+        QSignalSpy picked(menu, &RadialMenu::picked);
+        push(180, 0.5);
+        QTRY_COMPARE(menu->active(), 4);
+        push(180, 1.0);
+        QTest::qWait(100);
+        QCOMPARE(picked.count(), 0);
+        QVERIFY(menu->isOpen());
+        menu->toggle(); // a tap still picks
+        QCOMPARE(picked.count(), 1);
+    }
+
     void theSecondTapPicksTheHighlightedSliceOrCancels()
     {
         menu->open();

@@ -195,11 +195,33 @@ private Q_SLOTS:
         QTRY_COMPARE(server.config.sens, 1.0f);
     }
 
-    void aFlickPicksWithoutAnotherPress()
+    void pushingToTheRimDoesNothingUnlessTheMenuAsksForIt()
     {
         connectCore();
         engine->setRadialMenu(menu);
         QVERIFY(engine->setAction(3, radialOf({{QStringLiteral("N"), keys({KEY_A})}, {QStringLiteral("E"), keys({KEY_B})}})));
+        press(3);
+        QTRY_COMPARE(server.config.sens, 0.0f);
+        pushPuck(0, 0.5);
+        QTRY_COMPARE(menu->active(), 0);
+        pushPuck(0, 1.0); // all the way out: still open, still lit, nothing sent
+        QTest::qWait(100);
+        QVERIFY(menu->isOpen());
+        QCOMPARE(menu->active(), 0);
+        QVERIFY(sender.events.empty());
+        release(3);
+        press(3); // the second tap picks
+        QVERIFY(!menu->isOpen());
+        QCOMPARE(sender.events, (Events{{KEY_A, true}, {KEY_A, false}}));
+    }
+
+    void aFlickPicksWithoutAnotherPressWhenTheMenuAsksForIt()
+    {
+        connectCore();
+        engine->setRadialMenu(menu);
+        Action radial = radialOf({{QStringLiteral("N"), keys({KEY_A})}, {QStringLiteral("E"), keys({KEY_B})}});
+        radial.flick = true;
+        QVERIFY(engine->setAction(3, radial));
         press(3);
         QTRY_COMPARE(server.config.sens, 0.0f);
         pushPuck(0, 0.5);
