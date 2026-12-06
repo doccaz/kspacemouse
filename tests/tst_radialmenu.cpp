@@ -29,8 +29,8 @@ class TstRadialMenu : public QObject
     void push(double degrees, double fraction)
     {
         const double a = degrees * M_PI / 180.0;
-        const int right = int(std::lround(450 * fraction * std::sin(a)));
-        const int away = int(std::lround(450 * fraction * std::cos(a)));
+        const int right = int(std::lround(400 * fraction * std::sin(a)));
+        const int away = int(std::lround(440 * fraction * std::cos(a)));
         server.sendRawAxis(0, right);
         server.sendRawAxis(2, away); // measured on a real device: pushing away is positive on raw axis 2
     }
@@ -127,16 +127,16 @@ private Q_SLOTS:
 
     void aHardPushOfTheRealDeviceReadsAsFullDeflection()
     {
-        // measured on a SpaceMouse Wireless: hard pushes reach 400-475 raw; 450 is "all the way"
+        // measured on a SpaceMouse Wireless: sideways reaches about 400 raw and away/toward about 440 ("all the way")
         menu->setFlick(false); // so the menu stays open at the rim
         menu->open();
         QTRY_COMPARE(server.config.sens, 0.0f);
         QSignalSpy moved(menu, &RadialMenu::pointerMoved);
-        server.sendRawAxis(2, 450);
+        server.sendRawAxis(2, 440);
         QTRY_VERIFY(!moved.isEmpty());
         QCOMPARE(moved.last().at(1).toDouble(), 1.0);
         server.sendRawAxis(2, 0);
-        server.sendRawAxis(0, -225);
+        server.sendRawAxis(0, -200);
         QTRY_COMPARE(moved.last().at(0).toDouble(), -0.5);
     }
 
@@ -149,14 +149,15 @@ private Q_SLOTS:
         server.sendRawAxis(2, 600);
         QTRY_VERIFY(!moved.isEmpty());
         QCOMPARE(moved.last().at(1).toDouble(), 1.0); // not 1.33
-        server.sendRawAxis(0, 600);
-        QTRY_VERIFY(moved.size() >= 2);
+        server.sendRawAxis(0, 800); // 2.0 sideways; y is 600/440 = 1.36, so clamp before comparing
+        server.sendRawAxis(2, 880); // 2.0 away: now equal
+        QTRY_VERIFY(moved.size() >= 3);
         const double x = moved.last().at(0).toDouble(), y = moved.last().at(1).toDouble();
         QVERIFY(qAbs(std::hypot(x, y) - 1.0) < 1e-9);
         QVERIFY(qAbs(x - y) < 1e-9); // equal pushes: 45 degrees
         server.sendRawAxis(0, 0); // back inside the disc: no scaling
         server.sendRawAxis(2, 100);
-        QTRY_COMPARE(moved.last().at(1).toDouble(), 100.0 / 450.0);
+        QTRY_COMPARE(moved.last().at(1).toDouble(), 100.0 / 440.0);
         QCOMPARE(moved.last().at(0).toDouble(), 0.0);
     }
 

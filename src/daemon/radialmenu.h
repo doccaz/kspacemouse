@@ -24,7 +24,10 @@ public:
     struct Axes {
         int xAxis = 0, yAxis = 2;
         int xSign = 1, ySign = 1;
-        double fullScale = 450.0; ///< raw units at full deflection (measured: a SpaceMouse Wireless pushed hard reads 400-475, not the nominal 350)
+        /// Raw units at full deflection, per axis. Measured on a SpaceMouse Wireless (hard pushes, 10 per direction):
+        /// right 395, left 420, away 458, toward 450 at most, so sideways is the weaker axis. The scale is a little under the
+        /// strongest push; anything past it is clamped to the rim.
+        double xFullScale = 400.0, yFullScale = 440.0;
     };
 
     RadialMenu(DaemonCore *core, ProfileApplier *applier, QObject *parent = nullptr);
