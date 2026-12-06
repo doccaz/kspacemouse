@@ -28,12 +28,12 @@
 On Linux the SpaceMouse story is three separate pieces: a driver daemon (`spacenavd`), a plain Qt configuration tool
 (`spnavcfg`) and a Python bridge for browser CAD. None of them feels like part of the desktop. kspacemouse aims at the
 experience of the Windows 3Dconnexion driver, but done the Plasma way: a page in System Settings, a tray icon,
-settings that follow the application you are working in, and later radial menus, macros and a built-in Onshape bridge.
+settings that follow the application you are working in, radial menus, macros and a built-in Onshape bridge.
 
-> **Status: early (0.4).** The settings module, the daemon, per-application profiles, button actions and macros, and the
-> Onshape bridge work, and are tested on real hardware (a SpaceMouse Wireless over Bluetooth). Packages for several
-> distributions build on the openSUSE Build Service (see [Installing](#installing-from-the-build-service)). A radial
-> (pie) menu opened by a button is new and still being tuned; see the [roadmap](#roadmap).
+> **Status: early (0.6).** The settings module, the daemon, per-application profiles, button actions and macros, the
+> radial (pie) menu and the Onshape bridge work, and are tested on real hardware (a SpaceMouse Wireless over
+> Bluetooth). Packages for several distributions build on the openSUSE Build Service (see
+> [Installing](#installing-from-the-build-service)); see the [roadmap](#roadmap) for what is next.
 
 ## What works today
 
@@ -307,7 +307,7 @@ QT_PLUGIN_PATH=$PWD/build/bin kcmshell6 kcm_kspacemouse         # the module, st
 - [x] Per-application profiles with live motion overrides
 - [x] Action engine and macros: key combinations, clicks, scrolling, commands, macros, per-profile button actions
 - [x] Profile templates for Blender and the common slicers
-- [x] Radial menu driven by the puck (pie overlay, editor in the Actions and Profiles tabs; thresholds still being tuned)
+- [x] Radial menu driven by the puck (pie overlay, editor in the Actions and Profiles tabs, tuned on a real device)
 - [x] Built-in web bridge for Onshape and other browser CAD (replacing the Python bridge and its userscript): works in Onshape and the DRIFT//LOCK game, off by default
 - [x] Install target, systemd user service, uninstall, CI
 - [x] udev rule for the action engine; packages on the openSUSE Build Service (openSUSE, Fedora, Debian, Ubuntu, Arch)
