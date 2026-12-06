@@ -141,3 +141,8 @@ add_test(NAME install_layout COMMAND ${CMAKE_COMMAND} -DBUILD_DIR=${CMAKE_BINARY
 
 # Every packaging file must carry the project version, and packaging/debian.tar.xz must match packaging/debian/.
 add_test(NAME packaging_consistency COMMAND sh ${CMAKE_SOURCE_DIR}/packaging/check-consistency.sh ${CMAKE_SOURCE_DIR})
+
+add_executable(tst_radialoverlay tst_radialoverlay.cpp)
+target_link_libraries(tst_radialoverlay PRIVATE fakespnavserver kspacemouse_overlay Qt6::Test Qt6::Gui)
+add_test(NAME tst_radialoverlay COMMAND tst_radialoverlay)
+set_tests_properties(tst_radialoverlay PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")

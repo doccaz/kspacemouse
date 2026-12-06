@@ -7,6 +7,7 @@
 #include "kwintracker.h"
 #include "profileapplier.h"
 #include "profileengine.h"
+#include "radialoverlay.h"
 #include "uinputsender.h"
 
 #include <QEventLoop>
@@ -98,8 +99,9 @@ int main(int argc, char **argv)
     ActionEngine actions(&core, &inputSender);
     actions.setBridgeOwnsButtons([&bridge] { return bridge.activeClientCount() > 0; }); // a page we are driving gets the buttons
     dbus.setActionEngine(&actions);
-    RadialMenu radial(&core, &applier); // what a "radial menu" button opens; the overlay that draws it comes later
+    RadialMenu radial(&core, &applier); // what a "radial menu" button opens
     actions.setRadialMenu(&radial);
+    RadialOverlay radialOverlay(&radial); // its picture: hidden until the menu opens
     actions.setProfileButtons([&engine]() -> const ButtonOverrides * {
         const Profile *p = engine.activeProfile();
         return p ? &p->buttons : nullptr;

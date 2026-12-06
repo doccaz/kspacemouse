@@ -67,6 +67,7 @@ BuildRequires:  cmake(KF6DBusAddons)
 BuildRequires:  cmake(KF6I18n)
 BuildRequires:  cmake(KF6Notifications)
 BuildRequires:  cmake(KF6StatusNotifierItem)
+BuildRequires:  cmake(LayerShellQt)
 BuildRequires:  cmake(KF6KCMUtils)
 BuildRequires:  cmake(KF6Kirigami)
 # The device is driven by spacenavd; kspacemouse talks to its socket.

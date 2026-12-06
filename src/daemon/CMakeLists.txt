@@ -12,7 +12,7 @@ find_package(KF6 ${KF_MIN_VERSION} REQUIRED COMPONENTS CoreAddons DBusAddons I18
 add_executable(kspacemouse-daemon main.cpp)
 target_compile_definitions(kspacemouse-daemon PRIVATE KSPACEMOUSE_VERSION="${PROJECT_VERSION}"
     KSPACEMOUSE_DEV_SCRIPT="${CMAKE_SOURCE_DIR}/data/kspacemouse-tracker.js")
-target_link_libraries(kspacemouse-daemon PRIVATE kspacemouse_daemoncore Qt6::Widgets
+target_link_libraries(kspacemouse-daemon PRIVATE kspacemouse_daemoncore kspacemouse_overlay Qt6::Widgets
     KF6::CoreAddons KF6::DBusAddons KF6::I18n KF6::Notifications KF6::StatusNotifierItem)
 
 install(TARGETS kspacemouse-daemon ${KDE_INSTALL_TARGETS_DEFAULT_ARGS})
