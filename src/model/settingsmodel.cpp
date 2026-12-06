@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 #include "settingsmodel.h"
+#include "deviceinfo.h"
 
 #include <QTimer>
 #include <xkbcommon/xkbcommon.h>
@@ -309,3 +310,6 @@ void SettingsModel::resetToDefaults()
         });
     });
 }
+
+QString SettingsModel::usbId() const { return DeviceInfo::usbIdText(quint16(m_core->usbVendor()), quint16(m_core->usbProduct())); }
+QString SettingsModel::modelName() const { return DeviceInfo::modelName(quint16(m_core->usbVendor()), quint16(m_core->usbProduct())); }

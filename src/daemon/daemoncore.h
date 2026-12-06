@@ -17,6 +17,7 @@ public:
     explicit DaemonCore(QObject *parent = nullptr);
 
     void setSocketPath(const QString &path) { m_path = path; }
+    void setSysInputRoot(const QString &path) { m_sysInputRoot = path; } ///< where the kernel's input class lives (tests point it elsewhere)
     void setReconnectInterval(int ms) { m_retry.setInterval(ms); }
     void start();
     void stop();
@@ -27,6 +28,9 @@ public:
     QString deviceName() const { return m_name; }
     QString devicePath() const { return m_devPath; }
     int numAxes() const { return m_axes; }
+    int usbVendor() const { return m_usbVendor; }   ///< 0 when spacenavd cannot say (not a USB device)
+    int usbProduct() const { return m_usbProduct; }
+    QString hidVersion() const { return m_hidVersion; } ///< the kernel's, e.g. "0111"; empty when unknown
     int numButtons() const { return m_buttons; }
     bool isPaused() const { return m_paused; }
     void setPaused(bool paused);
@@ -52,7 +56,9 @@ private:
     SpnavConfig m_config{&m_client};
     QTimer m_retry;
     QString m_path;
-    QString m_name, m_devPath;
+    QString m_name, m_devPath, m_hidVersion;
+    QString m_sysInputRoot = QStringLiteral("/sys/class/input");
+    int m_usbVendor = 0, m_usbProduct = 0;
     int m_axes = 0, m_buttons = 0;
     int m_refreshGen = 0;
     bool m_started = false, m_connected = false, m_hasDevice = false, m_paused = false;

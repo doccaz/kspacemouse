@@ -4,6 +4,9 @@
 #include "fakespnavserver.h"
 
 #include <QSignalSpy>
+#include <QDir>
+#include <QFile>
+#include <QTemporaryDir>
 #include <QTest>
 
 using namespace Spnav;
@@ -42,6 +45,41 @@ private Q_SLOTS:
         QCOMPARE(core->numButtons(), 15);
         QTRY_COMPARE(core->devicePath(), QStringLiteral("/dev/input/event31"));
         QVERIFY(spy.count() >= 1);
+    }
+
+    void readsTheUsbIdAndTheKernelsHidVersion()
+    {
+        QTemporaryDir sys;
+        QVERIFY(QDir().mkpath(sys.filePath(QStringLiteral("event31/device/id"))));
+        QFile v(sys.filePath(QStringLiteral("event31/device/id/version")));
+        QVERIFY(v.open(QIODevice::WriteOnly));
+        v.write("0111\n");
+        v.close();
+        server.config.usbVendor = 0x256f;
+        server.config.usbProduct = 0xc63a;
+        core->setSysInputRoot(sys.path());
+        core->start();
+        QTRY_VERIFY(core->hasDevice());
+        QCOMPARE(core->usbVendor(), 0x256f);
+        QCOMPARE(core->usbProduct(), 0xc63a);
+        QCOMPARE(core->hidVersion(), QStringLiteral("0111"));
+        // unplugged: nothing stale is left
+        server.config.failReq = DevName;
+        core->reconnect();
+        QTRY_VERIFY(!core->hasDevice());
+        QCOMPARE(core->usbVendor(), 0);
+        QCOMPARE(core->hidVersion(), QString());
+    }
+
+    void aDeviceWithoutAUsbIdOrSysfsEntryStillWorks()
+    {
+        QTemporaryDir sys; // no event31 inside
+        core->setSysInputRoot(sys.path());
+        core->start();
+        QTRY_VERIFY(core->hasDevice());
+        QCOMPARE(core->usbVendor(), 0);
+        QCOMPARE(core->usbProduct(), 0);
+        QCOMPARE(core->hidVersion(), QString());
     }
 
     void missingDevicePathDoesNotHideTheDevice()

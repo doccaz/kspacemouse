@@ -568,6 +568,19 @@ KCM.SimpleKCM {
                         columnSpacing: Kirigami.Units.largeSpacing
                         QQC2.Label { text: i18n("Name:"); font.bold: true }
                         QQC2.Label { objectName: "deviceNameLabel"; text: root.model.hasDevice ? root.model.deviceName : i18n("(none)") }
+                        QQC2.Label { text: i18n("Model:"); font.bold: true; visible: root.model.modelName !== "" }
+                        QQC2.Label { objectName: "deviceModelLabel"; text: root.model.modelName; visible: root.model.modelName !== "" }
+                        QQC2.Label { text: i18n("USB id:"); font.bold: true; visible: root.model.usbId !== "" }
+                        QQC2.Label { objectName: "deviceUsbIdLabel"; text: root.model.usbId; visible: root.model.usbId !== "" }
+                        QQC2.Label { text: i18n("HID version:"); font.bold: true; visible: root.model.hidVersion !== "" }
+                        QQC2.Label {
+                            objectName: "deviceHidVersionLabel"
+                            text: root.model.hidVersion
+                            visible: root.model.hidVersion !== ""
+                            QQC2.ToolTip.visible: hidHover.hovered
+                            QQC2.ToolTip.text: i18n("The version the kernel reports for the device. It is the closest thing to a firmware number, but it is not guaranteed to be one.")
+                            HoverHandler { id: hidHover }
+                        }
                         QQC2.Label { text: i18n("Path:"); font.bold: true }
                         QQC2.Label { objectName: "devicePathLabel"; text: root.model.devicePath !== "" ? root.model.devicePath : i18n("(unknown)") }
                         QQC2.Label { text: i18n("Axes:"); font.bold: true }

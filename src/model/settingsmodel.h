@@ -22,6 +22,9 @@ class SettingsModel : public QObject
     Q_PROPERTY(int numButtons READ numButtons NOTIFY deviceChanged)
     Q_PROPERTY(int numAxes READ numAxes NOTIFY deviceChanged)
     Q_PROPERTY(QString devicePath READ devicePath NOTIFY deviceChanged)
+    Q_PROPERTY(QString usbId READ usbId NOTIFY deviceChanged)         ///< "256f:c63a"; empty when unknown
+    Q_PROPERTY(QString modelName READ modelName NOTIFY deviceChanged) ///< from the USB id; empty for an unlisted device
+    Q_PROPERTY(QString hidVersion READ hidVersion NOTIFY deviceChanged) ///< the kernel's HID version, e.g. "0111"
     Q_PROPERTY(double sensitivity READ sensitivity WRITE setSensitivity NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList axisSensitivity READ axisSensitivity NOTIFY settingsChanged)
     Q_PROPERTY(QVariantList deadzone READ deadzone NOTIFY settingsChanged)
@@ -49,6 +52,9 @@ public:
     int numButtons() const { return m_core->numButtons(); }
     int numAxes() const { return m_core->numAxes(); }
     QString devicePath() const { return m_core->devicePath(); }
+    QString usbId() const;
+    QString modelName() const;
+    QString hidVersion() const { return m_core->hidVersion(); }
     int repeatMs() const { return m_cur.repeatMs; }
 
     double sensitivity() const { return m_cur.sensitivity; }

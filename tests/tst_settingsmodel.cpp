@@ -38,6 +38,8 @@ private Q_SLOTS:
         server.config.deadzone = {1, 2, 3, 4, 5, 6};
         server.config.invert = {0, 1, 0, 0, 0, 1};
         server.config.nButtons = 4;
+        server.config.usbVendor = 0x256f;
+        server.config.usbProduct = 0xc63a;
         server.useConfigModel();
         server.setStringReply(DevName, "SpaceMouse Test");
         server.setStringReply(DevPath, "/dev/input/event7");
@@ -61,6 +63,12 @@ private Q_SLOTS:
         QCOMPARE(model->inverted().value(1).toBool(), true);
         QCOMPARE(model->inverted().value(0).toBool(), false);
         QCOMPARE(model->deviceName(), QStringLiteral("SpaceMouse Test"));
+    }
+
+    void exposesTheUsbIdAndAFriendlyModelName()
+    {
+        QTRY_COMPARE(model->usbId(), QStringLiteral("256f:c63a"));
+        QCOMPARE(model->modelName(), QStringLiteral("3Dconnexion SpaceMouse Wireless Bluetooth Edition"));
     }
 
     void exposesDeviceDetails()

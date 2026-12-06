@@ -42,6 +42,7 @@ public:
         std::array<int, 64> kbMap{};
         int swapYZ = 0, led = 1, grab = 1, repeat = 250;
         int nAxes = 6, nButtons = 2;
+        int usbVendor = 0, usbProduct = 0; // 0: answer DevUsbId with status -1, like a non-USB device
         int saves = 0, resets = 0, restores = 0;
         quint32 failReq = 0; // answer this request with status -1
     };

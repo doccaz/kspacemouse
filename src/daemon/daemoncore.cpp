@@ -1,6 +1,7 @@
 // SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 #include "daemoncore.h"
+#include "deviceinfo.h"
 
 #include <memory>
 
@@ -77,24 +78,31 @@ void DaemonCore::clearDevice()
     m_name.clear();
     m_devPath.clear();
     m_axes = m_buttons = 0;
+    m_usbVendor = m_usbProduct = 0;
+    m_hidVersion.clear();
     Q_EMIT deviceInfoChanged();
 }
 
 void DaemonCore::refreshDevice()
 {
-    struct State { QString name, path; int axes = 0, buttons = 0; bool nameOk = false; int pending = 4; };
+    struct State { QString name, path; int axes = 0, buttons = 0, vendor = 0, product = 0; bool nameOk = false; int pending = 5; };
     auto st = std::make_shared<State>();
     const int gen = ++m_refreshGen;
     auto finish = [this, st, gen] {
         if (--st->pending > 0 || gen != m_refreshGen) return;
         const bool had = m_hasDevice;
-        const QString oldName = m_name, oldPath = m_devPath;
+        const QString oldName = m_name, oldPath = m_devPath, oldHid = m_hidVersion;
+        const int oldVendor = m_usbVendor, oldProduct = m_usbProduct;
         m_hasDevice = st->nameOk;
         m_name = st->nameOk ? st->name : QString();
         m_devPath = st->nameOk ? st->path : QString();
         m_axes = st->nameOk ? st->axes : 0;
         m_buttons = st->nameOk ? st->buttons : 0;
-        if (had != m_hasDevice || oldName != m_name || oldPath != m_devPath) Q_EMIT deviceInfoChanged();
+        m_usbVendor = st->nameOk ? st->vendor : 0;
+        m_usbProduct = st->nameOk ? st->product : 0;
+        m_hidVersion = st->nameOk ? DeviceInfo::hidVersion(m_devPath, m_sysInputRoot) : QString();
+        if (had != m_hasDevice || oldName != m_name || oldPath != m_devPath || oldHid != m_hidVersion || oldVendor != m_usbVendor || oldProduct != m_usbProduct)
+            Q_EMIT deviceInfoChanged();
     };
     m_client.requestString(Spnav::DevName, this, [st, finish](const SpnavStringResponse &r) {
         st->nameOk = r.ok; st->name = r.text; finish(); });
@@ -102,6 +110,8 @@ void DaemonCore::refreshDevice()
         if (r.ok) st->path = r.text; finish(); });
     m_client.request(Spnav::DevNAxes, {}, this, [st, finish](const SpnavResponse &r) {
         if (r.ok) st->axes = r.data[0]; finish(); });
+    m_client.request(Spnav::DevUsbId, {}, this, [st, finish](const SpnavResponse &r) {
+        if (r.ok) { st->vendor = r.data[0] & 0xffff; st->product = r.data[1] & 0xffff; } finish(); });
     m_client.request(Spnav::DevNButtons, {}, this, [st, finish](const SpnavResponse &r) {
         if (r.ok) st->buttons = r.data[0]; finish(); });
 }

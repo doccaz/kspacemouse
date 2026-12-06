@@ -150,3 +150,7 @@ set_tests_properties(tst_radialoverlay PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=o
 add_executable(tst_radialspec tst_radialspec.cpp)
 target_link_libraries(tst_radialspec PRIVATE kspacemouse_model Qt6::Test)
 add_test(NAME tst_radialspec COMMAND tst_radialspec)
+
+add_executable(tst_deviceinfo tst_deviceinfo.cpp)
+target_link_libraries(tst_deviceinfo PRIVATE kspacemouse_core Qt6::Test)
+add_test(NAME tst_deviceinfo COMMAND tst_deviceinfo)

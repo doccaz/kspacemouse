@@ -71,7 +71,7 @@ settings that follow the application you are working in, and later radial menus,
     <td width="33%"><a href="docs/images/tab-profiles.png"><img src="docs/images/tab-profiles.png" alt="Profiles tab"></a><br><sub><b>Profiles</b>: per-application motion and buttons, templates</sub></td>
   </tr>
   <tr>
-    <td width="33%"><a href="docs/images/tab-device.png"><img src="docs/images/tab-device.png" alt="Device tab"></a><br><sub><b>Device</b>: LED, grab, key repeat, save and restore</sub></td>
+    <td width="33%"><a href="docs/images/tab-device.png"><img src="docs/images/tab-device.png" alt="Device tab"></a><br><sub><b>Device</b>: model and USB id, LED, grab, key repeat, save and restore</sub></td>
     <td width="33%"><a href="docs/images/tab-bridge.png"><img src="docs/images/tab-bridge.png" alt="Bridge tab"></a><br><sub><b>Bridge</b>: browser CAD such as Onshape, allowed sites, speeds</sub></td>
     <td width="33%"><a href="docs/images/tab-actions.png"><img src="docs/images/tab-actions.png" alt="Actions tab"></a><br><sub><b>Actions</b>: keys, clicks, scrolling, commands and macros</sub></td>
   </tr>

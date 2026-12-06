@@ -164,6 +164,11 @@ void FakeSpnavServer::useConfigModel()
         case DevName: case DevPath: break; // payload comes from setStringReply()
         case DevNAxes: o[0] = config.nAxes; break;
         case DevNButtons: o[0] = config.nButtons; break;
+        case DevUsbId:
+            if (!config.usbVendor || !config.usbProduct) return bad();
+            o[0] = config.usbVendor;
+            o[1] = config.usbProduct;
+            break;
         case CfgSave: ++config.saves; break;
         case CfgRestore: ++config.restores; break;
         case CfgReset: ++config.resets; config = ConfigModel{.saves = config.saves, .resets = config.resets, .restores = config.restores}; break;

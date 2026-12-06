@@ -21,6 +21,8 @@
 #include <QQmlContext>
 #include <QQmlEngine>
 #include <QQuickItem>
+#include <QDir>
+#include <QTemporaryDir>
 #include <QQuickView>
 #include <QFile>
 #include <QFontDatabase>
@@ -1628,6 +1630,41 @@ private Q_SLOTS:
         selectDeviceTab();
         QTRY_COMPARE(byName("devicePathLabel")->property("text").toString(), QStringLiteral("/dev/input/event31"));
         QCOMPARE(byName("deviceNameLabel")->property("text").toString(), QStringLiteral("SpaceMouse Test"));
+    }
+
+    void deviceTabShowsModelUsbIdAndHidVersionWhenKnown()
+    {
+        QTemporaryDir sys;
+        QVERIFY(QDir().mkpath(sys.filePath(QStringLiteral("event31/device/id"))));
+        QFile v(sys.filePath(QStringLiteral("event31/device/id/version")));
+        QVERIFY(v.open(QIODevice::WriteOnly));
+        v.write("0111\n");
+        v.close();
+        server.setStringReply(DevPath, "/dev/input/event31");
+        server.config.usbVendor = 0x256f;
+        server.config.usbProduct = 0xc63a;
+        core->setSysInputRoot(sys.path());
+        core->reconnect();
+        selectDeviceTab();
+        QTRY_COMPARE(byName("deviceUsbIdLabel")->property("text").toString(), QStringLiteral("256f:c63a"));
+        QCOMPARE(byName("deviceModelLabel")->property("text").toString(), QStringLiteral("3Dconnexion SpaceMouse Wireless Bluetooth Edition"));
+        QCOMPARE(byName("deviceHidVersionLabel")->property("text").toString(), QStringLiteral("0111"));
+        QVERIFY(byName("deviceModelLabel")->property("visible").toBool());
+        QVERIFY(byName("deviceUsbIdLabel")->property("visible").toBool());
+        QVERIFY(byName("deviceHidVersionLabel")->property("visible").toBool());
+    }
+
+    void deviceTabHidesTheRowsItCannotFill()
+    {
+        QTemporaryDir sys; // no usb id from the daemon, nothing in sysfs
+        server.setStringReply(DevPath, "/dev/input/event31");
+        core->setSysInputRoot(sys.path());
+        core->reconnect();
+        selectDeviceTab();
+        QTRY_COMPARE(byName("devicePathLabel")->property("text").toString(), QStringLiteral("/dev/input/event31"));
+        QVERIFY(!byName("deviceModelLabel")->property("visible").toBool());
+        QVERIFY(!byName("deviceUsbIdLabel")->property("visible").toBool());
+        QVERIFY(!byName("deviceHidVersionLabel")->property("visible").toBool());
     }
 
     void ledAndRepeatControlsReachTheModel()
