@@ -5,6 +5,8 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.6.2] - 2026-12-06
+
 ### Fixed
 - The tray daemon crashed (segmentation fault) every time it was stopped while the web bridge was on, which left a core
   dump on each `systemctl --user stop` or restart. Its tray menu was deleted before the bridge, and the bridge's last
