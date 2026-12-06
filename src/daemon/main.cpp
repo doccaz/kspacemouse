@@ -73,7 +73,8 @@ int main(int argc, char **argv)
     parser.addOption(profilesOpt);
     parser.addOption(scriptOpt);
     about.setupCommandLine(&parser);
-    parser.addHelpOption();
+    // setupCommandLine() may already have added it (depends on the platform theme); adding twice logs a warning.
+    if (!parser.helpText().contains(QLatin1String("--help"))) parser.addHelpOption();
     parser.process(app);
     about.processCommandLine(&parser);
 
@@ -118,6 +119,9 @@ int main(int argc, char **argv)
     tray.setTitle(i18n("KSpaceMouse"));
     tray.setIconByName(QStringLiteral("kspacemouse"));
     tray.setStandardActionsEnabled(false);
+    // Lambdas that touch the tray or its menu hang off this, not off app: it is destroyed before the tray, so a signal
+    // fired while bridge/core/engine are torn down (they outlive the tray) can no longer reach a deleted action.
+    QObject trayScope;
 
     auto *menu = new QMenu;
     QAction *statusAction = menu->addAction(QString());
@@ -151,7 +155,7 @@ int main(int argc, char **argv)
         }
         bridgeAction->setToolTip(bridge.error());
     };
-    QObject::connect(&bridge, &BridgeService::changed, &app, showBridge);
+    QObject::connect(&bridge, &BridgeService::changed, &trayScope, showBridge);
     QObject::connect(quitAction, &QAction::triggered, &app, &QApplication::quit);
     // Middle-click toggles pause, like a quick "mute".
     QObject::connect(&tray, &KStatusNotifierItem::secondaryActivateRequested, pauseAction, &QAction::toggle);
@@ -169,12 +173,12 @@ int main(int argc, char **argv)
             n->sendEvent();
         }
     };
-    QObject::connect(&core, &DaemonCore::connectedChanged, &app, refresh);
-    QObject::connect(&core, &DaemonCore::deviceInfoChanged, &app, refresh);
-    QObject::connect(&core, &DaemonCore::pausedChanged, &app, refresh);
+    QObject::connect(&core, &DaemonCore::connectedChanged, &trayScope, refresh);
+    QObject::connect(&core, &DaemonCore::deviceInfoChanged, &trayScope, refresh);
+    QObject::connect(&core, &DaemonCore::pausedChanged, &trayScope, refresh);
 
-    QObject::connect(&engine, &ProfileEngine::activeProfileChanged, &app, refresh);
-    QObject::connect(&engine, &ProfileEngine::profilesChanged, &app, refresh);
+    QObject::connect(&engine, &ProfileEngine::activeProfileChanged, &trayScope, refresh);
+    QObject::connect(&engine, &ProfileEngine::profilesChanged, &trayScope, refresh);
 
     // Per-application profiles: let a small KWin script tell us which window has focus.
     KWinTracker tracker(QDBusConnection::sessionBus());

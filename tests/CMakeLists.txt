@@ -154,3 +154,14 @@ add_test(NAME tst_radialspec COMMAND tst_radialspec)
 add_executable(tst_deviceinfo tst_deviceinfo.cpp)
 target_link_libraries(tst_deviceinfo PRIVATE kspacemouse_core Qt6::Test)
 add_test(NAME tst_deviceinfo COMMAND tst_deviceinfo)
+
+# The daemon's command line must build cleanly: no duplicate-option warning, and --help still lists the options.
+add_test(NAME daemon_help COMMAND kspacemouse-daemon --help)
+set_tests_properties(daemon_help PROPERTIES
+    ENVIRONMENT "QT_QPA_PLATFORM=offscreen"
+    FAIL_REGULAR_EXPRESSION "already added"
+    PASS_REGULAR_EXPRESSION "--tracker-script")
+
+# Stopping the daemon (SIGTERM, as systemd does) must not crash, with the web bridge listening.
+add_test(NAME daemon_shutdown COMMAND sh ${CMAKE_CURRENT_SOURCE_DIR}/daemon_shutdown.sh $<TARGET_FILE:kspacemouse-daemon>)
+set_tests_properties(daemon_shutdown PROPERTIES SKIP_RETURN_CODE 77 TIMEOUT 30)
