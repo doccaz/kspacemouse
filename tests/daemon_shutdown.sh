@@ -1,4 +1,6 @@
 #!/bin/sh
+# SPDX-FileCopyrightText: 2026 KSpaceMouse contributors
+# SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 # The daemon must exit cleanly on SIGTERM (what `systemctl --user stop` sends), with the web bridge listening.
 # It once crashed here: the tray and its menu were destroyed before the bridge, and the bridge's last signal reached them.
 # usage: daemon_shutdown.sh /path/to/kspacemouse-daemon
