@@ -29,8 +29,8 @@ class TstRadialMenu : public QObject
     void push(double degrees, double fraction)
     {
         const double a = degrees * M_PI / 180.0;
-        const int right = int(std::lround(350 * fraction * std::sin(a)));
-        const int away = int(std::lround(350 * fraction * std::cos(a)));
+        const int right = int(std::lround(450 * fraction * std::sin(a)));
+        const int away = int(std::lround(450 * fraction * std::cos(a)));
         server.sendRawAxis(0, right);
         server.sendRawAxis(2, away); // measured on a real device: pushing away is positive on raw axis 2
     }
@@ -123,6 +123,20 @@ private Q_SLOTS:
         QCOMPARE(picked.at(0).at(0).toInt(), 4);
         QVERIFY(!menu->isOpen());
         QTRY_COMPARE(server.config.sens, 1.25f);
+    }
+
+    void aHardPushOfTheRealDeviceReadsAsFullDeflection()
+    {
+        // measured on a SpaceMouse Wireless: hard pushes reach 400-475 raw; 450 is "all the way"
+        menu->setFlick(false); // so the menu stays open at the rim
+        menu->open();
+        QTRY_COMPARE(server.config.sens, 0.0f);
+        QSignalSpy moved(menu, &RadialMenu::pointerMoved);
+        server.sendRawAxis(2, 450);
+        QTRY_VERIFY(!moved.isEmpty());
+        QCOMPARE(moved.last().at(1).toDouble(), 1.0);
+        server.sendRawAxis(0, -225);
+        QTRY_COMPARE(moved.last().at(0).toDouble(), -0.5);
     }
 
     void withFlickOffTheRimPicksNothing()

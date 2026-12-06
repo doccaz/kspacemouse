@@ -5,6 +5,8 @@
 #include "spnavconfig.h"
 
 #include <QCoreApplication>
+#include <QElapsedTimer>
+#include <QTimer>
 #include <QTextStream>
 #include <cstring>
 
@@ -33,6 +35,16 @@ int main(int argc, char **argv)
                     << " action " << s->buttonAction.value(0) << ' ' << s->buttonAction.value(1) << "\n";
                 app.quit(); });
         });
+        c.connectToDaemon();
+        return app.exec();
+    }
+    if (const int i = int(app.arguments().indexOf(QStringLiteral("--raw"))); i >= 0) {
+        // Records spacenavd's raw axis events (before dead zone and sensitivity) for N seconds: "ms axis value" per line.
+        const int seconds = i + 1 < app.arguments().size() ? app.arguments().at(i + 1).toInt() : 20;
+        QElapsedTimer clock;
+        QObject::connect(&c, &SpnavClient::connected, &c, [&] { clock.start(); c.setRawAxisEnabled(true); });
+        QObject::connect(&c, &SpnavClient::rawAxis, &c, [&](int idx, int value) { out << clock.elapsed() << ' ' << idx << ' ' << value << '\n'; });
+        QTimer::singleShot(seconds * 1000, &app, [&] { out.flush(); app.quit(); });
         c.connectToDaemon();
         return app.exec();
     }
