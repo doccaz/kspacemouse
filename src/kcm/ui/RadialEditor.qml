@@ -10,6 +10,8 @@ import org.kde.kirigami as Kirigami
 Kirigami.Dialog {
     id: dlg
     objectName: "radialEditor"
+    // Not the row it is declared in: the dialog sizes itself from its parent, and a button row is a few pixels tall
+    parent: QQC2.Overlay.overlay
 
     /// A problem to show (what the page's save said was wrong); cleared when the user edits.
     property string problem: ""
