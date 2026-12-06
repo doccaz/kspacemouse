@@ -1,4 +1,10 @@
 -------------------------------------------------------------------
+Sun Dec  6 13:00:00 UTC 2026 - Erico Mendonca <erico.mendonca@gmail.com>
+
+- Update to 0.6.1:
+  * Fix the Debian and Ubuntu builds (a missing build dependency)
+
+-------------------------------------------------------------------
 Sun Dec  6 12:00:00 UTC 2026 - Erico Mendonca <erico.mendonca@gmail.com>
 
 - Update to 0.6.0:

@@ -5,6 +5,13 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.6.1] - 2026-12-06
+
+### Fixed
+- The Debian and Ubuntu packages failed to build in 0.6.0 (the source description missed the layer-shell development
+  package); a check now keeps it in step with `debian/control`. There is no other change, and 0.6.0 was never published
+  as a release.
+
 ## [0.6.0] - 2026-12-06
 
 ### Added
@@ -168,7 +175,8 @@ First release. It works on real hardware (a SpaceMouse Wireless over Bluetooth) 
 - The 3D test view moves the object in the camera's axes (push/pull is depth, with the sign that matches a real
   device), over a ground plane that never cuts through it.
 
-[Unreleased]: https://github.com/doccaz/kspacemouse/compare/v0.6.0...HEAD
+[Unreleased]: https://github.com/doccaz/kspacemouse/compare/v0.6.1...HEAD
+[0.6.1]: https://github.com/doccaz/kspacemouse/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/doccaz/kspacemouse/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/doccaz/kspacemouse/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/doccaz/kspacemouse/compare/v0.4.0...v0.5.0
