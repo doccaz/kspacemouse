@@ -3,6 +3,7 @@
 #include "daemonlink.h"
 
 #include "action.h"
+#include "radialspec.h"
 
 #include <QDBusConnection>
 #include <QJsonDocument>
@@ -138,6 +139,7 @@ QVariantMap DaemonLink::buttonActions() const
         QVariantMap m = it.value().toObject().toVariantMap();
         if (const auto a = Action::fromJson(it.value().toObject())) {
             m.insert(QStringLiteral("summary"), a->summary());
+            if (a->type == Action::Radial) m.insert(QStringLiteral("radial"), RadialSpec::describe(*a));
             m.insert(QStringLiteral("text"), a->type == Action::Run ? a->commandText() : (a->type == Action::Macro ? a->macroText() : a->keyText()));
         }
         out.insert(it.key(), m);
@@ -179,6 +181,15 @@ QString DaemonLink::setRunAction(int button, const QString &commandText)
 {
     const auto action = Action::fromCommandText(commandText);
     if (!action) return Action::commandTextProblem(commandText);
+    callDaemon(QStringLiteral("SetButtonAction"), {button, QString::fromUtf8(QJsonDocument(action->toJson()).toJson(QJsonDocument::Compact))});
+    return QString();
+}
+
+QString DaemonLink::setRadialAction(int button, const QVariantList &slots, int slotCount, bool flick)
+{
+    QString problem;
+    const auto action = RadialSpec::build(slots, slotCount, flick, &problem);
+    if (!action) return problem;
     callDaemon(QStringLiteral("SetButtonAction"), {button, QString::fromUtf8(QJsonDocument(action->toJson()).toJson(QJsonDocument::Compact))});
     return QString();
 }

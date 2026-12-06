@@ -433,8 +433,8 @@ ColumnLayout {
                 id: brow
                 required property int index
                 readonly property var say: page.profiles.buttons[String(index)] || null
-                // 0 same as everywhere, 1 nothing, 2 press keys, 3 click, 4 scroll, 5 run a command, 6 macro
-                readonly property int modelMode: say ? ({"nothing": 1, "keys": 2, "click": 3, "scroll": 4, "run": 5, "macro": 6}[say.mode] || 0) : 0
+                // 0 same as everywhere, 1 nothing, 2 press keys, 3 click, 4 scroll, 5 run a command, 6 macro, 7 radial menu
+                readonly property int modelMode: say ? ({"nothing": 1, "keys": 2, "click": 3, "scroll": 4, "run": 5, "macro": 6, "radial": 7}[say.mode] || 0) : 0
                 property int userMode: -1
                 readonly property int mode: userMode >= 0 ? userMode : modelMode
                 property string problem: ""
@@ -466,19 +466,33 @@ ColumnLayout {
                     }
                 }
 
+                property bool took: false
+                RadialEditor {
+                    id: editor
+                    onSaveRequested: (slots, count, flick) => {
+                        const p = page.profiles.setButtonRadial(brow.index, slots, count, flick)
+                        editor.problem = p
+                        if (p === "") { brow.took = true; editor.close() }
+                    }
+                    onClosed: {
+                        if (!brow.took && brow.modelMode !== 7) brow.userMode = -1
+                        brow.took = false
+                    }
+                }
                 RowLayout {
                     spacing: Kirigami.Units.largeSpacing
                     QQC2.Label { text: i18n("Button %1", brow.index + 1); Layout.preferredWidth: Kirigami.Units.gridUnit * 5 }
                     QQC2.ComboBox {
                         objectName: "profileButtonMode"
                         Layout.preferredWidth: Kirigami.Units.gridUnit * 10
-                        model: [i18n("Same as everywhere"), i18n("Nothing"), i18n("Press keys"), i18n("Click"), i18n("Scroll"), i18n("Run a command"), i18n("Macro")]
+                        model: [i18n("Same as everywhere"), i18n("Nothing"), i18n("Press keys"), i18n("Click"), i18n("Scroll"), i18n("Run a command"), i18n("Macro"), i18n("Radial menu")]
                         currentIndex: brow.mode
                         onActivated: i => {
                             brow.userMode = i
                             brow.problem = ""
                             if (i === 0) page.profiles.clearButton(brow.index)
                             else if (i === 1) page.profiles.setButtonNothing(brow.index)
+                            else if (i === 7) editor.edit(brow.say && brow.say.radial ? brow.say.radial : null)
                             else brow.apply()
                         }
                     }
@@ -555,6 +569,22 @@ ColumnLayout {
                     placeholderText: i18n("Steps separated by ;, for example ctrl+a; wait 100; ctrl+c")
                     text: brow.say && brow.say.mode === "macro" ? brow.say.macro : ""
                     onEditingFinished: brow.apply()
+                }
+                RowLayout {
+                    visible: brow.mode === 7
+                    Layout.leftMargin: Kirigami.Units.gridUnit * 5 + Kirigami.Units.largeSpacing
+                    spacing: Kirigami.Units.largeSpacing
+                    QQC2.Label {
+                        objectName: "profileButtonRadialSummary"
+                        opacity: 0.8
+                        text: brow.say && brow.say.mode === "radial" ? brow.say.summary : i18n("Not set up yet")
+                    }
+                    QQC2.Button {
+                        objectName: "profileButtonRadialEdit"
+                        icon.name: "document-edit"
+                        text: i18n("Edit radial menu…")
+                        onClicked: editor.edit(brow.say && brow.say.radial ? brow.say.radial : null)
+                    }
                 }
                 QQC2.Label {
                     objectName: "profileButtonProblem"

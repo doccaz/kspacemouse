@@ -146,3 +146,7 @@ add_executable(tst_radialoverlay tst_radialoverlay.cpp)
 target_link_libraries(tst_radialoverlay PRIVATE fakespnavserver kspacemouse_overlay Qt6::Test Qt6::Gui)
 add_test(NAME tst_radialoverlay COMMAND tst_radialoverlay)
 set_tests_properties(tst_radialoverlay PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen;QT_QUICK_BACKEND=software")
+
+add_executable(tst_radialspec tst_radialspec.cpp)
+target_link_libraries(tst_radialspec PRIVATE kspacemouse_model Qt6::Test)
+add_test(NAME tst_radialspec COMMAND tst_radialspec)

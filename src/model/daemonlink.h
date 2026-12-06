@@ -73,6 +73,8 @@ public:
     Q_INVOKABLE QString setScrollAction(int button, const QString &direction, int notches, bool hold);
     Q_INVOKABLE QString setRunAction(int button, const QString &commandText);
     Q_INVOKABLE QString setMacroAction(int button, const QString &macroText);
+    /// A radial menu from the editor's slice specs (see RadialSpec); returns what is wrong, or empty.
+    Q_INVOKABLE QString setRadialAction(int button, const QVariantList &slots, int slotCount, bool flick);
     Q_INVOKABLE QString commandTextProblem(const QString &text) const;
     Q_INVOKABLE QString macroTextProblem(const QString &text) const;
     Q_INVOKABLE void clearButtonAction(int button);

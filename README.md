@@ -32,8 +32,8 @@ settings that follow the application you are working in, and later radial menus,
 
 > **Status: early (0.4).** The settings module, the daemon, per-application profiles, button actions and macros, and the
 > Onshape bridge work, and are tested on real hardware (a SpaceMouse Wireless over Bluetooth). Packages for several
-> distributions build on the openSUSE Build Service (see [Installing](#installing-from-the-build-service)). The radial menu
-> is still ahead; see the [roadmap](#roadmap).
+> distributions build on the openSUSE Build Service (see [Installing](#installing-from-the-build-service)). A radial
+> (pie) menu opened by a button is new and still being tuned; see the [roadmap](#roadmap).
 
 ## What works today
 
@@ -190,6 +190,7 @@ Open **System Settings → 3D Mouse → Actions**: one row per device button. Ch
 | **Scroll** | up, down, left or right by some notches; *Keep scrolling* repeats while the button is held |
 | **Run a command** | `firefox --new-window`, `notify-send "two words"`. Words split on spaces, double quotes group, it is run directly and **never through a shell** |
 | **Macro** | `ctrl+a; wait 100; ctrl+c; click left; scroll down 2`: up to 32 steps, pauses up to 5 s |
+| **Radial menu** | a pie menu of 4 or 8 slices, each doing any of the actions above once. Tap the button to open it, push the puck toward a slice and tap again to pick it (any other button cancels). Edit it with *Edit radial menu…*; *Also pick by pushing the puck all the way out* is off by default. While it is open other 3D applications stand still |
 
 Changes apply at once. To make a button behave differently in one application, use the **Profiles** tab: *Buttons while it
 applies* lets each button be *Same as everywhere*, *Nothing* (switch the global action off in that application) or
@@ -306,7 +307,7 @@ QT_PLUGIN_PATH=$PWD/build/bin kcmshell6 kcm_kspacemouse         # the module, st
 - [x] Per-application profiles with live motion overrides
 - [x] Action engine and macros: key combinations, clicks, scrolling, commands, macros, per-profile button actions
 - [x] Profile templates for Blender and the common slicers
-- [ ] Radial menu driven by the puck
+- [x] Radial menu driven by the puck (pie overlay, editor in the Actions and Profiles tabs; thresholds still being tuned)
 - [x] Built-in web bridge for Onshape and other browser CAD (replacing the Python bridge and its userscript): works in Onshape and the DRIFT//LOCK game, off by default
 - [x] Install target, systemd user service, uninstall, CI
 - [x] udev rule for the action engine; packages on the openSUSE Build Service (openSUSE, Fedora, Debian, Ubuntu, Arch)

@@ -4,6 +4,7 @@
 #include "profiletemplates.h"
 #include "profileengine.h"
 #include "profilestore.h"
+#include "radialspec.h"
 
 #include <QJsonObject>
 #include <QRegularExpression>
@@ -483,6 +484,10 @@ QVariantMap ProfilesModel::buttons() const
         } else if (o->action.type == Action::Run) {
             m.insert(QStringLiteral("mode"), QStringLiteral("run"));
             m.insert(QStringLiteral("command"), o->action.commandText());
+        } else if (o->action.type == Action::Radial) {
+            m.insert(QStringLiteral("mode"), QStringLiteral("radial"));
+            m.insert(QStringLiteral("radial"), RadialSpec::describe(o->action));
+            m.insert(QStringLiteral("summary"), o->action.summary());
         } else {
             m.insert(QStringLiteral("mode"), QStringLiteral("macro"));
             m.insert(QStringLiteral("macro"), o->action.macroText());
@@ -547,6 +552,18 @@ QString ProfilesModel::setButtonRun(int button, const QString &commandText)
     if (!p) return tr("No profile is selected");
     const auto action = Action::fromCommandText(commandText);
     if (!action) return Action::commandTextProblem(commandText);
+    if (!p->buttons.setAction(button, *action)) return button < 0 || button >= ActionBindings::maxButtons() ? tr("There is no button %1").arg(button + 1) : QString();
+    touch();
+    return QString();
+}
+
+QString ProfilesModel::setButtonRadial(int button, const QVariantList &slots, int slotCount, bool flick)
+{
+    Profile *p = cur();
+    if (!p) return tr("No profile is selected");
+    QString problem;
+    const auto action = RadialSpec::build(slots, slotCount, flick, &problem);
+    if (!action) return problem;
     if (!p->buttons.setAction(button, *action)) return button < 0 || button >= ActionBindings::maxButtons() ? tr("There is no button %1").arg(button + 1) : QString();
     touch();
     return QString();

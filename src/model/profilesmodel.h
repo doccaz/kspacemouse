@@ -117,6 +117,7 @@ public:
     Q_INVOKABLE QString setButtonScroll(int button, const QString &direction, int notches, bool hold);
     Q_INVOKABLE QString setButtonRun(int button, const QString &commandText);
     Q_INVOKABLE QString setButtonMacro(int button, const QString &macroText);
+    Q_INVOKABLE QString setButtonRadial(int button, const QVariantList &slots, int slotCount, bool flick);
     Q_INVOKABLE void setButtonNothing(int button);
     Q_INVOKABLE void clearButton(int button); ///< the button keeps its global action again
     Q_INVOKABLE void setInvertedAt(int axis, bool v);

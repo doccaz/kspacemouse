@@ -56,7 +56,7 @@ ColumnLayout {
             required property int index
             // what the daemon has for this button, and what the user has just picked while it catches up
             readonly property var act: page.daemon.buttonActions[String(index)] || null
-            readonly property int daemonMode: act ? ({"keys": 1, "click": 2, "scroll": 3, "run": 4, "macro": 5}[act.type] || 0) : 0
+            readonly property int daemonMode: act ? ({"keys": 1, "click": 2, "scroll": 3, "run": 4, "macro": 5, "radial": 6}[act.type] || 0) : 0
             property int userMode: -1
             readonly property int mode: userMode >= 0 ? userMode : daemonMode
             readonly property bool boundBySpacenavd: (page.model.buttonAction[index] || 0) !== 0 || (page.model.keyMap[index] || 0) !== 0
@@ -89,6 +89,19 @@ ColumnLayout {
                 }
             }
 
+            property bool took: false
+            RadialEditor {
+                id: editor
+                onSaveRequested: (slots, count, flick) => {
+                    const p = page.daemon.setRadialAction(row.index, slots, count, flick)
+                    editor.problem = p
+                    if (p === "") { row.took = true; editor.close() }
+                }
+                onClosed: {
+                    if (!row.took && row.daemonMode !== 6) row.userMode = -1 // cancelled: back to what the daemon has
+                    row.took = false
+                }
+            }
             RowLayout {
                 spacing: Kirigami.Units.largeSpacing
                 QQC2.Label { text: i18n("Button %1", row.index + 1); Layout.preferredWidth: Kirigami.Units.gridUnit * 5 }
@@ -96,12 +109,13 @@ ColumnLayout {
                     objectName: "actionTypeCombo"
                     Layout.preferredWidth: Kirigami.Units.gridUnit * 9
                     enabled: page.usable
-                    model: [i18n("Nothing"), i18n("Press keys"), i18n("Click"), i18n("Scroll"), i18n("Run a command"), i18n("Macro")]
+                    model: [i18n("Nothing"), i18n("Press keys"), i18n("Click"), i18n("Scroll"), i18n("Run a command"), i18n("Macro"), i18n("Radial menu")]
                     currentIndex: row.mode
                     onActivated: i => {
                         row.userMode = i
                         row.problem = ""
                         if (i === 0) page.daemon.clearButtonAction(row.index)
+                        else if (i === 6) editor.edit(row.act && row.act.radial ? row.act.radial : null)
                         else row.apply()
                     }
                 }
@@ -185,6 +199,23 @@ ColumnLayout {
                 placeholderText: i18n("Steps separated by ;, for example ctrl+a; wait 100; ctrl+c")
                 text: row.act && row.act.type === "macro" ? row.act.text : ""
                 onEditingFinished: row.apply()
+            }
+            RowLayout {
+                visible: row.mode === 6
+                Layout.leftMargin: Kirigami.Units.gridUnit * 5 + Kirigami.Units.largeSpacing
+                spacing: Kirigami.Units.largeSpacing
+                QQC2.Label {
+                    objectName: "actionRadialSummary"
+                    opacity: 0.8
+                    text: row.act && row.act.type === "radial" ? row.act.summary : i18n("Not set up yet")
+                }
+                QQC2.Button {
+                    objectName: "actionRadialEdit"
+                    enabled: page.usable
+                    icon.name: "document-edit"
+                    text: i18n("Edit radial menu…")
+                    onClicked: editor.edit(row.act && row.act.radial ? row.act.radial : null)
+                }
             }
             QQC2.Label {
                 objectName: "actionProblem"

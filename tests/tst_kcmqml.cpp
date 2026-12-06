@@ -427,6 +427,96 @@ private Q_SLOTS:
         QCOMPARE(profileButtonPart(2, "profileButtonRun")->property("text").toString(), QStringLiteral("ls -l"));
     }
 
+    // the radial menu editor of a button row, and one of its slice rows' parts
+    QObject *radialEditorOf(QQuickItem *row) { return row ? row->findChild<QObject *>(QStringLiteral("radialEditor")) : nullptr; }
+    QQuickItem *radialPart(QObject *editor, int slice, const char *name)
+    {
+        auto *rows = editor ? editor->findChild<QObject *>(QStringLiteral("radialRows")) : nullptr;
+        QQuickItem *row = nullptr;
+        if (rows) QMetaObject::invokeMethod(rows, "itemAt", Q_RETURN_ARG(QQuickItem *, row), Q_ARG(int, slice));
+        return row ? row->findChild<QQuickItem *>(QString::fromLatin1(name)) : nullptr;
+    }
+    void setRadialSlice(QObject *editor, int slice, int mode, const QString &text, const QString &label = QString())
+    {
+        auto *m = radialPart(editor, slice, "radialMode");
+        QVERIFY(m);
+        QVERIFY(m->setProperty("currentIndex", mode));
+        QMetaObject::invokeMethod(m, "activated", Q_ARG(int, mode));
+        if (mode == 1) radialPart(editor, slice, "radialKeys")->setProperty("text", text);
+        if (mode == 4) radialPart(editor, slice, "radialRun")->setProperty("text", text);
+        if (mode == 5) radialPart(editor, slice, "radialMacro")->setProperty("text", text);
+        radialPart(editor, slice, "radialLabel")->setProperty("text", label);
+    }
+
+    void profilesTabRadialMenuIsEditedInADialogAndSavedIntoTheProfile()
+    {
+        selectProfilesTab();
+        profilesModel->setCurrent(1);
+        auto *row = profileButtonPart(2, "profileButtonMode")->parentItem();
+        while (row && !radialEditorOf(row)) row = row->parentItem();
+        QVERIFY(row);
+        auto *editor = radialEditorOf(row);
+        QVERIFY(editor);
+        pickProfileButtonMode(2, 7); // radial menu: the dialog opens, nothing is saved yet
+        QTRY_VERIFY(editor->property("visible").toBool());
+        QVERIFY(!profilesModel->buttons().contains(QStringLiteral("2")));
+        // a mistake in a slice is explained and nothing is saved
+        setRadialSlice(editor, 0, 1, QStringLiteral("ctrl+insert"), QStringLiteral("Copy"));
+        setRadialSlice(editor, 1, 1, QStringLiteral("ctrl+banana"));
+        QMetaObject::invokeMethod(editor, "trySave");
+        QTRY_VERIFY(editor->property("problem").toString().contains(QStringLiteral("Slice 2")));
+        QVERIFY(editor->property("visible").toBool());
+        QVERIFY(!profilesModel->buttons().contains(QStringLiteral("2")));
+        // fixed, it saves, closes, and the row shows it
+        setRadialSlice(editor, 1, 1, QStringLiteral("shift+insert"), QStringLiteral("Paste"));
+        QMetaObject::invokeMethod(editor, "trySave");
+        QTRY_VERIFY(!editor->property("visible").toBool());
+        QTRY_COMPARE(profilesModel->buttons().value(QStringLiteral("2")).toMap().value(QStringLiteral("mode")).toString(), QStringLiteral("radial"));
+        const QVariantMap radial = profilesModel->buttons().value(QStringLiteral("2")).toMap().value(QStringLiteral("radial")).toMap();
+        QCOMPARE(radial.value(QStringLiteral("slotCount")).toInt(), 4);
+        QCOMPARE(radial.value(QStringLiteral("slots")).toList().at(1).toMap().value(QStringLiteral("text")).toString(), QStringLiteral("shift+insert"));
+        QVERIFY(profilesModel->isDirty());
+        QCOMPARE(profileButtonPart(2, "profileButtonMode")->property("currentIndex").toInt(), 7);
+        QTRY_VERIFY(profileButtonPart(2, "profileButtonRadialSummary")->property("text").toString().contains(QStringLiteral("2 of 4")));
+        // opened again it shows what was saved, and eight slices can be chosen
+        QMetaObject::invokeMethod(profileButtonPart(2, "profileButtonRadialEdit"), "clicked");
+        QTRY_VERIFY(editor->property("visible").toBool());
+        QCOMPARE(radialPart(editor, 0, "radialKeys")->property("text").toString(), QStringLiteral("ctrl+insert"));
+        QCOMPARE(radialPart(editor, 1, "radialLabel")->property("text").toString(), QStringLiteral("Paste"));
+        auto *count = editor->findChild<QObject *>(QStringLiteral("radialSliceCount"));
+        QVERIFY(count->setProperty("currentIndex", 1));
+        QMetaObject::invokeMethod(count, "activated", Q_ARG(int, 1));
+        QTRY_VERIFY(radialPart(editor, 7, "radialMode"));
+        QCOMPARE(radialPart(editor, 0, "radialKeys")->property("text").toString(), QStringLiteral("ctrl+insert")); // kept
+        auto *flick = editor->findChild<QObject *>(QStringLiteral("radialFlick"));
+        QVERIFY(flick->setProperty("checked", true));
+        QMetaObject::invokeMethod(flick, "toggled");
+        QMetaObject::invokeMethod(editor, "trySave");
+        QTRY_VERIFY(!editor->property("visible").toBool());
+        const QVariantMap eight = profilesModel->buttons().value(QStringLiteral("2")).toMap().value(QStringLiteral("radial")).toMap();
+        QCOMPARE(eight.value(QStringLiteral("slotCount")).toInt(), 8);
+        QVERIFY(eight.value(QStringLiteral("flick")).toBool());
+    }
+
+    void cancellingTheRadialEditorPutsTheRowBack()
+    {
+        selectProfilesTab();
+        profilesModel->setCurrent(1);
+        auto *row = profileButtonPart(1, "profileButtonMode")->parentItem();
+        while (row && !radialEditorOf(row)) row = row->parentItem();
+        QVERIFY(row);
+        auto *editor = radialEditorOf(row);
+        const int before = profileButtonPart(1, "profileButtonMode")->property("currentIndex").toInt();
+        const QVariantMap had = profilesModel->buttons().value(QStringLiteral("1")).toMap();
+        pickProfileButtonMode(1, 7);
+        QTRY_VERIFY(editor->property("visible").toBool());
+        QCOMPARE(profileButtonPart(1, "profileButtonMode")->property("currentIndex").toInt(), 7);
+        QMetaObject::invokeMethod(editor, "close");
+        QTRY_VERIFY(!editor->property("visible").toBool());
+        QTRY_COMPARE(profileButtonPart(1, "profileButtonMode")->property("currentIndex").toInt(), before);
+        QCOMPARE(profilesModel->buttons().value(QStringLiteral("1")).toMap(), had); // nothing changed
+    }
+
     void profilesTabRefusesABadComboAndSaysWhy()
     {
         selectProfilesTab();
@@ -764,6 +854,59 @@ private Q_SLOTS:
         QTRY_VERIFY(!actionPart(0, "actionKeysField")->property("visible").toBool());
         rig->engine->setAction(0, *Action::fromKeyText(QStringLiteral("f6"), false)); // or sets another one
         QTRY_COMPARE(actionPart(0, "actionKeysField")->property("text").toString(), QStringLiteral("f6"));
+    }
+
+    void actionsTabRadialMenuIsEditedInADialogAndSentToTheDaemon()
+    {
+        NEED_BUS();
+        auto rig = startActionDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->actionsAvailable());
+        selectActionsTab();
+        QTRY_VERIFY(actionPart(0, "actionTypeCombo"));
+        QQuickItem *row = actionPart(1, "actionTypeCombo")->parentItem();
+        while (row && !radialEditorOf(row)) row = row->parentItem();
+        QVERIFY(row);
+        auto *editor = radialEditorOf(row);
+        auto *combo = actionPart(1, "actionTypeCombo");
+        // choosing it and cancelling leaves the row as it was
+        QVERIFY(combo->setProperty("currentIndex", 6));
+        QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, 6));
+        QTRY_VERIFY(editor->property("visible").toBool());
+        QMetaObject::invokeMethod(editor, "close");
+        QTRY_VERIFY(!editor->property("visible").toBool());
+        QTRY_COMPARE(actionPart(1, "actionTypeCombo")->property("currentIndex").toInt(), 0);
+        QVERIFY(combo->setProperty("currentIndex", 6));
+        QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, 6));
+        QTRY_VERIFY(editor->property("visible").toBool());
+        QVERIFY(!rig->engine->bindings().get(1).has_value()); // nothing until it is saved
+        setRadialSlice(editor, 0, 1, QStringLiteral("ctrl+insert"), QStringLiteral("Copy"));
+        setRadialSlice(editor, 2, 5, QStringLiteral("ctrl+a; wait 50; ctrl+c"));
+        QMetaObject::invokeMethod(editor, "trySave");
+        QTRY_VERIFY(!editor->property("visible").toBool());
+        QTRY_VERIFY(rig->engine->bindings().get(1).has_value());
+        const Action a = *rig->engine->bindings().get(1);
+        QCOMPARE(a.type, Action::Radial);
+        QCOMPARE(a.radialSlotCount(), 4);
+        QCOMPARE(a.slots.at(0).label, QStringLiteral("Copy"));
+        QCOMPARE(a.slots.at(2).action->type, Action::Macro);
+        QVERIFY(!a.flick);
+        // the row follows the daemon and shows the summary; reopening shows what is there
+        QTRY_COMPARE(actionPart(1, "actionTypeCombo")->property("currentIndex").toInt(), 6);
+        QTRY_VERIFY(actionPart(1, "actionRadialSummary")->property("text").toString().contains(QStringLiteral("2 of 4")));
+        QMetaObject::invokeMethod(actionPart(1, "actionRadialEdit"), "clicked");
+        QTRY_VERIFY(editor->property("visible").toBool());
+        QCOMPARE(radialPart(editor, 0, "radialKeys")->property("text").toString(), QStringLiteral("ctrl+insert"));
+        QCOMPARE(radialPart(editor, 2, "radialMacro")->property("text").toString(), QStringLiteral("ctrl+a; wait 50; ctrl+c"));
+        // a mistake is explained and the daemon keeps the old menu
+        setRadialSlice(editor, 1, 1, QStringLiteral("ctrl+banana"));
+        QMetaObject::invokeMethod(editor, "trySave");
+        QTRY_VERIFY(editor->property("problem").toString().contains(QStringLiteral("banana")));
+        QVERIFY(editor->property("visible").toBool());
+        QCOMPARE(rig->engine->bindings().get(1)->slots.size(), size_t(3));
+        QMetaObject::invokeMethod(editor, "close");
+        QTRY_VERIFY(!editor->property("visible").toBool());
+        QCOMPARE(actionPart(1, "actionTypeCombo")->property("currentIndex").toInt(), 6); // still a radial menu
     }
 
     void actionsTabScrollRunAndMacroCanBeSetFromTheRows()
