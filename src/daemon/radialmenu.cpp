@@ -2,6 +2,8 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 #include "radialmenu.h"
 
+#include <cmath>
+
 RadialMenu::RadialMenu(DaemonCore *core, ProfileApplier *applier, QObject *parent) : QObject(parent), m_core(core), m_applier(applier)
 {
     connect(core->client(), &SpnavClient::rawAxis, this, &RadialMenu::onRawAxis);
@@ -58,8 +60,10 @@ void RadialMenu::onRawAxis(int idx, int value)
     if (!m_open || idx < 0 || idx >= int(m_raw.size())) return;
     m_raw[size_t(idx)] = value;
     auto at = [this](int axis) { return axis >= 0 && axis < int(m_raw.size()) ? double(m_raw[size_t(axis)]) : 0.0; };
-    const double x = m_axes.xSign * at(m_axes.xAxis) / m_axes.fullScale;
-    const double y = m_axes.ySign * at(m_axes.yAxis) / m_axes.fullScale;
+    double x = m_axes.xSign * at(m_axes.xAxis) / m_axes.fullScale;
+    double y = m_axes.ySign * at(m_axes.yAxis) / m_axes.fullScale;
+    // A hard push can read past "full" (more so on some axes than others); keep the pointer on the disc, same direction.
+    if (const double r = std::hypot(x, y); r > 1.0) { x /= r; y /= r; }
     const int before = m_selector.active();
     const Radial::Result r = m_selector.update(x, y);
     Q_EMIT pointerMoved(x, y);

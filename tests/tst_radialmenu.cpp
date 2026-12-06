@@ -135,8 +135,29 @@ private Q_SLOTS:
         server.sendRawAxis(2, 450);
         QTRY_VERIFY(!moved.isEmpty());
         QCOMPARE(moved.last().at(1).toDouble(), 1.0);
+        server.sendRawAxis(2, 0);
         server.sendRawAxis(0, -225);
         QTRY_COMPARE(moved.last().at(0).toDouble(), -0.5);
+    }
+
+    void aPushPastFullStaysOnTheDiscInTheSameDirection()
+    {
+        menu->setFlick(false);
+        menu->open();
+        QTRY_COMPARE(server.config.sens, 0.0f);
+        QSignalSpy moved(menu, &RadialMenu::pointerMoved);
+        server.sendRawAxis(2, 600);
+        QTRY_VERIFY(!moved.isEmpty());
+        QCOMPARE(moved.last().at(1).toDouble(), 1.0); // not 1.33
+        server.sendRawAxis(0, 600);
+        QTRY_VERIFY(moved.size() >= 2);
+        const double x = moved.last().at(0).toDouble(), y = moved.last().at(1).toDouble();
+        QVERIFY(qAbs(std::hypot(x, y) - 1.0) < 1e-9);
+        QVERIFY(qAbs(x - y) < 1e-9); // equal pushes: 45 degrees
+        server.sendRawAxis(0, 0); // back inside the disc: no scaling
+        server.sendRawAxis(2, 100);
+        QTRY_COMPARE(moved.last().at(1).toDouble(), 100.0 / 450.0);
+        QCOMPARE(moved.last().at(0).toDouble(), 0.0);
     }
 
     void withFlickOffTheRimPicksNothing()
