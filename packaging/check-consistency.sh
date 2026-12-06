@@ -24,6 +24,12 @@ check "the first <release> in the AppStream metadata" "$(sed -n 's/.*<release ve
 check "the first release in CHANGELOG.md" "$(sed -n 's/^## \[\([0-9][0-9.]*\)\].*/\1/p' CHANGELOG.md | head -1)"
 check "the first entry in packaging/kspacemouse.changes" "$(sed -n 's/^- Update to \([0-9.]*\):.*/\1/p' packaging/kspacemouse.changes | head -1)"
 
+# OBS installs what the .dsc lists, then dpkg-checkbuilddeps checks debian/control: they must name the same packages
+deps() { tr '\n' ' ' | sed 's/^ *//; s/  */ /g' | tr ',' '\n' | sed 's/^ *//; s/ *$//' | grep -v '^$' | sort; }
+ctl=$(awk '/^Build-Depends:/{f=1; sub(/^Build-Depends:/,""); print; next} f&&/^[ \t]/{print; next} {f=0}' packaging/debian/control | deps)
+dsc=$(sed -n 's/^Build-Depends://p' packaging/kspacemouse.dsc | deps)
+[ "$ctl" = "$dsc" ] || bad "Build-Depends in packaging/kspacemouse.dsc and packaging/debian/control differ: $(printf '%s\n%s\n' "$ctl" "$dsc" | sort | uniq -u | tr '\n' ' ')"
+
 # debian.tar.xz must hold exactly what packaging/debian/ holds
 tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
