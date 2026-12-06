@@ -196,6 +196,25 @@ Changes apply at once. To make a button behave differently in one application, u
 applies* lets each button be *Same as everywhere*, *Nothing* (switch the global action off in that application) or
 any of the actions above; it is saved with Apply like the rest of the profile.
 
+### The radial menu
+
+Bind a button to **Radial menu** and it opens a pie menu in the middle of the screen you are working on. Tap the button,
+push the puck toward a slice (the lit slice and the dot show where you are aiming), then tap the button again to pick it.
+Any other button cancels, and so does waiting too long. While the menu is open every other 3D application stands still,
+so the puck steers only the menu. Slices run clockwise from the top, and the top is *away from you*. Choose **4 or 8
+slices** in *Edit radial menu…*; each slice has a name and any of the actions above. Four slices are easiest to hit; eight
+suit longer menus, and diagonals land correctly.
+
+<table>
+  <tr>
+    <td align="center"><img src="docs/images/radial-4.png" alt="A four-slice radial menu with Undo lit" width="300"><br><sub><b>4 slices</b>: Undo, Redo, Paste, Copy</sub></td>
+    <td align="center"><img src="docs/images/radial-8.png" alt="An eight-slice radial menu with Redo lit" width="300"><br><sub><b>8 slices</b>: the puck pushed up and right lights Redo</sub></td>
+  </tr>
+</table>
+
+The pictures are drawn from the overlay's own QML (`tools/radialshot`), so the colours follow your Plasma theme. A menu can
+also pick by pushing the puck all the way out (*Also pick by pushing the puck all the way out*, off by default).
+
 Good to know:
 
 - Input is sent through a virtual keyboard-and-mouse device made with `/dev/uinput`, created the first time an action runs.

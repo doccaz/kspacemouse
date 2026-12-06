@@ -5,6 +5,9 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+### Changed
+- README: a section on the radial menu with 4- and 8-slice pictures, drawn from the overlay's own QML by the new `tools/radialshot`.
+
 ## [0.6.2] - 2026-12-06
 
 ### Fixed
