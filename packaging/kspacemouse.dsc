@@ -2,7 +2,7 @@ Format: 3.0 (quilt)
 Source: kspacemouse
 Binary: kspacemouse
 Architecture: any
-Version: 0.5.1-1
+Version: 0.6.0-1
 Maintainer: Erico Mendonca <erico.mendonca@gmail.com>
 Homepage: https://github.com/doccaz/kspacemouse
 Standards-Version: 4.7.0

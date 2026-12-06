@@ -5,6 +5,8 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.6.0] - 2026-12-06
+
 ### Added
 - **More about the device on the Device tab:** a friendly model name and the USB id (`256f:c63a`) from spacenavd, and the kernel's HID version (the closest thing to a firmware number; hover for the caveat). Rows the system cannot fill in are hidden. Firmware and battery are still unavailable: spacenavd does not report them.
 - **Radial menu.** Edit it in the Actions tab (and per profile in the Profiles tab): pick *Radial menu* for a button, then *Edit radial menu…* for 4 or 8 slices, each with a name and any ordinary action. Pushing the puck all the way out picks only if you ask for it. A new button action type, `radial`, holds one to eight slices, each an ordinary action that runs as a tap; the button opens the menu, the puck picks (a second tap, or a flick past the rim), another button cancels. While it is open every other client is silenced and the puck is read from spacenavd's raw axis events; the sensitivity always comes back, even after a crash, and a menu nobody finishes closes itself after 15 seconds. The menu is drawn as a round overlay centred on the screen (a layer-shell surface on Wayland, which takes no keyboard or pointer input; a plain always-on-top window elsewhere), lighting the slice under the puck.
@@ -166,7 +168,8 @@ First release. It works on real hardware (a SpaceMouse Wireless over Bluetooth) 
 - The 3D test view moves the object in the camera's axes (push/pull is depth, with the sign that matches a real
   device), over a ground plane that never cuts through it.
 
-[Unreleased]: https://github.com/doccaz/kspacemouse/compare/v0.5.1...HEAD
+[Unreleased]: https://github.com/doccaz/kspacemouse/compare/v0.6.0...HEAD
+[0.6.0]: https://github.com/doccaz/kspacemouse/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/doccaz/kspacemouse/compare/v0.5.0...v0.5.1
 [0.5.0]: https://github.com/doccaz/kspacemouse/compare/v0.4.0...v0.5.0
 [0.4.0]: https://github.com/doccaz/kspacemouse/compare/v0.3.0...v0.4.0

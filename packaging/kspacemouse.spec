@@ -20,7 +20,7 @@
 # One spec for openSUSE (Tumbleweed, Leap, Slowroll) and Fedora; OBS picks the distribution.
 
 Name:           kspacemouse
-Version:        0.5.1
+Version:        0.6.0
 Release:        0
 Summary:        Plasma settings, tray and button actions for 3Dconnexion SpaceMouse
 License:        GPL-2.0-only OR GPL-3.0-only

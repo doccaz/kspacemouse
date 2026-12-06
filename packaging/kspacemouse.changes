@@ -1,4 +1,14 @@
 -------------------------------------------------------------------
+Sun Dec  6 12:00:00 UTC 2026 - Erico Mendonca <erico.mendonca@gmail.com>
+
+- Update to 0.6.0:
+  * Radial (pie) menu opened by a button, with an editor in the Actions and
+    Profiles tabs; 4 or 8 slices, each any ordinary action
+  * Device tab shows the model name, USB id and HID version
+  * Dead zone and response curve for the web bridge, per profile
+  * Application icon
+
+-------------------------------------------------------------------
 Fri Dec  4 22:00:00 UTC 2026 - Erico Mendonca <erico.mendonca@gmail.com>
 
 - Update to 0.5.1:
