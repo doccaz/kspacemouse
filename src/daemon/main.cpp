@@ -98,6 +98,8 @@ int main(int argc, char **argv)
     ActionEngine actions(&core, &inputSender);
     actions.setBridgeOwnsButtons([&bridge] { return bridge.activeClientCount() > 0; }); // a page we are driving gets the buttons
     dbus.setActionEngine(&actions);
+    RadialMenu radial(&core, &applier); // what a "radial menu" button opens; the overlay that draws it comes later
+    actions.setRadialMenu(&radial);
     actions.setProfileButtons([&engine]() -> const ButtonOverrides * {
         const Profile *p = engine.activeProfile();
         return p ? &p->buttons : nullptr;

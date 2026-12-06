@@ -26,7 +26,12 @@ ActionEngine::ActionEngine(DaemonCore *core, InputSender *sender, QObject *paren
     connect(&m_macroTimer, &QTimer::timeout, this, &ActionEngine::continueMacro);
     m_launcher = [](const QString &program, const QStringList &args) { return QProcess::startDetached(program, args); };
     connect(core, &DaemonCore::rawButton, this, &ActionEngine::onRawButton);
-    connect(core, &DaemonCore::pausedChanged, this, [this](bool paused) { if (paused) releaseAll(); });
+    connect(core, &DaemonCore::pausedChanged, this, [this](bool paused) {
+        if (paused) {
+            closeRadial();
+            releaseAll();
+        }
+    });
     connect(core, &DaemonCore::connectedChanged, this, [this](bool connected) {
         if (!connected) {
             releaseAll();
@@ -37,7 +42,10 @@ ActionEngine::ActionEngine(DaemonCore *core, InputSender *sender, QObject *paren
         }
     });
     connect(core, &DaemonCore::deviceInfoChanged, this, [this] {
-        if (!m_core->hasDevice()) releaseAll();
+        if (!m_core->hasDevice()) {
+            closeRadial();
+            releaseAll();
+        }
         reloadSpacenavdBindings();
     });
     connect(core->config(), &SpnavConfig::externallyChanged, this, [this] { reloadSpacenavdBindings(); });
@@ -110,6 +118,11 @@ void ActionEngine::onRawButton(int button, bool pressed)
         else for (int i = a.keys.size() - 1; i >= 0; --i) up(a.keys.at(i));
         return;
     }
+    if (m_radial && m_radial->isOpen()) { // a menu is up: its own button picks or cancels, any other button cancels
+        if (button == m_radialButton) m_radial->toggle();
+        else m_radial->cancel();
+        return;
+    }
     if (m_held.contains(button)) return; // a duplicate down event
     if (!m_boundKnown) return;
     if (m_bridgeOwns && m_bridgeOwns()) return;
@@ -123,6 +136,45 @@ void ActionEngine::onRawButton(int button, bool pressed)
         action = m_bindings.get(button);
     }
     if (!action) return;
+    if (action->type == Action::Radial) { // drawing a menu needs no input device; what a slice does is checked when it is picked
+        openRadial(*action, button);
+        return;
+    }
+    perform(*action, button);
+}
+
+void ActionEngine::setRadialMenu(RadialMenu *menu)
+{
+    if (m_radial) disconnect(m_radial, nullptr, this, nullptr);
+    m_radial = menu;
+    if (!menu) return;
+    connect(menu, &RadialMenu::picked, this, [this](int slice) {
+        if (!m_radialAction || slice < 0 || slice >= int(m_radialAction->slots.size())) return;
+        const RadialSlot &s = m_radialAction->slots[size_t(slice)];
+        if (!s.action) return; // an empty slice
+        Action a = *s.action;
+        a.hold = false; // a slice is always a tap
+        perform(a, -1);
+    });
+}
+
+void ActionEngine::openRadial(const Action &action, int button)
+{
+    if (!m_radial) return;
+    m_radialAction = action;
+    m_radialButton = button;
+    m_radial->setLayout(action.radialSlotCount(), action.radialLabels());
+    m_radial->open();
+}
+
+void ActionEngine::closeRadial()
+{
+    if (m_radial && m_radial->isOpen()) m_radial->cancel();
+}
+
+void ActionEngine::perform(const Action &actionRef, int button)
+{
+    const std::optional<Action> action = actionRef;
     if (action->type == Action::Run) { // needs no input device
         if (m_launcher(action->program, action->args)) {
             if (!m_error.isEmpty()) { m_error.clear(); Q_EMIT changed(); }
@@ -151,7 +203,8 @@ void ActionEngine::onRawButton(int button, bool pressed)
         return;
     case Action::Click: down(action->mouseButton); break;
     case Action::Keys: for (int k : action->keys) down(k); break;
-    case Action::Run: return;
+    case Action::Run:
+    case Action::Radial: return;
     }
     if (action->hold) {
         m_held.insert(button, *action);

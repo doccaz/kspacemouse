@@ -6,7 +6,9 @@
 #include <QString>
 #include <QStringList>
 #include <map>
+#include <memory>
 #include <optional>
+#include <vector>
 
 /// Keys are stored as physical keys (Linux evdev codes) with short names, not as the characters they produce: what a
 /// layout does with them is the compositor's business. The names are the ones in the table, lower case.
@@ -32,17 +34,28 @@ struct MacroStep {
     }
 };
 
+struct Action;
+
+/// One slice of a radial menu: a label (empty: show the action's summary) and what it does (null: an empty slice).
+struct RadialSlot {
+    QString label;
+    std::shared_ptr<const Action> action;
+    bool operator==(const RadialSlot &o) const;
+};
+
 /// One thing a device button can do on the desktop: press a key combination, click or scroll, run a program, or play a
 /// short macro. For keys, clicks and scrolls a "tap" happens when the button goes down, and a "hold" keeps the keys or
 /// the mouse button down (or keeps scrolling) until the button comes up.
 struct Action {
-    enum Type { Keys, Click, Scroll, Run, Macro };
+    enum Type { Keys, Click, Scroll, Run, Macro, Radial };
     enum ScrollDirection { ScrollUp, ScrollDown, ScrollLeft, ScrollRight };
     static int maxKeys() { return 6; }
     static int maxNotches() { return 20; }
     static int maxSteps() { return 32; }
     static int maxWaitMs() { return 5000; }
     static int maxTotalWaitMs() { return 15000; }
+    static int maxSlots() { return 8; }
+    static int maxLabel() { return 24; }
 
     Type type = Keys;
     QList<int> keys;       ///< Keys: evdev key codes, pressed in this order and released in reverse
@@ -53,8 +66,15 @@ struct Action {
     QString program;       ///< Run: never passed through a shell
     QStringList args;
     QList<MacroStep> steps; ///< Macro
+    /// Radial: the slices, clockwise from North (one to eight). Each holds an ordinary action that runs as a tap, never
+    /// another menu. The button opens the menu; the puck picks.
+    std::vector<RadialSlot> slots;
 
     bool isValid() const;
+    /// Radial: how many slices the menu is drawn with, 4 for up to four slots and 8 beyond that.
+    int radialSlotCount() const { return slots.size() <= 4 ? 4 : 8; }
+    /// Radial: one label per drawn slice (the slot's own, else its action's summary, else empty).
+    QStringList radialLabels() const;
     QJsonObject toJson() const;
     /// nullopt for anything that is not a valid action.
     static std::optional<Action> fromJson(const QJsonObject &json);
@@ -73,11 +93,7 @@ struct Action {
     QString macroText() const; ///< empty unless this is a Macro
     /// "Ctrl+Shift+Z", "Hold Space", "Middle click", "Scroll down x3", "Run firefox", "Macro: ctrl+a; wait 100"
     QString summary() const;
-    bool operator==(const Action &o) const
-    {
-        return type == o.type && keys == o.keys && mouseButton == o.mouseButton && hold == o.hold && scrollDirection == o.scrollDirection
-            && notches == o.notches && program == o.program && args == o.args && steps == o.steps;
-    }
+    bool operator==(const Action &o) const;
 };
 
 /// The action of each device button (a global default; profiles may override later).

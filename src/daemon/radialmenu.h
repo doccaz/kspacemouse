@@ -6,6 +6,7 @@
 #include "radialgeometry.h"
 
 #include <QObject>
+#include <QStringList>
 #include <array>
 
 /// The radial menu's behaviour, without any drawing: while it is open every other client is silenced (the user's
@@ -30,6 +31,13 @@ public:
 
     void setConfig(const Radial::Config &config) { m_config = config; }
     void setAxes(const Axes &axes) { m_axes = axes; }
+    /// How many slices to draw (4 or 8) and what to call them; used by the next open() (and by the overlay).
+    void setLayout(int slots, const QStringList &labels)
+    {
+        m_config.slots = slots;
+        m_labels = labels;
+    }
+    QStringList labels() const { return m_labels; }
     /// How long a menu may stay open without a decision; then it cancels itself.
     void setTimeout(int ms) { m_timeoutMs = ms; }
 
@@ -40,6 +48,7 @@ public:
     void open();
     void close();  ///< end it with no choice and no signal besides closed()
     void toggle(); ///< open; or pick the lit slice; or cancel
+    void cancel(); ///< end it with no choice, announcing cancelled() as well as closed()
 
 Q_SIGNALS:
     void opened();
@@ -52,12 +61,12 @@ Q_SIGNALS:
 private:
     void onRawAxis(int idx, int value);
     void pick(int slice);
-    void cancel();
     void end();
 
     DaemonCore *m_core;
     ProfileApplier *m_applier;
     Radial::Config m_config;
+    QStringList m_labels;
     Radial::Selector m_selector;
     Axes m_axes;
     std::array<int, 6> m_raw{};

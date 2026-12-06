@@ -4,9 +4,11 @@
 #include "action.h"
 #include "daemoncore.h"
 #include "inputsender.h"
+#include "radialmenu.h"
 
 #include <QHash>
 #include <QObject>
+#include <QPointer>
 #include <QTimer>
 #include <QSet>
 #include <functional>
@@ -36,7 +38,13 @@ public:
     /// action; "nothing" switches the global one off for that application; no entry keeps the global action.
     void setProfileButtons(std::function<const ButtonOverrides *()> provider) { m_profileButtons = std::move(provider); }
     /// Call when the active profile changes: whatever is held was meant for the old application and is released.
-    void profileChanged() { releaseAll(); }
+    void profileChanged()
+    {
+        closeRadial();
+        releaseAll();
+    }
+    /// The menu a Radial action opens. Without one such buttons do nothing.
+    void setRadialMenu(RadialMenu *menu);
 
     /// How programs are started (a Run action). The default starts them detached, with no shell; tests replace it.
     using Launcher = std::function<bool(const QString &program, const QStringList &args)>;
@@ -61,6 +69,9 @@ Q_SIGNALS:
 private:
     void onRawButton(int button, bool pressed);
     void reloadSpacenavdBindings();
+    void perform(const Action &action, int button);
+    void openRadial(const Action &action, int button);
+    void closeRadial();
     void tap(const Action &action);
     void scrollOnce(const Action &action);
     void startMacro(const Action &action);
@@ -75,6 +86,9 @@ private:
     ActionBindings m_bindings;
     std::function<bool()> m_bridgeOwns;
     std::function<const ButtonOverrides *()> m_profileButtons;
+    QPointer<RadialMenu> m_radial;
+    std::optional<Action> m_radialAction; ///< the menu on screen, as it was when it opened
+    int m_radialButton = -1;
     QSet<int> m_spacenavdBound;
     QHash<int, Action> m_held;   ///< button -> the hold action it is keeping down
     QHash<int, int> m_downCount; ///< key code -> how many held actions need it down

@@ -376,6 +376,120 @@ private Q_SLOTS:
     }
 
     // ---- which action each button runs ----
+    // ---- radial menus ----
+    static Action radial(std::initializer_list<std::pair<QString, std::optional<Action>>> slots)
+    {
+        Action a;
+        a.type = Action::Radial;
+        for (const auto &s : slots) a.slots.push_back(RadialSlot{s.first, s.second ? std::make_shared<const Action>(*s.second) : nullptr});
+        return a;
+    }
+
+    void aRadialMenuHoldsUpToEightSlotsOfOrdinaryActions()
+    {
+        const Action undo = *Action::fromKeyText(QStringLiteral("ctrl+z"), false);
+        const Action r = radial({{QStringLiteral("Undo"), undo}});
+        QVERIFY(r.isValid());
+        Action eight;
+        eight.type = Action::Radial;
+        for (int i = 0; i < 8; ++i) eight.slots.push_back(RadialSlot{QString(), std::make_shared<const Action>(undo)});
+        QVERIFY(eight.isValid());
+        eight.slots.push_back(RadialSlot{QString(), std::make_shared<const Action>(undo)});
+        QVERIFY(!eight.isValid()); // nine
+        Action none;
+        none.type = Action::Radial;
+        QVERIFY(!none.isValid()); // no slots
+        QVERIFY(!radial({{QStringLiteral("empty"), std::nullopt}}).isValid()); // nothing in any slot
+        QVERIFY(radial({{QStringLiteral("a"), std::nullopt}, {QStringLiteral("b"), undo}}).isValid()); // gaps are fine
+    }
+
+    void aSlotCannotHoldAnotherMenuOrAnInvalidActionOrALongLabel()
+    {
+        const Action undo = *Action::fromKeyText(QStringLiteral("ctrl+z"), false);
+        const Action inner = radial({{QStringLiteral("x"), undo}});
+        QVERIFY(!radial({{QStringLiteral("menu"), inner}}).isValid());
+        Action bad;
+        bad.type = Action::Click;
+        bad.mouseButton = 0;
+        QVERIFY(!radial({{QStringLiteral("bad"), bad}, {QStringLiteral("ok"), undo}}).isValid());
+        Action held = undo;
+        held.hold = true; // a slice is always a tap
+        QVERIFY(!radial({{QStringLiteral("held"), held}, {QStringLiteral("ok"), undo}}).isValid());
+        QVERIFY(!radial({{QString(40, QLatin1Char('x')), undo}}).isValid());
+        QVERIFY(radial({{QString(24, QLatin1Char('x')), undo}}).isValid());
+    }
+
+    void aRadialMenuCannotBeHeld()
+    {
+        Action r = radial({{QStringLiteral("a"), *Action::fromKeyText(QStringLiteral("a"), false)}});
+        r.hold = true;
+        QVERIFY(!r.isValid());
+    }
+
+    void aRadialMenuRoundTripsThroughJson()
+    {
+        const Action r = radial({{QStringLiteral("Undo"), *Action::fromKeyText(QStringLiteral("ctrl+z"), false)},
+                                 {QString(), std::nullopt},
+                                 {QStringLiteral("Files"), *Action::fromCommandText(QStringLiteral("dolphin --new-window"))},
+                                 {QStringLiteral("Seq"), *Action::fromMacroText(QStringLiteral("ctrl+a; wait 50; ctrl+c"))},
+                                 {QStringLiteral("Down"), *Action::fromJson(QJsonObject{{QStringLiteral("type"), QStringLiteral("scroll")}, {QStringLiteral("direction"), QStringLiteral("down")}})}});
+        const QJsonObject json = r.toJson();
+        QCOMPARE(json.value(QStringLiteral("type")).toString(), QStringLiteral("radial"));
+        QCOMPARE(json.value(QStringLiteral("slots")).toArray().size(), 5);
+        const auto back = Action::fromJson(QJsonDocument::fromJson(QJsonDocument(json).toJson()).object());
+        QVERIFY(back);
+        QVERIFY(*back == r);
+        QCOMPARE(back->slots.at(0).label, QStringLiteral("Undo"));
+        QVERIFY(!back->slots.at(1).action);
+        QVERIFY(back->slots.at(2).action->type == Action::Run);
+    }
+
+    void radialJsonKeepsWhatIsValidAndRejectsTheRest()
+    {
+        auto parse = [](const QByteArray &json) { return Action::fromJson(QJsonDocument::fromJson(json).object()); };
+        // a slot whose action is invalid becomes an empty slot; the menu survives if something is left
+        const auto some = parse(R"({"type":"radial","slots":[{"label":"x","action":{"type":"click","button":"nope"}},{"label":"u","action":{"type":"keys","keys":["ctrl","z"]}}]})");
+        QVERIFY(some);
+        QVERIFY(!some->slots.at(0).action);
+        QVERIFY(some->slots.at(1).action);
+        // a hold in a slice is dropped, a nested menu beside a usable slice becomes an empty slice
+        const auto held = parse(R"({"type":"radial","slots":[{"action":{"type":"keys","keys":["a"],"hold":true}}]})");
+        QVERIFY(held);
+        QVERIFY(!held->slots.at(0).action->hold);
+        const auto nested = parse(R"({"type":"radial","slots":[{"action":{"type":"radial","slots":[{"action":{"type":"keys","keys":["a"]}}]}},{"action":{"type":"keys","keys":["b"]}}]})");
+        QVERIFY(nested);
+        QVERIFY(!nested->slots.at(0).action);
+        QVERIFY(nested->slots.at(1).action);
+        QVERIFY(!parse(R"({"type":"radial","slots":[]})"));
+        QVERIFY(!parse(R"({"type":"radial"})"));
+        QVERIFY(!parse(R"({"type":"radial","slots":[{"action":{"type":"click","button":"nope"}}]})")); // nothing usable
+        QVERIFY(!parse(R"({"type":"radial","slots":[{"action":{"type":"radial","slots":[{"action":{"type":"keys","keys":["a"]}}]}}]})")); // nested menu
+        QVERIFY(!parse(R"({"type":"radial","slots":"many"})"));
+        QVERIFY(!parse(R"({"type":"radial","slots":[1,2,3]})"));
+    }
+
+    void radialMenusDifferByTheirSlotsAndLabels()
+    {
+        const Action a = *Action::fromKeyText(QStringLiteral("a"), false);
+        const Action b = *Action::fromKeyText(QStringLiteral("b"), false);
+        QVERIFY(radial({{QStringLiteral("x"), a}}) == radial({{QStringLiteral("x"), a}}));
+        QVERIFY(!(radial({{QStringLiteral("x"), a}}) == radial({{QStringLiteral("y"), a}})));
+        QVERIFY(!(radial({{QStringLiteral("x"), a}}) == radial({{QStringLiteral("x"), b}})));
+        QVERIFY(!(radial({{QStringLiteral("x"), a}}) == radial({{QStringLiteral("x"), a}, {QString(), std::nullopt}})));
+        QVERIFY(!(radial({{QStringLiteral("x"), a}}) == radial({{QStringLiteral("x"), std::nullopt}, {QStringLiteral("y"), a}})));
+    }
+
+    void radialSlotCountIsFourOrEightAndLabelsFallBackToTheActionsSummary()
+    {
+        const Action a = *Action::fromKeyText(QStringLiteral("ctrl+z"), false);
+        QCOMPARE(radial({{QStringLiteral("a"), a}}).radialSlotCount(), 4);
+        QCOMPARE(radial({{QString(), a}, {QString(), a}, {QString(), a}, {QString(), a}}).radialSlotCount(), 4);
+        QCOMPARE(radial({{QString(), a}, {QString(), a}, {QString(), a}, {QString(), a}, {QString(), a}}).radialSlotCount(), 8);
+        const Action r = radial({{QStringLiteral("Undo"), a}, {QString(), a}, {QString(), std::nullopt}});
+        QCOMPARE(r.radialLabels(), (QStringList{QStringLiteral("Undo"), QStringLiteral("Ctrl+Z"), QString(), QString()}));
+        QCOMPARE(r.summary(), QStringLiteral("Radial menu: 2 of 4 slots"));
+    }
+
     void actionsAreKeptPerButtonAndValidated()
     {
         ActionBindings b;

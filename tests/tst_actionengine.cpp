@@ -6,6 +6,9 @@
 #include "daemoncore.h"
 #include "fakespnavserver.h"
 #include "inputsender.h"
+#include "profileapplier.h"
+#include "profileengine.h"
+#include "radialmenu.h"
 
 #include <QDir>
 #include <QFile>
@@ -77,6 +80,24 @@ class TstActionEngine : public QObject
     bool launchSucceeds = true;
     ButtonOverrides profile;   ///< what the (pretend) active profile says
     bool haveProfile = false;
+    ProfileEngine *profiles = nullptr;
+    ProfileApplier *applier = nullptr;
+    RadialMenu *menu = nullptr;
+
+    static Action radialOf(std::initializer_list<std::pair<QString, Action>> slots)
+    {
+        Action a;
+        a.type = Action::Radial;
+        for (const auto &s : slots) a.slots.push_back(RadialSlot{s.first, std::make_shared<const Action>(s.second)});
+        return a;
+    }
+    // Push the puck at \a degrees clockwise from North, \a fraction of full travel (the menu's default axes).
+    void pushPuck(double degrees, double fraction)
+    {
+        const double r = degrees * M_PI / 180.0;
+        server.sendRawAxis(0, int(std::lround(350 * fraction * std::sin(r))));
+        server.sendRawAxis(2, -int(std::lround(350 * fraction * std::cos(r))));
+    }
 
     void connectCore()
     {
@@ -109,9 +130,255 @@ private Q_SLOTS:
         engine = new ActionEngine(core, &sender, this);
         engine->setSettingsPath(dir.filePath(QStringLiteral("actions.json")));
         engine->setBridgeOwnsButtons([this] { return bridgeOwns; });
+        // never start a real program from a test (the default launcher would)
+        engine->setLauncher([this](const QString &program, const QStringList &args) {
+            launched.append({program, args});
+            return launchSucceeds;
+        });
         QFile::remove(dir.filePath(QStringLiteral("actions.json")));
+        profiles = new ProfileEngine(this);
+        profiles->setStorePath(dir.filePath(QStringLiteral("profiles.json")));
+        applier = new ProfileApplier(core, profiles, this);
+        applier->setMarkerPath(dir.filePath(QStringLiteral("muted.json")));
+        QFile::remove(dir.filePath(QStringLiteral("muted.json")));
+        menu = new RadialMenu(core, applier, this);
     }
-    void cleanup() { delete engine; delete core; engine = nullptr; core = nullptr; server.stopListening(); }
+    void cleanup()
+    {
+        delete engine; delete menu; delete applier; delete profiles; delete core;
+        engine = nullptr; menu = nullptr; applier = nullptr; profiles = nullptr; core = nullptr;
+        server.stopListening();
+    }
+
+    // ---- radial menus ----
+    void pressingARadialButtonOpensTheMenuWithItsOwnLayout()
+    {
+        connectCore();
+        engine->setRadialMenu(menu);
+        const Action r = radialOf({{QStringLiteral("Undo"), keys({KEY_LEFTCTRL, KEY_Z})}, {QString(), keys({KEY_F5})}, {QString(), click(BTN_MIDDLE)},
+                                   {QString(), keys({KEY_A})}, {QString(), keys({KEY_B})}});
+        QVERIFY(engine->setAction(3, r));
+        press(3);
+        QVERIFY(menu->isOpen());
+        QCOMPARE(menu->config().slots, 8);
+        QCOMPARE(menu->labels().size(), 8);
+        QCOMPARE(menu->labels().at(0), QStringLiteral("Undo"));
+        QCOMPARE(menu->labels().at(1), QStringLiteral("F5"));
+        QVERIFY(sender.events.isEmpty()); // nothing is typed just by opening it
+        release(3);
+        QVERIFY(menu->isOpen()); // letting go keeps it open: it is tap to open, not hold to show
+    }
+
+    void aMenuWithFourSlotsOrFewerIsDrawnWithFour()
+    {
+        connectCore();
+        engine->setRadialMenu(menu);
+        QVERIFY(engine->setAction(3, radialOf({{QStringLiteral("Undo"), keys({KEY_LEFTCTRL, KEY_Z})}, {QStringLiteral("Redo"), keys({KEY_LEFTCTRL, KEY_Y})}})));
+        press(3);
+        QCOMPARE(menu->config().slots, 4);
+        QCOMPARE(menu->labels().size(), 4);
+    }
+
+    void aSecondPressPicksTheLitSliceAndTypesItsAction()
+    {
+        connectCore();
+        engine->setRadialMenu(menu);
+        QVERIFY(engine->setAction(3, radialOf({{QStringLiteral("Up"), keys({KEY_A})}, {QStringLiteral("Right"), keys({KEY_LEFTCTRL, KEY_Z})}})));
+        press(3);
+        QTRY_COMPARE(server.config.sens, 0.0f); // every other client is silenced while it is open
+        pushPuck(90, 0.5);
+        QTRY_COMPARE(menu->active(), 1);
+        release(3);
+        press(3);
+        QVERIFY(!menu->isOpen());
+        QCOMPARE(sender.events, (Events{{KEY_LEFTCTRL, true}, {KEY_Z, true}, {KEY_Z, false}, {KEY_LEFTCTRL, false}})); // a tap
+        QTRY_COMPARE(server.config.sens, 1.0f);
+    }
+
+    void aFlickPicksWithoutAnotherPress()
+    {
+        connectCore();
+        engine->setRadialMenu(menu);
+        QVERIFY(engine->setAction(3, radialOf({{QStringLiteral("N"), keys({KEY_A})}, {QStringLiteral("E"), keys({KEY_B})}})));
+        press(3);
+        QTRY_COMPARE(server.config.sens, 0.0f);
+        pushPuck(0, 0.5);
+        QTRY_COMPARE(menu->active(), 0);
+        pushPuck(0, 1.0);
+        QTRY_VERIFY(!menu->isOpen());
+        QCOMPARE(sender.events, (Events{{KEY_A, true}, {KEY_A, false}}));
+    }
+
+    void everyKindOfActionCanSitInASlice()
+    {
+        connectCore();
+        engine->setRadialMenu(menu);
+        Action run;
+        run.type = Action::Run;
+        run.program = QStringLiteral("dolphin");
+        Action macro = *Action::fromMacroText(QStringLiteral("a; b"));
+        QVERIFY(engine->setAction(3, radialOf({{QStringLiteral("run"), run}, {QStringLiteral("click"), click(BTN_RIGHT)}, {QStringLiteral("scroll"), scrollAction(Action::ScrollDown, 2)},
+                                               {QStringLiteral("macro"), macro}})));
+        auto pickSlice = [&](double degrees) {
+            press(3);
+            QVERIFY(menu->isOpen());
+            pushPuck(degrees, 0.5);
+            QTRY_VERIFY(menu->active() >= 0);
+            press(3);
+            QVERIFY(!menu->isOpen());
+            QTRY_COMPARE(server.config.sens, 1.0f);
+        };
+        pickSlice(0);   // Run
+        QCOMPARE(launched.size(), 1);
+        QCOMPARE(launched.at(0).first, QStringLiteral("dolphin"));
+        pickSlice(90);  // Click
+        QCOMPARE(sender.events.last(), (std::pair<int, bool>{BTN_RIGHT, false}));
+        pickSlice(180); // Scroll
+        QCOMPARE(sender.scrolls, (QList<std::pair<int, int>>{{0, -2}}));
+        sender.events.clear();
+        pickSlice(270); // Macro
+        QTRY_VERIFY_WITH_TIMEOUT(sender.events.contains({KEY_B, false}), 2000);
+    }
+
+    void anEmptySliceDoesNothingAndTheMenuCloses()
+    {
+        connectCore();
+        engine->setRadialMenu(menu);
+        Action r;
+        r.type = Action::Radial;
+        r.slots.push_back(RadialSlot{QString(), nullptr});
+        r.slots.push_back(RadialSlot{QStringLiteral("E"), std::make_shared<const Action>(keys({KEY_A}))});
+        QVERIFY(engine->setAction(3, r));
+        press(3);
+        QTRY_COMPARE(server.config.sens, 0.0f);
+        pushPuck(0, 0.5); // the empty slice
+        QTRY_COMPARE(menu->active(), 0);
+        press(3);
+        QVERIFY(!menu->isOpen());
+        QVERIFY(sender.events.isEmpty());
+    }
+
+    void pressingAnotherButtonWhileItIsOpenCancelsAndDoesNotFireThatButtonsAction()
+    {
+        connectCore();
+        engine->setRadialMenu(menu);
+        QVERIFY(engine->setAction(3, radialOf({{QStringLiteral("a"), keys({KEY_A})}})));
+        QVERIFY(engine->setAction(4, keys({KEY_B})));
+        press(3);
+        QVERIFY(menu->isOpen());
+        press(4);
+        QVERIFY(!menu->isOpen());
+        QVERIFY(sender.events.isEmpty());
+        press(4); // with the menu gone it is an ordinary button again
+        QCOMPARE(sender.events, (Events{{KEY_B, true}, {KEY_B, false}}));
+    }
+
+    void anotherButtonCancelsEvenWhenASliceIsLit()
+    {
+        connectCore();
+        engine->setRadialMenu(menu);
+        QVERIFY(engine->setAction(3, radialOf({{QStringLiteral("a"), keys({KEY_A})}})));
+        QVERIFY(engine->setAction(4, keys({KEY_B})));
+        press(3);
+        QTRY_COMPARE(server.config.sens, 0.0f);
+        pushPuck(0, 0.5);
+        QTRY_COMPARE(menu->active(), 0);
+        QSignalSpy cancelled(menu, &RadialMenu::cancelled);
+        press(4);
+        QVERIFY(!menu->isOpen());
+        QCOMPARE(cancelled.count(), 1);
+        QVERIFY(sender.events.isEmpty()); // neither the lit slice nor the other button's action
+    }
+
+    void pausingTheDaemonOrChangingProfileClosesTheMenu()
+    {
+        connectCore();
+        engine->setRadialMenu(menu);
+        QVERIFY(engine->setAction(3, radialOf({{QStringLiteral("a"), keys({KEY_A})}})));
+        press(3);
+        QVERIFY(menu->isOpen());
+        core->setPaused(true);
+        QVERIFY(!menu->isOpen());
+        core->setPaused(false);
+        press(3);
+        QVERIFY(menu->isOpen());
+        engine->profileChanged();
+        QVERIFY(!menu->isOpen());
+        QTRY_COMPARE(server.config.sens, 1.0f);
+    }
+
+    void pickingASliceBeyondTheSlotsThatExistDoesNothing()
+    {
+        connectCore();
+        engine->setRadialMenu(menu);
+        // two slots are drawn as four: the third and fourth are empty
+        QVERIFY(engine->setAction(3, radialOf({{QStringLiteral("a"), keys({KEY_A})}, {QStringLiteral("b"), keys({KEY_B})}})));
+        press(3);
+        QTRY_COMPARE(server.config.sens, 0.0f);
+        pushPuck(180, 0.5); // slice 2
+        QTRY_COMPARE(menu->active(), 2);
+        press(3);
+        QVERIFY(!menu->isOpen());
+        QVERIFY(sender.events.isEmpty());
+    }
+
+    void theMenuClosesWhenTheDeviceGoesAway()
+    {
+        connectCore();
+        engine->setRadialMenu(menu);
+        QVERIFY(engine->setAction(3, radialOf({{QStringLiteral("a"), keys({KEY_A})}})));
+        press(3);
+        QVERIFY(menu->isOpen());
+        server.setStringReply(DevName, ""); // the device is unplugged
+        server.sendDevice(1, 1, 0, 0, 0);
+        QTRY_VERIFY(!core->hasDevice());
+        QVERIFY(!menu->isOpen());
+    }
+
+    void aPageTheBridgeIsDrivingKeepsTheButtonsSoTheMenuStaysClosed()
+    {
+        connectCore();
+        engine->setRadialMenu(menu);
+        QVERIFY(engine->setAction(3, radialOf({{QStringLiteral("a"), keys({KEY_A})}})));
+        bridgeOwns = true;
+        press(3);
+        QVERIFY(!menu->isOpen());
+    }
+
+    void withoutAMenuAttachedARadialButtonDoesNothing()
+    {
+        connectCore();
+        QVERIFY(engine->setAction(3, radialOf({{QStringLiteral("a"), keys({KEY_A})}})));
+        press(3);
+        QVERIFY(!menu->isOpen());
+        QVERIFY(sender.events.isEmpty());
+    }
+
+    void aRadialButtonIsKeptAcrossSaveAndLoad()
+    {
+        connectCore();
+        const Action r = radialOf({{QStringLiteral("Undo"), keys({KEY_LEFTCTRL, KEY_Z})}});
+        QVERIFY(engine->setAction(3, r));
+        ActionEngine again(core, &sender);
+        again.setSettingsPath(dir.filePath(QStringLiteral("actions.json")));
+        again.load();
+        QVERIFY(again.bindings().get(3));
+        QVERIFY(*again.bindings().get(3) == r);
+    }
+
+    void aProfileMayGiveAButtonItsOwnMenu()
+    {
+        connectCore();
+        engine->setRadialMenu(menu);
+        ButtonOverrides o;
+        QVERIFY(o.setAction(3, radialOf({{QStringLiteral("P"), keys({KEY_P})}})));
+        profile = o;
+        haveProfile = true;
+        engine->setProfileButtons([this]() -> const ButtonOverrides * { return haveProfile ? &profile : nullptr; });
+        press(3);
+        QVERIFY(menu->isOpen());
+        QCOMPARE(menu->labels().at(0), QStringLiteral("P"));
+    }
 
     // ---- taps and holds ----
     void aTapPressesTheKeysInOrderAndReleasesThemBackwardsAtOnce()

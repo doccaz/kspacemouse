@@ -171,9 +171,43 @@ QString quoteWord(const QString &w)
 }
 } // namespace
 
+bool RadialSlot::operator==(const RadialSlot &o) const
+{
+    if (label != o.label || bool(action) != bool(o.action)) return false;
+    return !action || *action == *o.action;
+}
+
+bool Action::operator==(const Action &o) const
+{
+    return type == o.type && keys == o.keys && mouseButton == o.mouseButton && hold == o.hold && scrollDirection == o.scrollDirection
+        && notches == o.notches && program == o.program && args == o.args && steps == o.steps && slots == o.slots;
+}
+
+QStringList Action::radialLabels() const
+{
+    QStringList labels;
+    for (int i = 0; i < radialSlotCount(); ++i) {
+        if (i >= int(slots.size())) { labels << QString(); continue; }
+        const RadialSlot &s = slots[size_t(i)];
+        labels << (!s.label.isEmpty() ? s.label : (s.action ? s.action->summary() : QString()));
+    }
+    return labels;
+}
+
 bool Action::isValid() const
 {
     switch (type) {
+    case Radial: {
+        if (hold || int(slots.size()) > maxSlots()) return false; // (none at all fails "any" below)
+        bool any = false;
+        for (const RadialSlot &s : slots) {
+            if (s.label.size() > maxLabel()) return false;
+            if (!s.action) continue;
+            if (s.action->type == Radial || s.action->hold || !s.action->isValid()) return false;
+            any = true;
+        }
+        return any;
+    }
     case Click: return findMouse(mouseButton) != nullptr;
     case Scroll: return scrollDirection >= 0 && scrollDirection < 4 && notches >= 1 && notches <= maxNotches();
     case Run: {
@@ -240,6 +274,18 @@ QJsonObject Action::toJson() const
         o.insert(QStringLiteral("type"), QStringLiteral("keys"));
         o.insert(QStringLiteral("keys"), keyNames(keys));
         break;
+    case Radial: {
+        o.insert(QStringLiteral("type"), QStringLiteral("radial"));
+        QJsonArray list;
+        for (const RadialSlot &s : slots) {
+            QJsonObject so;
+            if (!s.label.isEmpty()) so.insert(QStringLiteral("label"), s.label);
+            if (s.action) so.insert(QStringLiteral("action"), s.action->toJson());
+            list.append(so);
+        }
+        o.insert(QStringLiteral("slots"), list);
+        break;
+    }
     }
     if (hold) o.insert(QStringLiteral("hold"), true);
     return o;
@@ -288,6 +334,29 @@ std::optional<Action> Action::fromJson(const QJsonObject &json)
                 if (!v.isString()) return std::nullopt;
                 a.args.append(v.toString());
             }
+        }
+    } else if (type == QLatin1String("radial")) {
+        a.type = Radial;
+        if (!json.value(QStringLiteral("slots")).isArray()) return std::nullopt;
+        const QJsonArray list = json.value(QStringLiteral("slots")).toArray();
+        if (list.size() > maxSlots()) return std::nullopt;
+        for (const QJsonValue &v : list) {
+            if (!v.isObject()) return std::nullopt;
+            const QJsonObject so = v.toObject();
+            RadialSlot slot;
+            if (so.contains(QStringLiteral("label"))) {
+                if (!so.value(QStringLiteral("label")).isString()) return std::nullopt;
+                slot.label = so.value(QStringLiteral("label")).toString();
+            }
+            if (so.value(QStringLiteral("action")).isObject()) {
+                // what is unusable becomes an empty slice; a slice is always a tap, so any "hold" is dropped
+                std::optional<Action> inner = Action::fromJson(so.value(QStringLiteral("action")).toObject());
+                if (inner && inner->type != Radial) {
+                    inner->hold = false;
+                    slot.action = std::make_shared<const Action>(*inner);
+                }
+            }
+            a.slots.push_back(slot);
         }
     } else if (type == QLatin1String("macro")) {
         a.type = Macro;
@@ -513,6 +582,11 @@ QString Action::summary() const
         break;
     case Run: text = QStringLiteral("Run ") + program; break;
     case Macro: return QStringLiteral("Macro: ") + macroText();
+    case Radial: {
+        int used = 0;
+        for (const RadialSlot &s : slots) used += s.action ? 1 : 0;
+        return QStringLiteral("Radial menu: %1 of %2 slots").arg(used).arg(radialSlotCount());
+    }
     case Keys: {
         QStringList parts;
         for (int k : keys) parts << KeyNames::displayFor(k);
