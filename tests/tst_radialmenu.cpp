@@ -32,7 +32,7 @@ class TstRadialMenu : public QObject
         const int right = int(std::lround(350 * fraction * std::sin(a)));
         const int away = int(std::lround(350 * fraction * std::cos(a)));
         server.sendRawAxis(0, right);
-        server.sendRawAxis(2, -away); // pushing away is negative z on the device
+        server.sendRawAxis(2, away); // measured on a real device: pushing away is positive on raw axis 2
     }
     int axisRequests() const
     {
@@ -188,7 +188,7 @@ private Q_SLOTS:
     {
         menu->open();
         QTRY_COMPARE(server.config.sens, 0.0f);
-        server.sendRawAxis(2, -175); // pushed away: North
+        server.sendRawAxis(2, 175); // pushed away: North
         QTRY_COMPARE(menu->active(), 0);
         menu->close();
         QTRY_COMPARE(server.config.sens, 1.25f);

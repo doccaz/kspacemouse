@@ -26,5 +26,6 @@ private:
     void hide();
 
     RadialMenu *m_menu;
+    bool m_layerShell = false;
     std::unique_ptr<QQuickView> m_view;
 };

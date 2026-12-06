@@ -37,6 +37,13 @@ RadialOverlay::RadialOverlay(RadialMenu *menu, QObject *parent)
             shell->setAnchors({}); // no anchors: centred on the screen
             shell->setExclusiveZone(-1);
             shell->setScope(QStringLiteral("kspacemouse-radial"));
+            // Wherever you are working, not wherever Qt thinks the primary screen is: let the compositor choose.
+#ifdef KSPACEMOUSE_LAYERSHELL_ACTIVE_SCREEN
+            shell->setWantsToBeOnActiveScreen(true);
+#else
+            shell->setScreenConfiguration(LayerShellQt::Window::ScreenFromCompositor);
+#endif
+            m_layerShell = true;
         }
     }
 #endif
@@ -75,7 +82,7 @@ void RadialOverlay::show()
     r->setProperty("active", m_menu->active());
     r->setProperty("px", 0.0);
     r->setProperty("py", 0.0);
-    if (QScreen *s = QGuiApplication::primaryScreen()) {
+    if (!m_layerShell) if (QScreen *s = QGuiApplication::primaryScreen()) { // layer-shell surfaces are placed by the compositor
         m_view->setScreen(s);
         m_view->setPosition(s->geometry().center() - QPoint(m_view->width() / 2, m_view->height() / 2));
     }

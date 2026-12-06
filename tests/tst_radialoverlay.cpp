@@ -41,7 +41,7 @@ class TstRadialOverlay : public QObject
     {
         const double a = degrees * M_PI / 180.0;
         server.sendRawAxis(0, int(std::lround(350 * fraction * std::sin(a))));
-        server.sendRawAxis(2, -int(std::lround(350 * fraction * std::cos(a))));
+        server.sendRawAxis(2, int(std::lround(350 * fraction * std::cos(a))));
     }
 
 private Q_SLOTS:

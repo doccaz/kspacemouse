@@ -96,7 +96,7 @@ class TstActionEngine : public QObject
     {
         const double r = degrees * M_PI / 180.0;
         server.sendRawAxis(0, int(std::lround(350 * fraction * std::sin(r))));
-        server.sendRawAxis(2, -int(std::lround(350 * fraction * std::cos(r))));
+        server.sendRawAxis(2, int(std::lround(350 * fraction * std::cos(r))));
     }
 
     void connectCore()

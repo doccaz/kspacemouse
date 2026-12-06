@@ -20,10 +20,10 @@ class RadialMenu : public QObject
     Q_OBJECT
 public:
     /// Which raw device axes steer the pointer, and which way. Defaults: left/right and push/pull of the cap
-    /// (pushing away is North). The raw numbering and signs are the device's, before spacenavd's own mapping.
+    /// (pushing away is North; measured on a real SpaceMouse: pushing away is positive on raw 2). The raw numbering and signs are the device's, before spacenavd's own mapping.
     struct Axes {
         int xAxis = 0, yAxis = 2;
-        int xSign = 1, ySign = -1;
+        int xSign = 1, ySign = 1;
         double fullScale = 350.0; ///< raw units at full deflection
     };
 
