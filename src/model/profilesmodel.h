@@ -97,7 +97,7 @@ public:
 
     Q_INVOKABLE bool load();   ///< (re)read the file; a bad file keeps the current list and sets lastError
     Q_INVOKABLE bool save();   ///< validate and write; emits finished()
-    Q_INVOKABLE void revert(); ///< drop edits, keeping the selection
+    Q_INVOKABLE void revert() override; ///< drop edits, keeping the selection
     Q_INVOKABLE int addProfile();
     Q_INVOKABLE QStringList templateNames() const; ///< starting points for known applications
     Q_INVOKABLE int addFromTemplate(int index);    ///< a new, selected profile made from one; -1 if there is no such template

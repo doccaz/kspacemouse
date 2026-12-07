@@ -105,13 +105,30 @@ void DaemonCore::refreshDevice()
             Q_EMIT deviceInfoChanged();
     };
     m_client.requestString(Spnav::DevName, this, [st, finish](const SpnavStringResponse &r) {
-        st->nameOk = r.ok; st->name = r.text; finish(); });
+        st->nameOk = r.ok;
+        st->name = r.text;
+        finish();
+    });
     m_client.requestString(Spnav::DevPath, this, [st, finish](const SpnavStringResponse &r) {
-        if (r.ok) st->path = r.text; finish(); });
+        if (r.ok)
+            st->path = r.text;
+        finish();
+    });
     m_client.request(Spnav::DevNAxes, {}, this, [st, finish](const SpnavResponse &r) {
-        if (r.ok) st->axes = r.data[0]; finish(); });
+        if (r.ok)
+            st->axes = r.data[0];
+        finish();
+    });
     m_client.request(Spnav::DevUsbId, {}, this, [st, finish](const SpnavResponse &r) {
-        if (r.ok) { st->vendor = r.data[0] & 0xffff; st->product = r.data[1] & 0xffff; } finish(); });
+        if (r.ok) {
+            st->vendor = r.data[0] & 0xffff;
+            st->product = r.data[1] & 0xffff;
+        }
+        finish();
+    });
     m_client.request(Spnav::DevNButtons, {}, this, [st, finish](const SpnavResponse &r) {
-        if (r.ok) st->buttons = r.data[0]; finish(); });
+        if (r.ok)
+            st->buttons = r.data[0];
+        finish();
+    });
 }

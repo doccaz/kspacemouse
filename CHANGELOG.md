@@ -10,6 +10,7 @@ All notable changes are listed here, newest first. The format follows
   longer has to be opened by hand first.
 
 ### Changed
+- Compiler warnings from the OBS builds are gone: the device-info replies in the daemon core are laid out one statement per line (the one-line `if ...; finish();` form read as if `finish()` were guarded), the test server no longer uses C++20 designated initialisers, and `ProfilesModel::revert()` is marked `override`.
 - Packaging: the RPM build now runs the unit tests (`%check`, under a session bus), and the spec, Debian and Arch files
   recommend Qt Quick 3D (for the 3D views) and `openssl` (the web bridge makes its certificate with it). The KCM's
   licence now reads `GPL-2.0-only OR GPL-3.0-only`, like the packages, and the README explains the tag.

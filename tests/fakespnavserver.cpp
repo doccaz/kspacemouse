@@ -171,7 +171,14 @@ void FakeSpnavServer::useConfigModel()
             break;
         case CfgSave: ++config.saves; break;
         case CfgRestore: ++config.restores; break;
-        case CfgReset: ++config.resets; config = ConfigModel{.saves = config.saves, .resets = config.resets, .restores = config.restores}; break;
+        case CfgReset: {
+            ConfigModel fresh;
+            fresh.saves = config.saves;
+            fresh.resets = config.resets + 1;
+            fresh.restores = config.restores;
+            config = fresh;
+            break;
+        }
         default: return bad();
         }
         return o;
