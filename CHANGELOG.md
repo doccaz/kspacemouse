@@ -5,6 +5,8 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.6.3] - 2026-12-07
+
 ### Added
 - The tray icon's menu has a "Configure..." item that opens the 3D Mouse settings page directly, so System Settings no
   longer has to be opened by hand first.

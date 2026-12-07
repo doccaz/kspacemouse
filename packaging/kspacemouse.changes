@@ -1,4 +1,13 @@
 -------------------------------------------------------------------
+Mon Dec  7 12:00:00 UTC 2026 - Erico Mendonca <erico.mendonca@gmail.com>
+
+- Update to 0.6.3:
+  * Add a Configure item to the tray menu that opens the settings page
+  * Run the unit tests and the AppStream check while building
+  * Recommend Qt Quick 3D and openssl
+  * Fix compiler warnings
+
+-------------------------------------------------------------------
 Sun Dec  6 17:00:00 UTC 2026 - Erico Mendonca <erico.mendonca@gmail.com>
 
 - Update to 0.6.2:
