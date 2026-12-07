@@ -43,6 +43,7 @@ BuildRequires:  cmake(Qt6Test)
 BuildRequires:  systemd-rpm-macros
 BuildRequires:  udev
 BuildRequires:  appstream-glib
+BuildRequires:  AppStream
 # for %check: a session bus for the D-Bus tests, and the openssl the bridge certificate tests run
 BuildRequires:  dbus-1-daemon
 BuildRequires:  openssl
@@ -65,6 +66,7 @@ BuildRequires:  cmake(Qt6Test)
 BuildRequires:  systemd-rpm-macros
 BuildRequires:  systemd-udev
 BuildRequires:  dbus-daemon
+BuildRequires:  appstream
 BuildRequires:  openssl
 Requires:       qt6-qtdeclarative
 Requires:       kf6-kirigami
@@ -103,7 +105,7 @@ browser CAD such as Onshape use the device.
 %cmake_install
 
 %check
-appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/org.kde.kspacemouse.metainfo.xml || :
+appstreamcli validate --no-net %{buildroot}%{_datadir}/metainfo/org.kde.kspacemouse.metainfo.xml
 # The unit tests, with a session bus for the D-Bus ones and no display. Left out: the QML tests (they need the QML
 # modules at build time), the install-layout, packaging and AppStream checks (they look at the source tree) and the
 # daemon start/stop checks (they need a free port and the built daemon).
