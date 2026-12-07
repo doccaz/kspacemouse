@@ -5,6 +5,9 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+### Changed
+- README: the Overview, 3D View, Profiles, Device, Bridge and Actions pictures are re-rendered from the current build.
+
 ## [0.6.3] - 2026-12-07
 
 ### Added
