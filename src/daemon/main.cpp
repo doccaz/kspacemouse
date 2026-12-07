@@ -27,6 +27,7 @@
 #include <QFile>
 #include <QStandardPaths>
 #include <QMenu>
+#include <QProcess>
 #include <csignal>
 
 static void updateTray(KStatusNotifierItem *tray, QAction *status, QAction *profile, const DaemonCore &core,
@@ -135,10 +136,15 @@ int main(int argc, char **argv)
     QAction *bridgeAction = menu->addAction(QIcon::fromTheme(QStringLiteral("applications-internet")), i18n("Web bridge for browser CAD"));
     bridgeAction->setCheckable(true);
     QAction *reconnectAction = menu->addAction(QIcon::fromTheme(QStringLiteral("view-refresh")), i18n("Reconnect to spacenavd"));
+    QAction *configureAction = menu->addAction(QIcon::fromTheme(QStringLiteral("configure")), i18n("Configure..."));
     menu->addSeparator();
     QAction *quitAction = menu->addAction(QIcon::fromTheme(QStringLiteral("application-exit")), i18n("Quit"));
     tray.setContextMenu(menu);
 
+    // The settings page is a KCM; kcmshell6 opens just that page, without System Settings around it.
+    QObject::connect(configureAction, &QAction::triggered, &trayScope, [] {
+        QProcess::startDetached(QStringLiteral("kcmshell6"), {QStringLiteral("kcm_kspacemouse")});
+    });
     QObject::connect(pauseAction, &QAction::toggled, &core, &DaemonCore::setPaused);
     QObject::connect(&core, &DaemonCore::pausedChanged, pauseAction, &QAction::setChecked);
     QObject::connect(reconnectAction, &QAction::triggered, &core, &DaemonCore::reconnect);

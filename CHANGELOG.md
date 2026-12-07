@@ -5,6 +5,10 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- The tray icon's menu has a "Configure..." item that opens the 3D Mouse settings page directly, so System Settings no
+  longer has to be opened by hand first.
+
 ### Changed
 - Packaging: the RPM build now runs the unit tests (`%check`, under a session bus), and the spec, Debian and Arch files
   recommend Qt Quick 3D (for the 3D views) and `openssl` (the web bridge makes its certificate with it). The KCM's
