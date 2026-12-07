@@ -6,6 +6,9 @@ All notable changes are listed here, newest first. The format follows
 ## [Unreleased]
 
 ### Changed
+- Packaging: the RPM build now runs the unit tests (`%check`, under a session bus), and the spec, Debian and Arch files
+  recommend Qt Quick 3D (for the 3D views) and `openssl` (the web bridge makes its certificate with it). The KCM's
+  licence now reads `GPL-2.0-only OR GPL-3.0-only`, like the packages, and the README explains the tag.
 - README: a section on the radial menu with 4- and 8-slice pictures, drawn from the overlay's own QML by the new `tools/radialshot`.
 
 ## [0.6.2] - 2026-12-06

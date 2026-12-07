@@ -11,7 +11,9 @@ license=(GPL-2.0-only GPL-3.0-only)
 depends=(qt6-base qt6-declarative qt6-websockets layer-shell-qt libxkbcommon kcoreaddons kdbusaddons ki18n knotifications
          kstatusnotifieritem kcmutils kirigami)
 makedepends=(cmake extra-cmake-modules layer-shell-qt)
-optdepends=('spacenavd: the driver kspacemouse talks to (AUR)')
+optdepends=('spacenavd: the driver kspacemouse talks to (AUR)'
+            'qt6-quick3d: the 3D views (a flat drawing is used without it)'
+            'openssl: the web bridge makes its certificate with it')
 source=("$pkgname-$pkgver.tar.gz")
 sha256sums=('SKIP')
 

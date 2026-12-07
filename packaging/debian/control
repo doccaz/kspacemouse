@@ -32,6 +32,7 @@ Depends: ${shlibs:Depends}, ${misc:Depends},
          qml6-module-qtquick-shapes,
          qml6-module-org-kde-kirigami,
          qml6-module-org-kde-kcmutils
+Recommends: qml6-module-qtquick3d, openssl
 Description: Plasma settings, tray and button actions for 3Dconnexion SpaceMouse
  KSpaceMouse adds a "3D Mouse" page to System Settings and a tray daemon on
  top of the spacenavd driver: a live test view, motion, button and device

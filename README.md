@@ -350,7 +350,8 @@ first, and every new file carries the licence header*. Developer notes live in [
 Source files are licensed `GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL`, following the
 [KDE licensing policy](https://community.kde.org/Policies/Licensing_Policy). Build files are BSD-3-Clause; data files,
 notes and pictures are CC0-1.0. The project is [REUSE](https://reuse.software)-compliant and the texts are in
-[`LICENSES/`](LICENSES/).
+[`LICENSES/`](LICENSES/). In short: GPL version 2 or 3, plus any later version the KDE e.V. accepts. The distribution
+packages declare `GPL-2.0-only OR GPL-3.0-only`, because the last clause has no tag in distribution licence lists.
 
 ## Acknowledgements
 
