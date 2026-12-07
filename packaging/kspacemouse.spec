@@ -44,7 +44,7 @@ BuildRequires:  systemd-rpm-macros
 BuildRequires:  udev
 BuildRequires:  appstream-glib
 BuildRequires:  AppStream
-# for %check: a session bus for the D-Bus tests, and the openssl the bridge certificate tests run
+# for %%check: a session bus for the D-Bus tests, and the openssl the bridge certificate tests run
 BuildRequires:  dbus-1-daemon
 BuildRequires:  openssl
 Requires:       qt6-declarative-imports
