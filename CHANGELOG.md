@@ -5,6 +5,12 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- The Overview page's "daemon not running" hint and the "spacenavd is not running" message have a "Copy command" button.
+
+### Fixed
+- Left-clicking the tray icon opens the settings page (it did nothing).
+
 ### Changed
 - README: the Overview, 3D View, Profiles, Device, Bridge and Actions pictures are re-rendered from the current build.
 

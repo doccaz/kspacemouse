@@ -160,6 +160,19 @@ KCM.SimpleKCM {
             visible: !root.model.available
             type: Kirigami.MessageType.Warning
             text: i18n("The spacenavd service is not running, so no settings can be read or changed. Start it with: systemctl enable --now spacenavd")
+            actions: [
+                Kirigami.Action {
+                    objectName: "copySpacenavdCommand"
+                    icon.name: "edit-copy-symbolic"
+                    text: i18n("Copy command")
+                    onTriggered: spacenavdClip.copyText("systemctl enable --now spacenavd")
+                }
+            ]
+        }
+        TextEdit {
+            id: spacenavdClip
+            visible: false
+            function copyText(t) { text = t; selectAll(); copy() }
         }
         Kirigami.InlineMessage {
             Layout.fillWidth: true

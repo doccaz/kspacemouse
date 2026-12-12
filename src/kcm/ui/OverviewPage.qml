@@ -67,6 +67,11 @@ ColumnLayout {
                 opacity: 0.7
                 text: i18n("It applies profiles, runs button actions and hosts the browser bridge. Start it with: systemctl --user enable --now kspacemouse-daemon.service")
             }
+            CopyCommandButton {
+                objectName: "overviewCopyDaemonCommand"
+                visible: !page.daemon.running
+                command: "systemctl --user enable --now kspacemouse-daemon.service"
+            }
         }
 
         Kirigami.Icon {

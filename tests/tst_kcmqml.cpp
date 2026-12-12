@@ -16,7 +16,9 @@
 #include <KLocalizedContext>
 #include <KLocalizedString>
 
+#include <QClipboard>
 #include <QDBusConnection>
+#include <QGuiApplication>
 #include <QQmlComponent>
 #include <QQmlContext>
 #include <QQmlEngine>
@@ -615,6 +617,17 @@ private Q_SLOTS:
         QVERIFY(byName("overviewDaemonHint")->property("visible").toBool());
         QVERIFY(byName("overviewDaemonHint")->property("text").toString().contains(QStringLiteral("systemctl --user")));
         QVERIFY(byName("overviewActions")->property("text").toString().contains(QStringLiteral("daemon"), Qt::CaseInsensitive)); // actions need it
+    }
+
+    void overviewCopyButtonPutsTheStartCommandOnTheClipboard()
+    {
+        auto *button = byName("overviewCopyDaemonCommand");
+        QVERIFY(button);
+        QVERIFY(button->property("visible").toBool());
+        QGuiApplication::clipboard()->setText(QStringLiteral("untouched"));
+        QMetaObject::invokeMethod(button, "clicked");
+        QCOMPARE(QGuiApplication::clipboard()->text(), QStringLiteral("systemctl --user enable --now kspacemouse-daemon.service"));
+        QVERIFY(button->property("copied").toBool());
     }
 
     void overviewReportsARunningDaemonItsProfileAndButtonActions()

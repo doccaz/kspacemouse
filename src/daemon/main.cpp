@@ -145,6 +145,8 @@ int main(int argc, char **argv)
     QObject::connect(configureAction, &QAction::triggered, &trayScope, [] {
         QProcess::startDetached(QStringLiteral("kcmshell6"), {QStringLiteral("kcm_kspacemouse")});
     });
+    // A left click does what the "Configure..." item does; without this it did nothing.
+    QObject::connect(&tray, &KStatusNotifierItem::activateRequested, configureAction, &QAction::trigger);
     QObject::connect(pauseAction, &QAction::toggled, &core, &DaemonCore::setPaused);
     QObject::connect(&core, &DaemonCore::pausedChanged, pauseAction, &QAction::setChecked);
     QObject::connect(reconnectAction, &QAction::triggered, &core, &DaemonCore::reconnect);
