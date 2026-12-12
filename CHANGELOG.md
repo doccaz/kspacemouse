@@ -5,6 +5,12 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.6.5] - 2026-12-12
+
+### Changed
+- The RPM spec file is licensed MIT, as the openSUSE:Factory and KDE:Extra rules require (it carried an extra CC0 line).
+
+
 ## [0.6.4] - 2026-12-12
 
 ### Added
@@ -209,7 +215,8 @@ First release. It works on real hardware (a SpaceMouse Wireless over Bluetooth) 
 - The 3D test view moves the object in the camera's axes (push/pull is depth, with the sign that matches a real
   device), over a ground plane that never cuts through it.
 
-[Unreleased]: https://github.com/doccaz/kspacemouse/compare/v0.6.4...HEAD
+[Unreleased]: https://github.com/doccaz/kspacemouse/compare/v0.6.5...HEAD
+[0.6.5]: https://github.com/doccaz/kspacemouse/compare/v0.6.4...v0.6.5
 [0.6.4]: https://github.com/doccaz/kspacemouse/compare/v0.6.3...v0.6.4
 [0.6.3]: https://github.com/doccaz/kspacemouse/compare/v0.6.2...v0.6.3
 [0.6.2]: https://github.com/doccaz/kspacemouse/compare/v0.6.1...v0.6.2

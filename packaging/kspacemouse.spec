@@ -15,12 +15,10 @@
 # Please submit bugfixes or comments via https://bugs.opensuse.org/
 #
 
-# SPDX-FileCopyrightText: 2026 Erico Mendonca
-# SPDX-License-Identifier: CC0-1.0
 # One spec for openSUSE (Tumbleweed, Leap, Slowroll) and Fedora; OBS picks the distribution.
 
 Name:           kspacemouse
-Version:        0.6.4
+Version:        0.6.5
 Release:        0
 Summary:        Plasma settings, tray and button actions for 3Dconnexion SpaceMouse
 License:        GPL-2.0-only OR GPL-3.0-only
