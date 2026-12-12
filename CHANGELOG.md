@@ -5,6 +5,8 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.6.4] - 2026-12-12
+
 ### Added
 - The Overview page's "daemon not running" hint and the "spacenavd is not running" message have a "Copy command" button.
 
@@ -207,7 +209,10 @@ First release. It works on real hardware (a SpaceMouse Wireless over Bluetooth) 
 - The 3D test view moves the object in the camera's axes (push/pull is depth, with the sign that matches a real
   device), over a ground plane that never cuts through it.
 
-[Unreleased]: https://github.com/doccaz/kspacemouse/compare/v0.6.1...HEAD
+[Unreleased]: https://github.com/doccaz/kspacemouse/compare/v0.6.4...HEAD
+[0.6.4]: https://github.com/doccaz/kspacemouse/compare/v0.6.3...v0.6.4
+[0.6.3]: https://github.com/doccaz/kspacemouse/compare/v0.6.2...v0.6.3
+[0.6.2]: https://github.com/doccaz/kspacemouse/compare/v0.6.1...v0.6.2
 [0.6.1]: https://github.com/doccaz/kspacemouse/compare/v0.6.0...v0.6.1
 [0.6.0]: https://github.com/doccaz/kspacemouse/compare/v0.5.1...v0.6.0
 [0.5.1]: https://github.com/doccaz/kspacemouse/compare/v0.5.0...v0.5.1

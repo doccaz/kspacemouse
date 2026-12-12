@@ -1,4 +1,11 @@
 -------------------------------------------------------------------
+Sat Dec 12 12:00:00 UTC 2026 - Erico Mendonca <erico.mendonca@gmail.com>
+
+- Update to 0.6.4:
+  * Open the settings page when the tray icon is left-clicked
+  * Add Copy command buttons for the daemon and spacenavd start commands
+
+-------------------------------------------------------------------
 Mon Dec  7 12:00:00 UTC 2026 - Erico Mendonca <erico.mendonca@gmail.com>
 
 - Update to 0.6.3:
