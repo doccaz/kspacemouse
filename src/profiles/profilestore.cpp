@@ -10,6 +10,7 @@
 #include <QJsonObject>
 #include <QSaveFile>
 #include <QSet>
+#include <algorithm>
 
 namespace ProfileStore {
 
@@ -18,6 +19,29 @@ static QJsonArray strings(const QStringList &l)
     QJsonArray a;
     for (const QString &s : l) a << s;
     return a;
+}
+
+static QJsonObject joystickToJson(const JoystickOverrides &j)
+{
+    QJsonObject o;
+    o[QStringLiteral("enabled")] = j.enabled;
+    if (j.mapping) {
+        QJsonArray axes;
+        for (const Joystick::AxisConfig &a : j.mapping->axes)
+            axes << QJsonObject{{QStringLiteral("source"), a.source},
+                                {QStringLiteral("invert"), a.invert},
+                                {QStringLiteral("deadZone"), a.deadZone},
+                                {QStringLiteral("curve"), a.curve}};
+        o[QStringLiteral("axes")] = axes;
+    }
+    if (j.buttons) {
+        QJsonObject b;
+        QList<int> keys = j.buttons->keys();
+        std::sort(keys.begin(), keys.end());
+        for (int k : keys) b[QString::number(k)] = j.buttons->value(k);
+        o[QStringLiteral("buttons")] = b;
+    }
+    return o;
 }
 
 QByteArray toJson(const ProfileSet &set)
@@ -48,6 +72,7 @@ QByteArray toJson(const ProfileSet &set)
             if (p.bridge.curve) b[QStringLiteral("curve")] = *p.bridge.curve;
             o[QStringLiteral("bridge")] = b;
         }
+        if (!p.joystick.isEmpty()) o[QStringLiteral("joystick")] = joystickToJson(p.joystick);
         if (!p.buttons.isEmpty()) o[QStringLiteral("buttons")] = p.buttons.toJson(); // optional, so files without it stay as they were
         profiles << o;
     }
@@ -78,6 +103,46 @@ static QStringList toStrings(const QJsonValue &v)
     QStringList l;
     for (const QJsonValue &e : v.toArray()) l << e.toString();
     return l;
+}
+
+/// A joystick block: values of the wrong type fall back to the default, numbers are pulled into range; only an axes
+/// list of the wrong length is an error (so a half-written mapping never half applies).
+static bool joystickFromJson(const QJsonObject &o, const QString &id, JoystickOverrides *out, QString *error)
+{
+    JoystickOverrides j;
+    j.enabled = o.value(QStringLiteral("enabled")).toBool(false);
+    if (o.contains(QStringLiteral("axes"))) {
+        const QJsonArray a = o.value(QStringLiteral("axes")).toArray();
+        if (a.size() != Joystick::AxisCount) {
+            if (error) *error = QStringLiteral("profile '%1': joystick axes needs %2 entries").arg(id).arg(Joystick::AxisCount);
+            return false;
+        }
+        Joystick::Config c;
+        for (int i = 0; i < Joystick::AxisCount; ++i) {
+            const QJsonObject e = a[i].toObject();
+            Joystick::AxisConfig &ax = c.axes[i];
+            ax.source = e.value(QStringLiteral("source")).isDouble() ? e.value(QStringLiteral("source")).toInt(-1) : i;
+            ax.invert = e.value(QStringLiteral("invert")).toBool(false);
+            ax.deadZone = e.value(QStringLiteral("deadZone")).toDouble(0.0);
+            ax.curve = e.value(QStringLiteral("curve")).toDouble(1.0);
+        }
+        j.mapping = Joystick::sanitize(c);
+    }
+    if (o.value(QStringLiteral("buttons")).isObject()) {
+        const QJsonObject b = o.value(QStringLiteral("buttons")).toObject();
+        QHash<int, int> map;
+        for (auto it = b.begin(); it != b.end(); ++it) {
+            bool ok = false;
+            const int device = it.key().toInt(&ok);
+            if (!ok || device < 0 || !it.value().isDouble()) continue;
+            const int joy = it.value().toInt(-1);
+            if (joy < 0 || joy >= 32) continue; // JoystickIdentity::MaxButtons
+            map.insert(device, joy);
+        }
+        j.buttons = map;
+    }
+    *out = j;
+    return true;
 }
 
 bool fromJson(const QByteArray &json, ProfileSet *out, QString *error)
@@ -123,6 +188,9 @@ bool fromJson(const QByteArray &json, ProfileSet *out, QString *error)
         const QJsonObject br = o.value(QStringLiteral("bridge")).toObject();
         if (br.value(QStringLiteral("deadZone")).isDouble()) p.bridge.deadZone = br.value(QStringLiteral("deadZone")).toDouble();
         if (br.value(QStringLiteral("curve")).isDouble()) p.bridge.curve = br.value(QStringLiteral("curve")).toDouble();
+        if (o.value(QStringLiteral("joystick")).isObject()
+            && !joystickFromJson(o.value(QStringLiteral("joystick")).toObject(), p.id, &p.joystick, error))
+            return fail(error && !error->isEmpty() ? *error : QStringLiteral("bad joystick block"));
         if (o.value(QStringLiteral("buttons")).isObject()) p.buttons = ButtonOverrides::fromJson(o.value(QStringLiteral("buttons")).toObject());
         set.profiles << p;
     }

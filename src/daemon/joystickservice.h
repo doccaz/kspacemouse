@@ -30,6 +30,8 @@ public:
     /// Which device button is which joystick button (device button -> 0-based joystick button). The default is the
     /// identity for buttons 0..31. Buttons that are not in it are left to the button actions.
     const QHash<int, int> &buttonMap() const { return m_buttonMap; }
+    /// Every device button 0..31 as the same joystick button.
+    static QHash<int, int> identityButtonMap();
     void setButtonMap(const QHash<int, int> &map);
 
     /// Is this device button a joystick button right now? (The action engine leaves such buttons alone.)

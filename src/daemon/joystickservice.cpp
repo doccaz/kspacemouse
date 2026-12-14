@@ -5,10 +5,8 @@
 #include <QSet>
 
 JoystickService::JoystickService(DaemonCore *core, JoystickSender *sender, QObject *parent)
-    : QObject(parent), m_core(core), m_sender(sender)
+    : QObject(parent), m_core(core), m_sender(sender), m_buttonMap(identityButtonMap())
 {
-    for (int i = 0; i < JoystickIdentity::MaxButtons; ++i)
-        m_buttonMap.insert(i, i);
     connect(core, &DaemonCore::motion, this, [this](int x, int y, int z, int rx, int ry, int rz, int) { onMotion(x, y, z, rx, ry, rz); });
     connect(core, &DaemonCore::rawButton, this, &JoystickService::onRawButton);
     connect(core, &DaemonCore::pausedChanged, this, [this](bool paused) {
@@ -20,6 +18,14 @@ JoystickService::JoystickService(DaemonCore *core, JoystickSender *sender, QObje
     connect(core, &DaemonCore::deviceInfoChanged, this, [this] {
         if (!m_core->hasDevice()) releaseAll();
     });
+}
+
+QHash<int, int> JoystickService::identityButtonMap()
+{
+    QHash<int, int> map;
+    for (int i = 0; i < JoystickIdentity::MaxButtons; ++i)
+        map.insert(i, i);
+    return map;
 }
 
 JoystickService::~JoystickService()

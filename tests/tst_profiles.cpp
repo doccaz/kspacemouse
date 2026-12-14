@@ -112,6 +112,83 @@ private Q_SLOTS:
         QVERIFY(!ProfileStore::toJson(sample()).contains("buttons"));
     }
 
+    void joystickBlockSurvivesTheRoundTripAndIsOptional()
+    {
+        ProfileSet set = sample();
+        set.profiles[0].joystick.enabled = true;
+        Joystick::Config c;
+        c.axes[0].invert = true;
+        c.axes[1].source = 2;
+        c.axes[2].source = -1;
+        c.axes[3].deadZone = 0.25;
+        c.axes[4].curve = 1.5;
+        set.profiles[0].joystick.mapping = c;
+        set.profiles[0].joystick.buttons = QHash<int, int>{{0, 6}, {1, 7}};
+        set.profiles[1].joystick.enabled = true; // only the switch
+        ProfileSet out;
+        QString err;
+        QVERIFY2(ProfileStore::fromJson(ProfileStore::toJson(set), &out, &err), qPrintable(err));
+        QVERIFY(out == set);
+        QVERIFY(out.profiles[0].joystick.enabled);
+        QCOMPARE(out.profiles[0].joystick.mapping->axes[1].source, 2);
+        QCOMPARE(out.profiles[0].joystick.mapping->axes[2].source, -1);
+        QCOMPARE(out.profiles[0].joystick.buttons->value(0), 6);
+        QVERIFY(!out.profiles[1].joystick.mapping.has_value());
+        QVERIFY(!out.profiles[1].joystick.buttons.has_value());
+        // a profile without one writes no "joystick" key, so files stay as they were
+        QVERIFY(!ProfileStore::toJson(sample()).contains("joystick"));
+    }
+
+    void profilesThatDifferOnlyInTheirJoystickAreDifferent()
+    {
+        ProfileSet a = sample(), b = sample();
+        QVERIFY(a == b);
+        b.profiles[0].joystick.enabled = true;
+        QVERIFY(!(a == b));
+        a = b;
+        b.profiles[0].joystick.buttons = QHash<int, int>{{0, 1}};
+        QVERIFY(!(a == b));
+        a = b;
+        Joystick::Config c;
+        c.axes[0].curve = 2;
+        b.profiles[0].joystick.mapping = c;
+        QVERIFY(!(a == b));
+    }
+
+    void aJoystickBlockIsForgivingExceptForAWrongAxesCount()
+    {
+        ProfileSet out;
+        QString err;
+        // wrong types fall back, numbers are pulled into range, bad button entries are dropped
+        const QByteArray ok = R"({"version":1,"profiles":[{"id":"a","name":"A","match":{"appIds":["x"]},"joystick":{
+            "enabled":"yes",
+            "axes":[{"source":9,"deadZone":5,"curve":0},{"invert":true},{},{},{},{"source":"x"}],
+            "buttons":{"0":2,"zero":3,"-1":4,"1":99,"2":"x","3":31}}}]})";
+        QVERIFY2(ProfileStore::fromJson(ok, &out, &err), qPrintable(err));
+        const JoystickOverrides &j = out.profiles[0].joystick;
+        QVERIFY(!j.enabled); // not a bool
+        QCOMPARE(j.mapping->axes[0].source, -1);   // out of range: none
+        QCOMPARE(j.mapping->axes[0].deadZone, 0.9);
+        QCOMPARE(j.mapping->axes[0].curve, 0.25);
+        QCOMPARE(j.mapping->axes[1].source, 1);    // missing: its own index
+        QVERIFY(j.mapping->axes[1].invert);
+        QCOMPARE(j.mapping->axes[5].source, 5);    // not a number: its own index
+        QCOMPARE(j.buttons->size(), 2);
+        QCOMPARE(j.buttons->value(0), 2);
+        QCOMPARE(j.buttons->value(3), 31);
+
+        const QByteArray wrong = R"({"version":1,"profiles":[{"id":"a","name":"A","match":{},"joystick":{"axes":[{},{}]}}]})";
+        QVERIFY(!ProfileStore::fromJson(wrong, &out, &err));
+        QVERIFY(err.contains(QStringLiteral("joystick")));
+        QVERIFY(err.contains(QStringLiteral("'a'")));
+        QVERIFY(out.profiles.isEmpty());
+
+        // a block that is not an object is ignored
+        const QByteArray notAnObject = R"({"version":1,"profiles":[{"id":"a","name":"A","match":{},"joystick":5}]})";
+        QVERIFY(ProfileStore::fromJson(notAnObject, &out, &err));
+        QVERIFY(out.profiles[0].joystick.isEmpty());
+    }
+
     void bridgeOverridesSurviveTheRoundTripAndAreOptional()
     {
         ProfileSet set = sample();

@@ -123,6 +123,10 @@ add_executable(tst_joystickservice tst_joystickservice.cpp fakejoystick.h)
 target_link_libraries(tst_joystickservice PRIVATE fakespnavserver kspacemouse_daemoncore kspacemouse_actions Qt6::Test)
 add_test(NAME tst_joystickservice COMMAND tst_joystickservice)
 
+add_executable(tst_joystickprofile tst_joystickprofile.cpp fakejoystick.h)
+target_link_libraries(tst_joystickprofile PRIVATE fakespnavserver kspacemouse_daemoncore kspacemouse_actions Qt6::Test)
+add_test(NAME tst_joystickprofile COMMAND tst_joystickprofile)
+
 add_executable(tst_radialmenu tst_radialmenu.cpp)
 target_link_libraries(tst_radialmenu PRIVATE fakespnavserver kspacemouse_daemoncore kspacemouse_actions Qt6::Test)
 add_test(NAME tst_radialmenu COMMAND tst_radialmenu)

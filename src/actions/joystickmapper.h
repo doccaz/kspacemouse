@@ -22,6 +22,10 @@ struct AxisConfig {
     bool invert = false;
     double deadZone = 0.0;  ///< 0..0.9, a fraction of full deflection; inside it the output is 0, past it the rest is rescaled to 0..1
     double curve = 1.0;     ///< 0.25..4: the exponent applied to the 0..1 deflection (1 linear, above 1 softer near the centre)
+    bool operator==(const AxisConfig &o) const
+    {
+        return source == o.source && invert == o.invert && deadZone == o.deadZone && curve == o.curve;
+    }
 };
 
 struct Config {
@@ -31,6 +35,7 @@ struct Config {
         for (int i = 0; i < AxisCount; ++i)
             axes[i].source = i; // the identity assignment: puck x to ABS_X, and so on
     }
+    bool operator==(const Config &o) const { return axes == o.axes; }
 };
 
 /// The same, with everything pulled into range; anything that is not a number takes the default.
