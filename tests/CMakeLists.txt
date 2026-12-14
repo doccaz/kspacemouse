@@ -58,7 +58,7 @@ add_executable(tst_profilesmodel tst_profilesmodel.cpp)
 target_link_libraries(tst_profilesmodel PRIVATE kspacemouse_model Qt6::Test)
 add_test(NAME tst_profilesmodel COMMAND tst_profilesmodel)
 
-add_executable(tst_daemonlink tst_daemonlink.cpp)
+add_executable(tst_daemonlink tst_daemonlink.cpp fakejoystick.h)
 target_link_libraries(tst_daemonlink PRIVATE fakespnavserver kspacemouse_model Qt6::Test Qt6::DBus)
 if(DBUS_RUN_SESSION)
     add_test(NAME tst_daemonlink COMMAND ${DBUS_RUN_SESSION} -- $<TARGET_FILE:tst_daemonlink>)

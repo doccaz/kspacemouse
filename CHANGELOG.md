@@ -5,6 +5,14 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- Gamepad mode: the puck as a virtual joystick for games (six axes, joystick buttons), created through `/dev/uinput`
+  only while a profile that turns it on is active. A profile has a `joystick` block (on/off, optional axis mapping with
+  invert, dead zone and curve per axis, optional button map); the Profiles tab has the switch and lets a button keep its
+  action instead. A new **Gamepad** tab has the master switch, how the device introduces itself (name, vendor and product,
+  button count, with presets for joysticks SDL knows), the device's error, and a warning when `grab` is off. Settings are
+  kept in `~/.config/kspacemouse/joystick.json` and are on D-Bus (`Joystick*`, `SetJoystickIdentity`).
+
 ### Fixed
 - Profiles never switched with the focused window on KWin 6.8: the daemon loaded its focus-tracking script into KWin but
   KWin did not run it on `Script.run` alone, so the daemon never learned which window had focus. The daemon now also calls

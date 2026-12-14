@@ -208,6 +208,7 @@ KCM.SimpleKCM {
             QQC2.TabButton { text: i18n("Device") }
             QQC2.TabButton { text: i18n("Bridge") }
             QQC2.TabButton { text: i18n("Actions") }
+            QQC2.TabButton { text: i18n("Gamepad") }
         }
 
         StackLayout {
@@ -707,6 +708,14 @@ KCM.SimpleKCM {
                 daemon: kcm.daemon
                 model: root.model
                 buttonCount: root.model.numButtons > 0 ? root.model.numButtons : 2
+            }
+
+            // ---- Gamepad page ---------------------------------------------------------
+            GamepadPage {
+                objectName: "gamepadPage"
+                daemon: kcm.daemon
+                profiles: kcm.profiles
+                settings: root.model
             }
         }
     }

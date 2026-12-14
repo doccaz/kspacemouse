@@ -52,6 +52,9 @@ settings that follow the application you are working in, radial menus, macros an
 - 🌐 **A web bridge for browser CAD**: move the view in **Onshape** with the puck, with no Python service, userscript or
   browser extension. Off until you switch it on; only the websites and applications you list can connect. See
   [Using it with Onshape](#using-it-with-onshape).
+- 🎮 **The puck as a joystick in games**: a virtual joystick (six axes and the buttons) that exists only while the profile
+  of your game is in front, so games that read joysticks and ignore 3D mice can use it. See
+  [Using it in games](#using-it-in-games).
 - 🔔 **A tray daemon** that follows spacenavd across restarts and hot-plugging, shows the active profile, notifies you
   when the device connects or goes away, and exposes its state on D-Bus (`org.kde.kspacemouse`).
 - 🧪 **Tested, not hoped for**: nearly 500 automated test cases against a fake spacenavd, many of them checked by
@@ -227,6 +230,25 @@ Good to know:
   themselves) needs nothing special: leave it as *Nothing*, or choose *Nothing* in that application's profile.
 - Nothing is left stuck: held keys are released when the button comes up, the daemon is paused, the device goes away,
   the profile changes or the daemon quits.
+
+## Using it in games
+
+Games read joysticks, not 3D mice. In **gamepad mode** the daemon creates a virtual joystick through `/dev/uinput`
+(the same permission the button actions use) that follows the puck: six axes (X, Y, Z, Rx, Ry, Rz, each +-350 like
+spacenavd's own scale) and joystick buttons. It exists only while a profile that turns it on is active, so the rest of
+the time your desktop behaves as usual.
+
+1. Open **System Settings → 3D Mouse → Profiles**, pick (or add) the profile of your game, and tick
+   **Use the puck as a joystick**. Leave a button off the list to keep its own action, for example the radial menu.
+2. Press **Apply**. The joystick appears when the game's window gets focus.
+3. On the **Gamepad** tab you can switch the mode off altogether, and change how the joystick introduces itself.
+
+Games that use SDL look a device up by its vendor and product number. An unknown one is taken for a gamepad whose two
+trigger axes only go one way, so the default identity is a real joystick's (a Logitech Attack 3, `046d:c214`); there are
+presets for two more. Turn **Grab the device** on (Device tab, the default) so the game does not also see the real 3D
+mouse next to the virtual joystick. The axis assignment, invert, dead zone and curve of each axis, and button numbers,
+can be set in `~/.config/kspacemouse/profiles.json` under a profile's `joystick` block (there is no editor for them
+yet). Tested with `jstest`; reports from real games are welcome.
 
 ## Using it with Onshape
 
