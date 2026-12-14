@@ -5,6 +5,7 @@
 add_library(kspacemouse_actions STATIC
     action.h action.cpp
     inputsender.h
+    joystickmapper.h joystickmapper.cpp
     radialgeometry.h radialgeometry.cpp
     uinputsender.h uinputsender.cpp)
 target_include_directories(kspacemouse_actions PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
