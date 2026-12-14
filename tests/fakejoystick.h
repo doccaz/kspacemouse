@@ -24,7 +24,9 @@ public:
     Joystick::Axes axes{};            ///< the state after the calls so far
     QList<int> held;                  ///< buttons currently pressed
 
-    bool available() override { return ok; }
+    int availableCalls = 0;
+
+    bool available() override { ++availableCalls; return ok; }
     QString error() const override { return ok ? QString() : why; }
     void setAxes(const Joystick::Axes &a) override
     {

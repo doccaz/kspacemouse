@@ -126,6 +126,7 @@ void ActionEngine::onRawButton(int button, bool pressed)
     if (m_held.contains(button)) return; // a duplicate down event
     if (!m_boundKnown) return;
     if (m_bridgeOwns && m_bridgeOwns()) return;
+    if (m_joystickOwns && m_joystickOwns(button)) return;
     if (m_spacenavdBound.contains(button)) return;
     std::optional<Action> action;
     const ButtonOverrides *overrides = m_profileButtons ? m_profileButtons() : nullptr;
