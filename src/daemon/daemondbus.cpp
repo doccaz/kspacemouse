@@ -3,6 +3,7 @@
 #include "daemondbus.h"
 #include "actionengine.h"
 #include "bridgeservice.h"
+#include "joystickmanager.h"
 #include "profileapplier.h"
 
 #include <QDBusMessage>
@@ -116,6 +117,44 @@ void DaemonDBus::setBridgeService(BridgeService *bridge)
                 {QStringLiteral("BridgeCurve"), bridgeCurve()},
                 {QStringLiteral("BridgeZoomSpeed"), bridgeZoomSpeed()}});
     });
+}
+
+void DaemonDBus::setJoystickManager(JoystickManager *joystick)
+{
+    if (m_joystick) disconnect(m_joystick, nullptr, this, nullptr);
+    m_joystick = joystick;
+    if (!joystick) return;
+    connect(joystick, &JoystickManager::changed, this, [this] {
+        notify({{QStringLiteral("JoystickAllowed"), joystickAllowed()},
+                {QStringLiteral("JoystickActive"), joystickActive()},
+                {QStringLiteral("JoystickError"), joystickError()},
+                {QStringLiteral("JoystickName"), joystickName()},
+                {QStringLiteral("JoystickVendor"), joystickVendor()},
+                {QStringLiteral("JoystickProduct"), joystickProduct()},
+                {QStringLiteral("JoystickButtons"), joystickButtons()}});
+    });
+}
+
+bool DaemonDBus::joystickAllowed() const { return m_joystick && m_joystick->allowed(); }
+void DaemonDBus::setJoystickAllowed(bool allowed) { if (m_joystick) m_joystick->setAllowed(allowed); }
+bool DaemonDBus::joystickActive() const { return m_joystick && m_joystick->active(); }
+QString DaemonDBus::joystickError() const { return m_joystick ? m_joystick->error() : QString(); }
+QString DaemonDBus::joystickName() const { return m_joystick ? m_joystick->identity().name : QString(); }
+int DaemonDBus::joystickVendor() const { return m_joystick ? int(m_joystick->identity().vendor) : 0; }
+int DaemonDBus::joystickProduct() const { return m_joystick ? int(m_joystick->identity().product) : 0; }
+int DaemonDBus::joystickButtons() const { return m_joystick ? m_joystick->identity().buttons : 0; }
+
+bool DaemonDBus::SetJoystickIdentity(const QString &name, int vendor, int product, int buttons)
+{
+    if (!m_joystick) return false;
+    if (vendor < 0 || vendor > 0xffff || product < 0 || product > 0xffff || buttons < 1 || buttons > JoystickIdentity::MaxButtons) return false;
+    JoystickIdentity id = m_joystick->identity();
+    id.name = name;
+    id.vendor = quint16(vendor);
+    id.product = quint16(product);
+    id.buttons = buttons;
+    m_joystick->setIdentity(id);
+    return true;
 }
 
 bool DaemonDBus::bridgeEnabled() const { return m_bridge && m_bridge->enabled(); }

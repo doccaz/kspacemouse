@@ -4,8 +4,7 @@
 #include "bridgeservice.h"
 #include "daemoncore.h"
 #include "daemondbus.h"
-#include "joystickprofilebinder.h"
-#include "joystickservice.h"
+#include "joystickmanager.h"
 #include "kwintracker.h"
 #include "profileapplier.h"
 #include "profileengine.h"
@@ -117,9 +116,10 @@ int main(int argc, char **argv)
     // The puck as a virtual joystick for games: on only while a profile that enables it is active. The device is only
     // created when that first happens.
     UInputJoystick joystick;
-    JoystickService joystickService(&core, &joystick);
-    JoystickProfileBinder joystickBinder(&engine, &joystickService);
-    actions.setJoystickOwnsButton([&joystickService](int button) { return joystickService.ownsButton(button); });
+    JoystickManager joystickManager(&core, &engine, &joystick);
+    dbus.setJoystickManager(&joystickManager);
+    joystickManager.load();
+    actions.setJoystickOwnsButton([&joystickManager](int button) { return joystickManager.service()->ownsButton(button); });
     if (!dbus.exportObject(QDBusConnection::sessionBus())) {
         qWarning("could not export /KSpaceMouse on the session bus");
     }
@@ -213,7 +213,7 @@ int main(int argc, char **argv)
     QObject::connect(KSignalHandler::self(), &KSignalHandler::signalReceived, &app, &QApplication::quit);
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &tracker, &KWinTracker::stop);
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &actions, &ActionEngine::releaseAll); // never leave a key stuck down
-    QObject::connect(&app, &QCoreApplication::aboutToQuit, &app, [&joystickService] { joystickService.setEnabled(false); }); // nor a stick pushed over
+    QObject::connect(&app, &QCoreApplication::aboutToQuit, &app, [&joystickManager] { joystickManager.service()->setEnabled(false); }); // nor a stick pushed over
     // Leave spacenavd as we found it: put the user's own settings back before exiting (bounded wait).
     QObject::connect(&app, &QCoreApplication::aboutToQuit, &app, [&applier] {
         QEventLoop loop;

@@ -4,7 +4,9 @@
 #include "actionengine.h"
 #include "bridgeservice.h"
 #include "daemondbus.h"
+#include "fakejoystick.h"
 #include "fakespnavserver.h"
+#include "joystickmanager.h"
 #include "profileapplier.h"
 #include "profileengine.h"
 
@@ -240,6 +242,108 @@ private Q_SLOTS:
         QVERIFY(i.setProperty("BridgeEnabled", true)); // accepted and ignored
         QCOMPARE(i.property("BridgeEnabled").toBool(), false);
         QVERIFY(i.property("BridgeAllowedOrigins").toStringList().isEmpty());
+    }
+
+    void withoutAJoystickManagerTheJoystickIsUnavailableNotBroken()
+    {
+        QDBusInterface i(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.kde.kspacemouse.Daemon"));
+        QCOMPARE(i.property("JoystickAvailable").toBool(), false);
+        QCOMPARE(i.property("JoystickAllowed").toBool(), false);
+        QCOMPARE(i.property("JoystickActive").toBool(), false);
+        QVERIFY(i.property("JoystickError").toString().isEmpty());
+        QVERIFY(i.setProperty("JoystickAllowed", true)); // accepted and ignored
+        QCOMPARE(i.property("JoystickAllowed").toBool(), false);
+        QDBusReply<bool> r = i.call(QStringLiteral("SetJoystickIdentity"), QStringLiteral("X"), 1, 2, 3);
+        QVERIFY(r.isValid());
+        QVERIFY(!r.value());
+    }
+
+    void theJoystickIsControlledOverDBus()
+    {
+        QTemporaryDir dir;
+        ProfileEngine engine;
+        engine.setStorePath(dir.filePath(QStringLiteral("profiles.json")));
+        FakeJoystick joy;
+        JoystickManager manager(core, &engine, &joy);
+        manager.setSettingsPath(dir.filePath(QStringLiteral("joystick.json")));
+        manager.load();
+        dbus->setJoystickManager(&manager);
+
+        QDBusInterface i(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.kde.kspacemouse.Daemon"));
+        QCOMPARE(i.property("JoystickAvailable").toBool(), true);
+        QCOMPARE(i.property("JoystickAllowed").toBool(), true);
+        QCOMPARE(i.property("JoystickActive").toBool(), false);
+        QCOMPARE(i.property("JoystickName").toString(), JoystickIdentity().name);
+        QCOMPARE(i.property("JoystickVendor").toInt(), 0x046d);
+        QCOMPARE(i.property("JoystickProduct").toInt(), 0xc214);
+        QCOMPARE(i.property("JoystickButtons").toInt(), 12);
+
+        PropertiesListener listener;
+        QDBusConnection::sessionBus().connect(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.freedesktop.DBus.Properties"),
+                                              QStringLiteral("PropertiesChanged"), &listener, SLOT(onChanged(QString, QVariantMap, QStringList)));
+
+        QDBusReply<bool> ok = i.call(QStringLiteral("SetJoystickIdentity"), QStringLiteral("My Stick"), 0x044f, 0xb10a, 20);
+        QVERIFY(ok.isValid());
+        QVERIFY(ok.value());
+        QCOMPARE(i.property("JoystickName").toString(), QStringLiteral("My Stick"));
+        QCOMPARE(i.property("JoystickVendor").toInt(), 0x044f);
+        QCOMPARE(i.property("JoystickProduct").toInt(), 0xb10a);
+        QCOMPARE(i.property("JoystickButtons").toInt(), 20);
+        QCOMPARE(joy.identity.vendor, quint16(0x044f)); // and the device got it
+        QTRY_VERIFY(listener.names.contains(QStringLiteral("JoystickName")));
+
+        // out of range: refused, nothing changes
+        for (const QList<int> &bad : {QList<int>{-1, 2, 3}, QList<int>{0x10000, 2, 3}, QList<int>{1, -2, 3}, QList<int>{1, 0x10000, 3}, QList<int>{1, 2, 0}, QList<int>{1, 2, 33}}) {
+            QDBusReply<bool> r = i.call(QStringLiteral("SetJoystickIdentity"), QStringLiteral("Bad"), bad[0], bad[1], bad[2]);
+            QVERIFY(r.isValid());
+            QVERIFY2(!r.value(), qPrintable(QStringLiteral("%1 %2 %3").arg(bad[0]).arg(bad[1]).arg(bad[2])));
+        }
+        QCOMPARE(i.property("JoystickName").toString(), QStringLiteral("My Stick"));
+        QCOMPARE(i.property("JoystickButtons").toInt(), 20);
+        // the edges of the ranges are fine
+        QDBusReply<bool> edge = i.call(QStringLiteral("SetJoystickIdentity"), QStringLiteral("Edge"), 0, 0xffff, 32);
+        QVERIFY(edge.value());
+        QDBusReply<bool> edge2 = i.call(QStringLiteral("SetJoystickIdentity"), QStringLiteral("Edge"), 0xffff, 0, 1);
+        QVERIFY(edge2.value());
+
+        QVERIFY(i.setProperty("JoystickAllowed", false));
+        QCOMPARE(i.property("JoystickAllowed").toBool(), false);
+        QTRY_VERIFY(listener.names.contains(QStringLiteral("JoystickAllowed")));
+        QVERIFY(!i.setProperty("JoystickName", QStringLiteral("nope")) || i.property("JoystickName").toString() == QStringLiteral("Edge")); // read-only
+        dbus->setJoystickManager(nullptr);
+    }
+
+    void theJoysticksActiveStateAndErrorAreReported()
+    {
+        QTemporaryDir dir;
+        ProfileEngine engine;
+        engine.setStorePath(dir.filePath(QStringLiteral("profiles.json")));
+        Profile p;
+        p.id = QStringLiteral("x4");
+        p.name = QStringLiteral("x4");
+        p.appIds = {QStringLiteral("x4")};
+        p.joystick.enabled = true;
+        ProfileSet set;
+        set.profiles = {p};
+        QVERIFY(engine.setProfiles(set));
+        FakeJoystick joy;
+        JoystickManager manager(core, &engine, &joy);
+        manager.setSettingsPath(dir.filePath(QStringLiteral("joystick.json")));
+        manager.load();
+        dbus->setJoystickManager(&manager);
+        QDBusInterface i(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.kde.kspacemouse.Daemon"));
+        PropertiesListener listener;
+        QDBusConnection::sessionBus().connect(service, QStringLiteral("/KSpaceMouse"), QStringLiteral("org.freedesktop.DBus.Properties"),
+                                              QStringLiteral("PropertiesChanged"), &listener, SLOT(onChanged(QString, QVariantMap, QStringList)));
+        engine.setActiveWindow({QStringLiteral("x4"), QString(), QString()});
+        QCOMPARE(i.property("JoystickActive").toBool(), true);
+        engine.setActiveWindow({QStringLiteral("other"), QString(), QString()});
+        QCOMPARE(i.property("JoystickActive").toBool(), false);
+        joy.ok = false;
+        engine.setActiveWindow({QStringLiteral("x4"), QString(), QString()});
+        QCOMPARE(i.property("JoystickError").toString(), joy.why);
+        QTRY_VERIFY(listener.names.contains(QStringLiteral("JoystickError")));
+        dbus->setJoystickManager(nullptr);
     }
 
     void theBridgeIsControlledOverDBus()

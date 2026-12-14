@@ -53,6 +53,12 @@ void JoystickService::setEnabled(bool enabled)
     Q_EMIT changed();
 }
 
+void JoystickService::refreshDevice()
+{
+    releaseAll();
+    if (m_enabled) ensureSender();
+}
+
 void JoystickService::setMapping(const Joystick::Config &mapping)
 {
     const Joystick::Config clean = Joystick::sanitize(mapping);

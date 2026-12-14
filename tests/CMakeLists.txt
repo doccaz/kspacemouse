@@ -18,7 +18,7 @@ target_link_libraries(tst_daemoncore PRIVATE fakespnavserver kspacemouse_daemonc
 add_test(NAME tst_daemoncore COMMAND tst_daemoncore)
 
 add_executable(tst_daemondbus tst_daemondbus.cpp)
-target_link_libraries(tst_daemondbus PRIVATE fakespnavserver kspacemouse_daemoncore Qt6::Test Qt6::DBus)
+target_link_libraries(tst_daemondbus PRIVATE fakespnavserver kspacemouse_daemoncore kspacemouse_actions Qt6::Test Qt6::DBus)
 find_program(DBUS_RUN_SESSION dbus-run-session)
 if(DBUS_RUN_SESSION)
     add_test(NAME tst_daemondbus COMMAND ${DBUS_RUN_SESSION} -- $<TARGET_FILE:tst_daemondbus>)
@@ -126,6 +126,14 @@ add_test(NAME tst_joystickservice COMMAND tst_joystickservice)
 add_executable(tst_joystickprofile tst_joystickprofile.cpp fakejoystick.h)
 target_link_libraries(tst_joystickprofile PRIVATE fakespnavserver kspacemouse_daemoncore kspacemouse_actions Qt6::Test)
 add_test(NAME tst_joystickprofile COMMAND tst_joystickprofile)
+
+add_executable(tst_joysticksettings tst_joysticksettings.cpp)
+target_link_libraries(tst_joysticksettings PRIVATE kspacemouse_daemoncore kspacemouse_actions Qt6::Test)
+add_test(NAME tst_joysticksettings COMMAND tst_joysticksettings)
+
+add_executable(tst_joystickmanager tst_joystickmanager.cpp fakejoystick.h)
+target_link_libraries(tst_joystickmanager PRIVATE kspacemouse_daemoncore kspacemouse_actions Qt6::Test)
+add_test(NAME tst_joystickmanager COMMAND tst_joystickmanager)
 
 add_executable(tst_radialmenu tst_radialmenu.cpp)
 target_link_libraries(tst_radialmenu PRIVATE fakespnavserver kspacemouse_daemoncore kspacemouse_actions Qt6::Test)

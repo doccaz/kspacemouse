@@ -25,6 +25,9 @@ public:
     QList<int> held;                  ///< buttons currently pressed
 
     int availableCalls = 0;
+    int destroyCalls = 0;
+    JoystickIdentity identity;
+    QList<JoystickIdentity> identities; ///< every identity it was given, in order
 
     bool available() override { ++availableCalls; return ok; }
     QString error() const override { return ok ? QString() : why; }
@@ -41,6 +44,12 @@ public:
         if (pressed && !held.contains(index)) held.append(index);
         if (!pressed) held.removeAll(index);
     }
+    void setIdentity(const JoystickIdentity &id) override
+    {
+        identity = id.sanitized();
+        identities.append(identity);
+    }
+    void destroy() override { ++destroyCalls; }
     void reset() override
     {
         calls.append({Call::Reset, {}, -1, false});

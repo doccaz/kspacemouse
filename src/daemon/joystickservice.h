@@ -37,6 +37,10 @@ public:
     /// Is this device button a joystick button right now? (The action engine leaves such buttons alone.)
     bool ownsButton(int deviceButton) const { return m_enabled && m_buttonMap.contains(deviceButton); }
 
+    /// After the sender's device was replaced (a new identity): let go of everything and, while enabled, make the new
+    /// device at once so a game started later finds it.
+    void refreshDevice();
+
     /// Why the joystick cannot be fed (empty when it can, or when nothing has been tried yet).
     QString error() const { return m_error; }
 

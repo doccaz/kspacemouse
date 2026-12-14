@@ -378,6 +378,74 @@ private Q_SLOTS:
         QVERIFY(!nodeNamed(id.name).isEmpty());
     }
 
+    void aNewIdentityReplacesTheDeviceAndLetsGoOfWhatIsHeld()
+    {
+        if (::access("/dev/uinput", W_OK) != 0) QSKIP("no write access to /dev/uinput");
+        JoystickIdentity id = testIdentity();
+        UInputJoystick j(id);
+        QVERIFY2(j.available(), qPrintable(j.error()));
+        for (int i = 0; i < 100 && nodeNamed(id.name).isEmpty(); ++i) QTest::qWait(30);
+        QVERIFY(!nodeNamed(id.name).isEmpty());
+        j.setAxes(Joystick::Axes{50, 0, 0, 0, 0, 0});
+        j.setButton(2, true);
+
+        JoystickIdentity other = id;
+        other.name = id.name + QStringLiteral("-new");
+        other.vendor = 0x1111;
+        other.product = 0x2222;
+        j.setIdentity(other);
+        for (int i = 0; i < 100 && !nodeNamed(id.name).isEmpty(); ++i) QTest::qWait(30);
+        QVERIFY(nodeNamed(id.name).isEmpty()); // the old device is gone
+        QCOMPARE(j.identity(), other.sanitized());
+        QVERIFY2(j.available(), qPrintable(j.error())); // and the next use makes the new one
+        Node n;
+        if (!n.open(other.name)) QSKIP("the new node cannot be opened by this user (udev permissions)");
+        input_id got{};
+        QVERIFY(ioctl(n.fd, EVIOCGID, &got) >= 0);
+        QCOMPARE(int(got.vendor), 0x1111);
+        QCOMPARE(int(got.product), 0x2222);
+        n.drain();
+        j.setAxes(Joystick::Axes{50, 0, 0, 0, 0, 0}); // the new device starts from zero: this is a change
+        QCOMPARE(triples(n.read()), (QList<T>{{EV_ABS, ABS_X, 50}, {EV_SYN, SYN_REPORT, 0}}));
+    }
+
+    void anIdentityIsSanitisedWhenItIsTaken()
+    {
+        if (::access("/dev/uinput", W_OK) != 0) QSKIP("no write access to /dev/uinput");
+        UInputJoystick j(testIdentity());
+        JoystickIdentity bad = testIdentity();
+        bad.name = QStringLiteral("   ");
+        bad.buttons = 500;
+        j.setIdentity(bad);
+        QCOMPARE(j.identity().name, JoystickIdentity().name);
+        QCOMPARE(j.identity().buttons, JoystickIdentity::MaxButtons);
+    }
+
+    void theSameIdentityChangesNothing()
+    {
+        if (::access("/dev/uinput", W_OK) != 0) QSKIP("no write access to /dev/uinput");
+        const JoystickIdentity id = testIdentity();
+        UInputJoystick j(id);
+        QVERIFY2(j.available(), qPrintable(j.error()));
+        for (int i = 0; i < 100 && nodeNamed(id.name).isEmpty(); ++i) QTest::qWait(30);
+        const QString node = nodeNamed(id.name);
+        j.setIdentity(id);
+        QTest::qWait(150);
+        QCOMPARE(nodeNamed(id.name), node); // the very same node: it was not remade
+    }
+
+    void aNewIdentityBeforeTheDeviceExistsDoesNotMakeOne()
+    {
+        if (::access("/dev/uinput", W_OK) != 0) QSKIP("no write access to /dev/uinput");
+        JoystickIdentity id = testIdentity();
+        UInputJoystick j(id);
+        id.name += QStringLiteral("-later");
+        j.setIdentity(id);
+        QTest::qWait(100);
+        QVERIFY(nodeNamed(id.name).isEmpty());
+        QVERIFY(nodeNamed(testIdentity().name).isEmpty());
+    }
+
     void theDeviceGoesAwayWithTheObject()
     {
         if (::access("/dev/uinput", W_OK) != 0) QSKIP("no write access to /dev/uinput");

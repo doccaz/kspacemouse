@@ -45,4 +45,9 @@ public:
     virtual void setButton(int index, bool pressed) = 0;
     /// Every axis to zero and every pressed button released, so nothing stays held.
     virtual void reset() = 0;
+    /// Takes on a new identity (name, ids, button count). The device is let go of first, so nothing stays held, and made
+    /// again on the next use under the new identity.
+    virtual void setIdentity(const JoystickIdentity &identity) = 0;
+    /// Removes the device now (it comes back on the next use).
+    virtual void destroy() = 0;
 };

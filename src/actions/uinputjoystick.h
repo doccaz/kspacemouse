@@ -17,8 +17,8 @@ public:
     void setAxes(const Joystick::Axes &axes) override;
     void setButton(int index, bool pressed) override;
     void reset() override;
-    /// Removes the device now (it comes back on the next use).
-    void destroy();
+    void setIdentity(const JoystickIdentity &identity) override;
+    void destroy() override;
     const JoystickIdentity &identity() const { return m_identity; }
 
 private:

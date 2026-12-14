@@ -27,6 +27,15 @@ UInputJoystick::~UInputJoystick()
     destroy();
 }
 
+void UInputJoystick::setIdentity(const JoystickIdentity &identity)
+{
+    const JoystickIdentity clean = identity.sanitized();
+    if (clean == m_identity) return;
+    reset();
+    destroy();
+    m_identity = clean;
+}
+
 void UInputJoystick::destroy()
 {
     if (m_fd >= 0) {

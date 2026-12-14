@@ -372,6 +372,32 @@ private Q_SLOTS:
         QVERIFY(m->buttons().isEmpty());
     }
 
+    void aJoystickBlockSurvivesEditsDuplicatesAndSaves()
+    {
+        // The Profiles tab does not edit the joystick block yet; saving must still keep what a hand-edited file has.
+        Profile game = prof(QStringLiteral("x4"), QStringLiteral("X4"), {QStringLiteral("x4")});
+        game.joystick.enabled = true;
+        Joystick::Config c;
+        c.axes[0].invert = true;
+        game.joystick.mapping = c;
+        game.joystick.buttons = QHash<int, int>{{0, 6}};
+        seed({game, prof(QStringLiteral("b"), QStringLiteral("B"))});
+        QVERIFY(m->load());
+        m->setCurrentName(QStringLiteral("Renamed"));
+        m->addAppId(QStringLiteral("x4.exe"));
+        m->duplicateCurrent(); // the copy keeps it too
+        QVERIFY(m->save());
+        const ProfileSet back = onDisk();
+        QCOMPARE(back.profiles.size(), 3);
+        QCOMPARE(back.profiles[0].name, QStringLiteral("Renamed"));
+        for (int i : {0, 1}) {
+            QVERIFY(back.profiles[i].joystick.enabled);
+            QVERIFY(back.profiles[i].joystick.mapping->axes[0].invert);
+            QCOMPARE(back.profiles[i].joystick.buttons->value(0), 6);
+        }
+        QVERIFY(back.profiles[2].joystick.isEmpty()); // an untouched profile stays without one
+    }
+
     void editingBackRestoresTheCleanState()
     {
         seed({prof(QStringLiteral("a"), QStringLiteral("A"))});
