@@ -18,7 +18,8 @@ public:
     JoystickManager(DaemonCore *core, ProfileEngine *engine, JoystickSender *sender, QObject *parent = nullptr);
 
     void setSettingsPath(const QString &path) { m_path = path; }
-    /// Read the settings and apply them (a bad file leaves the defaults and is reported by error()).
+    /// Read the settings and apply them (a bad file leaves the defaults and is reported by error()). Nothing is made until
+    /// this has run: a profile that is active from the start gets its device only under the saved identity.
     void load();
 
     JoystickService *service() { return &m_service; }

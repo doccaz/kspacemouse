@@ -5,6 +5,7 @@
 
 #include <QList>
 #include <QString>
+#include <QStringList>
 
 /// A JoystickSender that records what it was asked, for tests of the code that feeds a joystick.
 class FakeJoystick : public JoystickSender
@@ -28,8 +29,9 @@ public:
     int destroyCalls = 0;
     JoystickIdentity identity;
     QList<JoystickIdentity> identities; ///< every identity it was given, in order
+    QStringList log;                    ///< "identity <name>", "available", "destroy" in the order they happened
 
-    bool available() override { ++availableCalls; return ok; }
+    bool available() override { ++availableCalls; log << QStringLiteral("available"); return ok; }
     QString error() const override { return ok ? QString() : why; }
     void setAxes(const Joystick::Axes &a) override
     {
@@ -48,8 +50,9 @@ public:
     {
         identity = id.sanitized();
         identities.append(identity);
+        log << QStringLiteral("identity ") + identity.name;
     }
-    void destroy() override { ++destroyCalls; }
+    void destroy() override { ++destroyCalls; log << QStringLiteral("destroy"); }
     void reset() override
     {
         calls.append({Call::Reset, {}, -1, false});

@@ -154,5 +154,6 @@ private:
     int m_current = -1;
     bool m_lastDirty = false;
     QHash<QString, BridgeOverrides> m_rememberedBridge;
+    QHash<QString, QHash<int, int>> m_rememberedJoystickButtons; ///< per profile: where a button that was taken out pointed
     QHash<QString, MotionOverrides> m_remembered; // last values of switched-off overrides, per profile id
 };

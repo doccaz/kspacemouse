@@ -207,6 +207,7 @@ void ProfilesModel::removeCurrent()
     if (m_cur.defaultId == id) m_cur.defaultId.clear();
     m_remembered.remove(id);
     m_rememberedBridge.remove(id);
+    m_rememberedJoystickButtons.remove(id);
     Q_EMIT countChanged();
     if (m_current >= rowCount()) m_current = rowCount() - 1;
     Q_EMIT currentChanged();
@@ -440,8 +441,9 @@ void ProfilesModel::setJoystickButtonOwned(int button, bool owned)
     QHash<int, int> map;
     if (p->joystick.buttons) map = *p->joystick.buttons;
     else for (int i = 0; i < kJoystickButtons; ++i) map.insert(i, i);
-    if (owned) map.insert(button, button);
-    else map.remove(button);
+    QHash<int, int> &mem = m_rememberedJoystickButtons[p->id];
+    if (owned) map.insert(button, mem.value(button, button)); // back where it pointed (a hand-made remap is not lost)
+    else { mem.insert(button, map.value(button, button)); map.remove(button); }
     bool identity = map.size() == kJoystickButtons;
     for (int i = 0; identity && i < kJoystickButtons; ++i) identity = map.value(i, -1) == i;
     if (identity) p->joystick.buttons.reset(); // back to "every button", so the file stays clean

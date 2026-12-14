@@ -13,7 +13,8 @@ class JoystickProfileBinder : public QObject
 {
     Q_OBJECT
 public:
-    JoystickProfileBinder(ProfileEngine *engine, JoystickService *service, QObject *parent = nullptr);
+    /// \a allowed is the master switch's starting value; the manager starts it off until the saved settings are read.
+    JoystickProfileBinder(ProfileEngine *engine, JoystickService *service, QObject *parent = nullptr, bool allowed = true);
 
     /// The master switch: while false no profile can turn the joystick on. On by default.
     bool allowed() const { return m_allowed; }

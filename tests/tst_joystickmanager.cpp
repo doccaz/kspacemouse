@@ -75,6 +75,77 @@ private Q_SLOTS:
         core = nullptr;
     }
 
+    // Startup: a profile that is active from the start (the default one, with no window known yet) must not get a device
+    // before the saved settings are in place.
+    void aDefaultProfileThatEnablesTheJoystickWaitsForTheSavedIdentity()
+    {
+        delete mgr;
+        mgr = nullptr;
+        Profile p;
+        p.id = QStringLiteral("fallback");
+        p.name = QStringLiteral("fallback");
+        p.joystick.enabled = true;
+        ProfileSet set;
+        set.profiles = {p};
+        set.defaultId = QStringLiteral("fallback");
+        QVERIFY(engine->setProfiles(set));
+        JoystickSettings saved;
+        saved.identity = ident(QStringLiteral("Saved Stick"));
+        QVERIFY(JoystickSettings::save(path, saved));
+        joy = FakeJoystick();
+
+        mgr = new JoystickManager(core, engine, &joy, this);
+        mgr->setSettingsPath(path);
+        QCOMPARE(joy.availableCalls, 0); // built, but not loaded: nothing yet
+        mgr->load();
+        QCOMPARE(joy.availableCalls, 1);
+        QVERIFY(mgr->active());
+        QCOMPARE(joy.log.first(), QStringLiteral("identity Saved Stick")); // the identity came first
+        QVERIFY(joy.log.indexOf(QStringLiteral("available")) > joy.log.indexOf(QStringLiteral("identity Saved Stick")));
+        QVERIFY(!joy.log.contains(QStringLiteral("destroy"))); // and the device was never made under another one
+        QCOMPARE(joy.identity.name, QStringLiteral("Saved Stick"));
+    }
+
+    void aSavedMasterSwitchOffMeansNoDeviceAtAllEvenWithADefaultProfile()
+    {
+        delete mgr;
+        mgr = nullptr;
+        Profile p;
+        p.id = QStringLiteral("fallback");
+        p.name = QStringLiteral("fallback");
+        p.joystick.enabled = true;
+        ProfileSet set;
+        set.profiles = {p};
+        set.defaultId = QStringLiteral("fallback");
+        QVERIFY(engine->setProfiles(set));
+        JoystickSettings saved;
+        saved.allowed = false; // and the identity is the default one
+        QVERIFY(JoystickSettings::save(path, saved));
+        joy = FakeJoystick();
+
+        mgr = new JoystickManager(core, engine, &joy, this);
+        mgr->setSettingsPath(path);
+        mgr->load();
+        QCOMPARE(joy.availableCalls, 0);
+        QVERIFY(!mgr->active());
+        QVERIFY(!mgr->allowed());
+    }
+
+    void loadingAgainWithTheMasterSwitchOffRemovesADeviceThatExists()
+    {
+        profileThatEnables();
+        mgr->load();
+        gameWindow(true);
+        QVERIFY(mgr->active());
+        JoystickSettings off;
+        off.allowed = false;
+        QVERIFY(JoystickSettings::save(path, off));
+        const int destroyed = joy.destroyCalls;
+        mgr->load();
+        QVERIFY(!mgr->active());
+        QVERIFY(joy.destroyCalls > destroyed);
+    }
+
     void withoutAFileItIsAllowedWithTheDefaultIdentityAndNothingIsMade()
     {
         mgr->load();

@@ -553,6 +553,41 @@ private Q_SLOTS:
         QCOMPARE(s.profiles[0].joystick.buttons->value(40), 3);
     }
 
+    void takingAButtonOutAndBackKeepsItsRemap()
+    {
+        Profile a = prof(QStringLiteral("a"), QStringLiteral("A"));
+        a.joystick.buttons = QHash<int, int>{{0, 6}, {1, 7}}; // the reporter's mapping
+        seed({a});
+        QVERIFY(m->load());
+        m->setJoystickButtonOwned(1, false);
+        QVERIFY(!m->joystickButtonOwned(1));
+        m->setJoystickButtonOwned(1, true);
+        QVERIFY(m->save());
+        const ProfileSet s = onDisk();
+        QCOMPARE(s.profiles[0].joystick.buttons->value(1), 7); // not reset to 1
+        QCOMPARE(s.profiles[0].joystick.buttons->value(0), 6);
+        QVERIFY(!m->isDirty());
+    }
+
+    void theRememberedRemapIsPerProfile()
+    {
+        Profile a = prof(QStringLiteral("a"), QStringLiteral("A")), b = prof(QStringLiteral("b"), QStringLiteral("B"));
+        a.joystick.buttons = QHash<int, int>{{1, 7}};
+        b.joystick.buttons = QHash<int, int>{{1, 9}};
+        seed({a, b});
+        QVERIFY(m->load());
+        m->setJoystickButtonOwned(1, false);
+        m->setCurrent(1);
+        m->setJoystickButtonOwned(1, false);
+        m->setJoystickButtonOwned(1, true);
+        m->setCurrent(0);
+        m->setJoystickButtonOwned(1, true);
+        QVERIFY(m->save());
+        const ProfileSet s = onDisk();
+        QCOMPARE(s.profiles[0].joystick.buttons->value(1), 7);
+        QCOMPARE(s.profiles[1].joystick.buttons->value(1), 9);
+    }
+
     void withNoProfileSelectedTheJoystickCallsAreHarmless()
     {
         QVERIFY(m->load());

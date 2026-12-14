@@ -3,7 +3,7 @@
 #include "joystickmanager.h"
 
 JoystickManager::JoystickManager(DaemonCore *core, ProfileEngine *engine, JoystickSender *sender, QObject *parent)
-    : QObject(parent), m_sender(sender), m_service(core, sender), m_binder(engine, &m_service), m_path(JoystickSettings::defaultPath())
+    : QObject(parent), m_sender(sender), m_service(core, sender), m_binder(engine, &m_service, nullptr, false), m_path(JoystickSettings::defaultPath())
 {
     connect(&m_service, &JoystickService::changed, this, &JoystickManager::changed);
 }
@@ -22,6 +22,7 @@ void JoystickManager::load()
     m_settings = s;
     m_sender->setIdentity(m_settings.identity); // the device itself is only made when a profile turns the joystick on
     m_binder.setAllowed(m_settings.allowed);
+    if (!m_settings.allowed) m_sender->destroy(); // also for a device that exists from before this load
     Q_EMIT changed();
 }
 
