@@ -5,6 +5,11 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+### Fixed
+- Profiles never switched with the focused window on KWin 6.8: the daemon loaded its focus-tracking script into KWin but
+  KWin did not run it on `Script.run` alone, so the daemon never learned which window had focus. The daemon now also calls
+  `Scripting.start()`.
+
 ## [0.6.5] - 2026-12-12
 
 ### Changed

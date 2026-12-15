@@ -25,6 +25,8 @@ public Q_SLOTS:
         return loaded.removeAll(name) > 0;
     }
     Q_SCRIPTABLE bool isScriptLoaded(const QString &name) { return loaded.contains(name); }
+    // KWin 6.8 does not execute a script on Script.run alone; Scripting.start() is what runs it.
+    Q_SCRIPTABLE void start() { calls << QStringLiteral("start"); }
     Q_SCRIPTABLE int loadScript(const QString &path, const QString &name)
     {
         calls << QStringLiteral("load:%1:%2").arg(path, name);
@@ -94,10 +96,11 @@ private Q_SLOTS:
         t.start(QStringLiteral("/opt/ksm/tracker.js"));
         QTRY_VERIFY(t.isInstalled());
         QCOMPARE(spy.count(), 1);
-        // stale copy removed first, then load, then run on the script object that load returned
+        // stale copy removed first, then load, then run on the script object that load returned,
+        // then Scripting.start() (KWin 6.8 only executes the script after that)
         QCOMPARE(kwin->calls, (QStringList{QStringLiteral("unload:kspacemouse-tracker"),
                                            QStringLiteral("load:/opt/ksm/tracker.js:kspacemouse-tracker"),
-                                           QStringLiteral("run:7")}));
+                                           QStringLiteral("run:7"), QStringLiteral("start")}));
     }
 
     void waitsForKWinToAppear()

@@ -91,8 +91,18 @@ void KWinTracker::install()
                 w3->deleteLater();
                 QDBusPendingReply<> r = *w3;
                 if (r.isError()) return fail(QStringLiteral("KWin could not run the script: %1").arg(r.error().message()));
-                m_installing = false;
-                setInstalled(true);
+                // 4. KWin 6.8 does not execute a loaded script on Script.run alone (it sat there loaded
+                // and silent); Scripting.start() is what actually runs it. KWin skips scripts that
+                // already run, so this is harmless where run() was enough.
+                QDBusMessage start = QDBusMessage::createMethodCall(m_service, ScriptingPath, ScriptingIface, QStringLiteral("start"));
+                auto *w4 = new QDBusPendingCallWatcher(m_bus.asyncCall(start), this);
+                connect(w4, &QDBusPendingCallWatcher::finished, this, [this, fail, w4] {
+                    w4->deleteLater();
+                    QDBusPendingReply<> r2 = *w4;
+                    if (r2.isError()) return fail(QStringLiteral("KWin could not start the script: %1").arg(r2.error().message()));
+                    m_installing = false;
+                    setInstalled(true);
+                });
             });
         });
     });
