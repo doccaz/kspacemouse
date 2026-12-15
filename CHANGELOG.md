@@ -5,6 +5,8 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.7.0] - 2026-12-15
+
 ### Added
 - Gamepad mode: the puck as a virtual joystick for games (six axes, joystick buttons), created through `/dev/uinput`
   only while a profile that turns it on is active. A profile has a `joystick` block (on/off, optional axis mapping with
@@ -230,7 +232,8 @@ First release. It works on real hardware (a SpaceMouse Wireless over Bluetooth) 
 - The 3D test view moves the object in the camera's axes (push/pull is depth, with the sign that matches a real
   device), over a ground plane that never cuts through it.
 
-[Unreleased]: https://github.com/doccaz/kspacemouse/compare/v0.6.6...HEAD
+[Unreleased]: https://github.com/doccaz/kspacemouse/compare/v0.7.0...HEAD
+[0.7.0]: https://github.com/doccaz/kspacemouse/compare/v0.6.6...v0.7.0
 [0.6.6]: https://github.com/doccaz/kspacemouse/compare/v0.6.5...v0.6.6
 [0.6.5]: https://github.com/doccaz/kspacemouse/compare/v0.6.4...v0.6.5
 [0.6.4]: https://github.com/doccaz/kspacemouse/compare/v0.6.3...v0.6.4

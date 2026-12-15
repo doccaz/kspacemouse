@@ -1,4 +1,11 @@
 -------------------------------------------------------------------
+Tue Dec 15 18:00:00 UTC 2026 - Erico Mendonca <erico.mendonca@gmail.com>
+
+- Update to 0.7.0:
+  * Add gamepad mode: the puck as a virtual joystick for games, switched
+    on per profile, with a new Gamepad tab in the settings
+
+-------------------------------------------------------------------
 Tue Dec 15 12:00:00 UTC 2026 - Erico Mendonca <erico.mendonca@gmail.com>
 
 - Update to 0.6.6:
