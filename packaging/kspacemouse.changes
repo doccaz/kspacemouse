@@ -1,4 +1,11 @@
 -------------------------------------------------------------------
+Tue Dec 15 12:00:00 UTC 2026 - Erico Mendonca <erico.mendonca@gmail.com>
+
+- Update to 0.6.6:
+  * Fix window-based profiles on KWin 6.8: start the focus tracking script
+    after loading it, so the daemon learns which window has focus
+
+-------------------------------------------------------------------
 Sat Dec 12 15:00:00 UTC 2026 - Erico Mendonca <erico.mendonca@gmail.com>
 
 - Update to 0.6.5:
