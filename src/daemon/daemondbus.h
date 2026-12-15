@@ -13,6 +13,7 @@
 /// Exposes DaemonCore on the session bus as org.kde.kspacemouse.Daemon at /KSpaceMouse.
 class ProfileApplier;
 class BridgeService;
+class JoystickManager;
 class ActionEngine;
 
 class DaemonDBus : public QObject, public QDBusContext
@@ -48,6 +49,15 @@ class DaemonDBus : public QObject, public QDBusContext
     Q_PROPERTY(double BridgeDeadZone READ bridgeDeadZone WRITE setBridgeDeadZone) // raw units, 0 = none
     Q_PROPERTY(double BridgeCurve READ bridgeCurve WRITE setBridgeCurve)          // 1 = linear
     Q_PROPERTY(double BridgeZoomSpeed READ bridgeZoomSpeed WRITE setBridgeZoomSpeed)
+    // The puck as a virtual joystick for games. Settings apply and are saved at once; which profiles use it is in the profiles.
+    Q_PROPERTY(bool JoystickAvailable READ joystickAvailable) // this daemon has the joystick feature
+    Q_PROPERTY(bool JoystickAllowed READ joystickAllowed WRITE setJoystickAllowed) // the master switch
+    Q_PROPERTY(bool JoystickActive READ joystickActive)       // on right now: allowed, and a profile that enables it is active
+    Q_PROPERTY(QString JoystickError READ joystickError)      // why it does not work, empty when it does
+    Q_PROPERTY(QString JoystickName READ joystickName)        // how the device introduces itself; change with SetJoystickIdentity
+    Q_PROPERTY(int JoystickVendor READ joystickVendor)
+    Q_PROPERTY(int JoystickProduct READ joystickProduct)
+    Q_PROPERTY(int JoystickButtons READ joystickButtons)
 public:
     explicit DaemonDBus(DaemonCore *core, QObject *parent = nullptr);
     /// Claims \a service and exports the object; false if the name is already owned.
@@ -69,6 +79,16 @@ public:
     void setPaused(bool p) { m_core->setPaused(p); }
 
     void setBridgeService(BridgeService *bridge);
+    void setJoystickManager(JoystickManager *joystick);
+    bool joystickAvailable() const { return m_joystick != nullptr; }
+    bool joystickAllowed() const;
+    void setJoystickAllowed(bool allowed);
+    bool joystickActive() const;
+    QString joystickError() const;
+    QString joystickName() const;
+    int joystickVendor() const;
+    int joystickProduct() const;
+    int joystickButtons() const;
     void setActionEngine(ActionEngine *engine);
     QString buttonActions() const;
     QString actionsError() const;
@@ -108,6 +128,10 @@ public Q_SLOTS:
     Q_SCRIPTABLE bool SuspendProfiles(bool suspend);
     /// Back to the built-in lists of allowed websites and apps.
     Q_SCRIPTABLE void ResetBridgeAllowed();
+    /// How the virtual joystick introduces itself (games and SDL look the ids up): a name of at most 79 bytes, a USB
+    /// vendor and product (0..65535) and how many buttons it has (1..32). False, and nothing changes, if a number is out
+    /// of range or there is no joystick feature. The device is made again under the new identity.
+    Q_SCRIPTABLE bool SetJoystickIdentity(const QString &name, int vendor, int product, int buttons);
     /// Make a device button press keys or click: \a actionJson is {"type":"keys","keys":["ctrl","z"],"hold":false} or
     /// {"type":"click","button":"middle"}. False if it is not a valid action or nothing changed.
     Q_SCRIPTABLE bool SetButtonAction(int button, const QString &actionJson);
@@ -125,6 +149,7 @@ private:
     ProfileEngine *m_engine = nullptr;
     ProfileApplier *m_applier = nullptr;
     BridgeService *m_bridge = nullptr;
+    JoystickManager *m_joystick = nullptr;
     ActionEngine *m_actions = nullptr;
     QTimer m_suspendTimer;
     QDBusConnection m_bus;

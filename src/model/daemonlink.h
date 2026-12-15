@@ -27,6 +27,16 @@ class DaemonLink : public QObject
     Q_PROPERTY(int bridgeActiveClients READ bridgeActiveClients NOTIFY bridgeChanged)
     Q_PROPERTY(QStringList bridgeAllowedOrigins READ bridgeAllowedOrigins NOTIFY bridgeChanged)
     Q_PROPERTY(QStringList bridgeAllowedClients READ bridgeAllowedClients NOTIFY bridgeChanged)
+    // The puck as a virtual joystick for games; it lives in the daemon, so these mirror it and send changes there.
+    Q_PROPERTY(bool joystickAvailable READ joystickAvailable NOTIFY joystickChanged)
+    Q_PROPERTY(bool joystickAllowed READ joystickAllowed NOTIFY joystickChanged)
+    Q_PROPERTY(bool joystickActive READ joystickActive NOTIFY joystickChanged)
+    Q_PROPERTY(QString joystickError READ joystickError NOTIFY joystickChanged)
+    Q_PROPERTY(QString joystickName READ joystickName NOTIFY joystickChanged)
+    Q_PROPERTY(int joystickVendor READ joystickVendor NOTIFY joystickChanged)
+    Q_PROPERTY(int joystickProduct READ joystickProduct NOTIFY joystickChanged)
+    Q_PROPERTY(int joystickButtons READ joystickButtons NOTIFY joystickChanged)
+    Q_PROPERTY(QVariantList joystickPresets READ joystickPresets CONSTANT) ///< [{label, name, vendor, product}]
     Q_PROPERTY(bool actionsAvailable READ actionsAvailable NOTIFY bridgeChanged)
     Q_PROPERTY(QVariantMap buttonActions READ buttonActions NOTIFY bridgeChanged)  ///< {button: {type, keys|button, hold}}
     Q_PROPERTY(QString actionsError READ actionsError NOTIFY bridgeChanged)
@@ -63,6 +73,19 @@ public:
     int bridgeActiveClients() const { return m_bridge.value(QStringLiteral("BridgeActiveClients")).toInt(); }
     QStringList bridgeAllowedOrigins() const { return m_bridge.value(QStringLiteral("BridgeAllowedOrigins")).toStringList(); }
     QStringList bridgeAllowedClients() const { return m_bridge.value(QStringLiteral("BridgeAllowedClients")).toStringList(); }
+    bool joystickAvailable() const { return m_running && m_bridge.value(QStringLiteral("JoystickAvailable")).toBool(); }
+    bool joystickAllowed() const { return m_bridge.value(QStringLiteral("JoystickAllowed")).toBool(); }
+    bool joystickActive() const { return m_bridge.value(QStringLiteral("JoystickActive")).toBool(); }
+    QString joystickError() const { return m_bridge.value(QStringLiteral("JoystickError")).toString(); }
+    QString joystickName() const { return m_bridge.value(QStringLiteral("JoystickName")).toString(); }
+    int joystickVendor() const { return m_bridge.value(QStringLiteral("JoystickVendor")).toInt(); }
+    int joystickProduct() const { return m_bridge.value(QStringLiteral("JoystickProduct")).toInt(); }
+    int joystickButtons() const { return m_bridge.value(QStringLiteral("JoystickButtons")).toInt(); }
+    /// Joysticks games and SDL already know, so the virtual one is taken for a plain stick (and not for a gamepad with triggers).
+    static QVariantList joystickPresets();
+    Q_INVOKABLE void setJoystickAllowed(bool allowed);
+    /// How the virtual joystick introduces itself; ids 0..65535, buttons 1..32. Takes effect at once in the daemon.
+    Q_INVOKABLE void setJoystickIdentity(const QString &name, int vendor, int product, int buttons);
     bool actionsAvailable() const { return m_running && m_bridge.value(QStringLiteral("ActionsAvailable")).toBool(); }
     QVariantMap buttonActions() const;
     QString actionsError() const { return m_bridge.value(QStringLiteral("ActionsError")).toString(); }
@@ -114,6 +137,7 @@ Q_SIGNALS:
     void activeProfileChanged();
     void pickingChanged();
     void bridgeChanged();
+    void joystickChanged();
     void windowPicked(const QString &appId, const QString &windowClass, const QString &title);
 
 private Q_SLOTS:

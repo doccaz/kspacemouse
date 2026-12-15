@@ -35,6 +35,8 @@ class ProfilesModel : public QAbstractListModel
     Q_PROPERTY(QVariantList inverted READ inverted NOTIFY profileChanged)
     Q_PROPERTY(bool overrideSwapYZ READ overrideSwapYZ WRITE setOverrideSwapYZ NOTIFY profileChanged)
     Q_PROPERTY(bool swapYZ READ swapYZ WRITE setSwapYZ NOTIFY profileChanged)
+    Q_PROPERTY(bool joystickEnabled READ joystickEnabled WRITE setJoystickEnabled NOTIFY profileChanged)
+    Q_PROPERTY(int joystickProfileCount READ joystickProfileCount NOTIFY profileChanged)
     Q_PROPERTY(bool overrideBridgeDeadZone READ overrideBridgeDeadZone WRITE setOverrideBridgeDeadZone NOTIFY profileChanged)
     Q_PROPERTY(double bridgeDeadZone READ bridgeDeadZone WRITE setBridgeDeadZone NOTIFY profileChanged)
     Q_PROPERTY(bool overrideBridgeCurve READ overrideBridgeCurve WRITE setOverrideBridgeCurve NOTIFY profileChanged)
@@ -84,6 +86,14 @@ public:
     bool overrideSwapYZ() const;
     void setOverrideSwapYZ(bool on);
     bool swapYZ() const;
+    // The virtual joystick for games: on while this profile is active. Its buttons: by default every device button is a
+    // joystick button; one can be taken out so it keeps its action. (Remapping a button to another number, and the axis
+    // table, are edited in profiles.json for now.)
+    bool joystickEnabled() const;
+    void setJoystickEnabled(bool on);
+    int joystickProfileCount() const; ///< how many profiles turn it on
+    Q_INVOKABLE bool joystickButtonOwned(int button) const;
+    Q_INVOKABLE void setJoystickButtonOwned(int button, bool owned);
     // The web bridge's own dead zone and curve (not spacenavd's): raw units 0..100 and 0.5..3
     bool overrideBridgeDeadZone() const;
     void setOverrideBridgeDeadZone(bool on);
@@ -144,5 +154,6 @@ private:
     int m_current = -1;
     bool m_lastDirty = false;
     QHash<QString, BridgeOverrides> m_rememberedBridge;
+    QHash<QString, QHash<int, int>> m_rememberedJoystickButtons; ///< per profile: where a button that was taken out pointed
     QHash<QString, MotionOverrides> m_remembered; // last values of switched-off overrides, per profile id
 };

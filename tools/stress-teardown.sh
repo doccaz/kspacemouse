@@ -6,7 +6,7 @@
 # as they do when you leave the page in System Settings), and reports any crash. Teardown crashes show up only this
 # way: the QML tests tear things down in a friendlier order.
 #
-# usage: tools/stress-teardown.sh TAB [ROUNDS]     TAB 0..5 = Test, 3D View, Motion, Buttons, Profiles, Device
+# usage: tools/stress-teardown.sh TAB [ROUNDS]     TAB 0..9 = Overview, Test, 3D View, Motion, Buttons, Profiles, Device, Bridge, Actions, Gamepad
 # needs: a Plasma Wayland session, the module installed (or QT_PLUGIN_PATH pointing at the build's bin/)
 set -u
 tab=${1:?usage: $0 TAB [ROUNDS]}

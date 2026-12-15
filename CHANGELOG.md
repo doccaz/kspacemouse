@@ -5,6 +5,14 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+- Gamepad mode: the puck as a virtual joystick for games (six axes, joystick buttons), created through `/dev/uinput`
+  only while a profile that turns it on is active. A profile has a `joystick` block (on/off, optional axis mapping with
+  invert, dead zone and curve per axis, optional button map); the Profiles tab has the switch and lets a button keep its
+  action instead. A new **Gamepad** tab has the master switch, how the device introduces itself (name, vendor and product,
+  button count, with presets for joysticks SDL knows), the device's error, and a warning when `grab` is off. Settings are
+  kept in `~/.config/kspacemouse/joystick.json` and are on D-Bus (`Joystick*`, `SetJoystickIdentity`).
+
 ## [0.6.6] - 2026-12-15
 
 ### Fixed

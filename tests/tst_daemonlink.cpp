@@ -6,7 +6,9 @@
 #include "daemoncore.h"
 #include "daemondbus.h"
 #include "daemonlink.h"
+#include "fakejoystick.h"
 #include "fakespnavserver.h"
+#include "joystickmanager.h"
 #include "profileapplier.h"
 #include "profileengine.h"
 
@@ -23,6 +25,11 @@ struct SilentSender : InputSender {
     QString error() const override { return QString(); }
     void press(int) override {}
     void release(int) override {}
+};
+
+struct JoystickRig {
+    FakeJoystick joy;
+    std::unique_ptr<JoystickManager> manager;
 };
 
 class TstDaemonLink : public QObject
@@ -223,6 +230,124 @@ private Q_SLOTS:
         b->load();
         dbus->setBridgeService(b.get());
         return b;
+    }
+
+    // ---- the virtual joystick, as the KCM sees it ----
+    std::unique_ptr<JoystickRig> attachJoystick()
+    {
+        auto r = std::make_unique<JoystickRig>();
+        r->manager = std::make_unique<JoystickManager>(core, engine, &r->joy);
+        r->manager->setSettingsPath(dir.filePath(QStringLiteral("joystick.json")));
+        QFile::remove(dir.filePath(QStringLiteral("joystick.json")));
+        r->manager->load();
+        dbus->setJoystickManager(r->manager.get());
+        return r;
+    }
+
+    void theJoystickIsNotAvailableWithoutADaemonAndCallsAreHarmless()
+    {
+        link->start();
+        QTest::qWait(100);
+        QVERIFY(!link->joystickAvailable());
+        QVERIFY(!link->joystickAllowed());
+        link->setJoystickAllowed(true);
+        link->setJoystickIdentity(QStringLiteral("X"), 1, 2, 3);
+        QVERIFY(link->joystickName().isEmpty());
+    }
+
+    void aDaemonWithoutAJoystickSaysUnavailable()
+    {
+        startDaemon();
+        link->start();
+        QTRY_VERIFY(link->isRunning());
+        QVERIFY(!link->joystickAvailable());
+    }
+
+    void readsTheJoystickWhenItConnects()
+    {
+        auto rig = attachJoystick();
+        startDaemon();
+        link->start();
+        QTRY_VERIFY(link->joystickAvailable());
+        QVERIFY(link->joystickAllowed());
+        QVERIFY(!link->joystickActive());
+        QCOMPARE(link->joystickName(), JoystickIdentity().name);
+        QCOMPARE(link->joystickVendor(), 0x046d);
+        QCOMPARE(link->joystickProduct(), 0xc214);
+        QCOMPARE(link->joystickButtons(), 12);
+        QVERIFY(link->joystickError().isEmpty());
+    }
+
+    void theMasterSwitchAndIdentityReachTheDaemon()
+    {
+        auto rig = attachJoystick();
+        startDaemon();
+        link->start();
+        QTRY_VERIFY(link->joystickAvailable());
+        QSignalSpy spy(link, &DaemonLink::joystickChanged);
+        link->setJoystickIdentity(QStringLiteral("My Stick"), 0x044f, 0xb10a, 20);
+        QTRY_COMPARE(link->joystickName(), QStringLiteral("My Stick"));
+        QCOMPARE(link->joystickVendor(), 0x044f);
+        QCOMPARE(link->joystickProduct(), 0xb10a);
+        QCOMPARE(link->joystickButtons(), 20);
+        QCOMPARE(rig->manager->identity().vendor, quint16(0x044f)); // really reached the daemon
+        QVERIFY(spy.count() >= 1);
+        link->setJoystickAllowed(false);
+        QTRY_VERIFY(!link->joystickAllowed());
+        QVERIFY(!rig->manager->allowed());
+    }
+
+    void followsTheJoysticksActiveStateAndError()
+    {
+        auto rig = attachJoystick();
+        Profile p;
+        p.id = QStringLiteral("x4");
+        p.name = QStringLiteral("x4");
+        p.appIds = {QStringLiteral("x4")};
+        p.joystick.enabled = true;
+        ProfileSet set;
+        set.profiles = {p};
+        QVERIFY(engine->setProfiles(set));
+        startDaemon();
+        link->start();
+        QTRY_VERIFY(link->joystickAvailable());
+        engine->setActiveWindow(win(QStringLiteral("x4")));
+        QTRY_VERIFY(link->joystickActive());
+        engine->setActiveWindow(win(QStringLiteral("other")));
+        QTRY_VERIFY(!link->joystickActive());
+        rig->joy.ok = false;
+        engine->setActiveWindow(win(QStringLiteral("x4")));
+        QTRY_COMPARE(link->joystickError(), rig->joy.why);
+    }
+
+    void theJoystickGoesAwayWhenTheDaemonDoes()
+    {
+        auto rig = attachJoystick();
+        startDaemon();
+        link->start();
+        QTRY_VERIFY(link->joystickAvailable());
+        QSignalSpy spy(link, &DaemonLink::joystickChanged);
+        QDBusConnection::sessionBus().unregisterService(service);
+        QTRY_VERIFY(!link->isRunning());
+        QVERIFY(!link->joystickAvailable());
+        QVERIFY(link->joystickName().isEmpty());
+        QVERIFY(spy.count() >= 1);
+    }
+
+    void thePresetsAreTheJoysticksSdlKnows()
+    {
+        const QVariantList presets = DaemonLink::joystickPresets();
+        QVERIFY(presets.size() >= 3);
+        const QVariantMap first = presets.first().toMap();
+        QCOMPARE(first.value(QStringLiteral("vendor")).toInt(), 0x046d);
+        QCOMPARE(first.value(QStringLiteral("product")).toInt(), 0xc214);
+        for (const QVariant &v : presets) {
+            const QVariantMap m = v.toMap();
+            QVERIFY(!m.value(QStringLiteral("label")).toString().isEmpty());
+            QVERIFY(!m.value(QStringLiteral("name")).toString().isEmpty());
+            QVERIFY(m.value(QStringLiteral("vendor")).toInt() > 0 && m.value(QStringLiteral("vendor")).toInt() <= 0xffff);
+            QVERIFY(m.value(QStringLiteral("product")).toInt() > 0 && m.value(QStringLiteral("product")).toInt() <= 0xffff);
+        }
     }
 
     void theBridgeIsNotAvailableWithoutADaemon()

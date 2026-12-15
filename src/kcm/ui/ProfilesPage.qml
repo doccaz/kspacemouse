@@ -417,6 +417,52 @@ ColumnLayout {
             QQC2.Label { text: page.profiles.bridgeCurve.toFixed(2); Layout.preferredWidth: Kirigami.Units.gridUnit * 2 }
         }
 
+        // ---- the virtual joystick for games ---------------------------------------------------
+        Kirigami.Heading { level: 4; text: i18n("In games (the virtual joystick)") }
+        QQC2.Label {
+            Layout.fillWidth: true
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+            wrapMode: Text.WordWrap
+            opacity: 0.7
+            text: i18n("Turn this on for the profile of a game, and the puck becomes a joystick while that game is in front (see the Gamepad tab). Saved with Apply, like the rest of the profile.")
+        }
+        QQC2.CheckBox {
+            objectName: "joystickEnabledCheck"
+            text: i18n("Use the puck as a joystick")
+            checked: page.profiles.joystickEnabled
+            onToggled: page.profiles.joystickEnabled = checked
+        }
+        QQC2.Label {
+            Layout.fillWidth: true
+            Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+            wrapMode: Text.WordWrap
+            visible: page.profiles.joystickEnabled
+            opacity: 0.7
+            text: i18n("Buttons that become joystick buttons (leave one off to keep its action, for example the radial menu):")
+        }
+        Flow {
+            Layout.fillWidth: true
+            visible: page.profiles.joystickEnabled
+            spacing: Kirigami.Units.largeSpacing
+            Repeater {
+                objectName: "joystickButtonChecks"
+                model: Math.min(page.buttonCount, 32)
+                delegate: QQC2.CheckBox {
+                    id: jbox
+                    required property int index
+                    text: i18n("Button %1", index)
+                    checked: page.profiles.joystickButtonOwned(index)
+                    // the model answers by button number, not through a property, so re-read it when the profile changes
+                    Connections {
+                        target: page.profiles
+                        function onProfileChanged() { jbox.checked = page.profiles.joystickButtonOwned(jbox.index) }
+                        function onCurrentChanged() { jbox.checked = page.profiles.joystickButtonOwned(jbox.index) }
+                    }
+                    onToggled: page.profiles.setJoystickButtonOwned(index, checked)
+                }
+            }
+        }
+
         // ---- what the buttons do while it applies --------------------------------------------
         Kirigami.Heading { level: 4; text: i18n("Buttons while it applies") }
         QQC2.Label {

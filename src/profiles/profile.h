@@ -2,7 +2,9 @@
 // SPDX-License-Identifier: GPL-2.0-only OR GPL-3.0-only OR LicenseRef-KDE-Accepted-GPL
 #pragma once
 #include "action.h"
+#include "joystickmapper.h"
 
+#include <QHash>
 #include <QList>
 #include <QString>
 #include <QStringList>
@@ -37,6 +39,16 @@ struct BridgeOverrides {
     bool operator==(const BridgeOverrides &o) const { return deadZone == o.deadZone && curve == o.curve; }
 };
 
+/// What a profile does with the virtual joystick: the mode is on only while a profile that enables it is active. The
+/// mapping and the button map are optional; without them the joystick's own defaults (every axis and button as it is) apply.
+struct JoystickOverrides {
+    bool enabled = false;
+    std::optional<Joystick::Config> mapping;
+    std::optional<QHash<int, int>> buttons; ///< device button -> joystick button
+    bool isEmpty() const { return !enabled && !mapping && !buttons; }
+    bool operator==(const JoystickOverrides &o) const { return enabled == o.enabled && mapping == o.mapping && buttons == o.buttons; }
+};
+
 struct Profile {
     QString id;   // stable identifier (file/D-Bus friendly)
     QString name; // display name
@@ -46,10 +58,11 @@ struct Profile {
     MotionOverrides motion;
     BridgeOverrides bridge; ///< dead zone and curve for the web bridge while this profile is active (optional)
     ButtonOverrides buttons; ///< what the buttons do while this profile is active (optional)
+    JoystickOverrides joystick; ///< the virtual joystick while this profile is active (optional)
     bool operator==(const Profile &o) const
     {
         return id == o.id && name == o.name && appIds == o.appIds && classes == o.classes && titleRegex == o.titleRegex
-            && motion == o.motion && bridge == o.bridge && buttons == o.buttons;
+            && motion == o.motion && bridge == o.bridge && buttons == o.buttons && joystick == o.joystick;
     }
 };
 

@@ -23,7 +23,7 @@ QHash<int, QByteArray> ProfilesModel::roleNames() const
 static int overrideCount(const Profile &p)
 {
     const MotionOverrides &m = p.motion;
-    return int(m.sensitivity.has_value()) + int(m.axisSensitivity.has_value()) + int(m.invert.has_value()) + int(m.swapYZ.has_value()) + int(p.bridge.deadZone.has_value()) + int(p.bridge.curve.has_value()) + p.buttons.size();
+    return int(m.sensitivity.has_value()) + int(m.axisSensitivity.has_value()) + int(m.invert.has_value()) + int(m.swapYZ.has_value()) + int(p.bridge.deadZone.has_value()) + int(p.bridge.curve.has_value()) + p.buttons.size() + int(p.joystick.enabled);
 }
 
 QVariant ProfilesModel::data(const QModelIndex &index, int role) const
@@ -207,6 +207,7 @@ void ProfilesModel::removeCurrent()
     if (m_cur.defaultId == id) m_cur.defaultId.clear();
     m_remembered.remove(id);
     m_rememberedBridge.remove(id);
+    m_rememberedJoystickButtons.remove(id);
     Q_EMIT countChanged();
     if (m_current >= rowCount()) m_current = rowCount() - 1;
     Q_EMIT currentChanged();
@@ -410,6 +411,44 @@ static double tidy(double v, double lo, double hi, double places)
     if (!std::isfinite(v)) v = lo;
     const double k = std::pow(10.0, places);
     return std::round(std::clamp(v, lo, hi) * k) / k;
+}
+
+bool ProfilesModel::joystickEnabled() const { return cur() && cur()->joystick.enabled; }
+void ProfilesModel::setJoystickEnabled(bool on)
+{
+    Profile *p = cur();
+    if (!p || p->joystick.enabled == on) return;
+    p->joystick.enabled = on;
+    touch();
+}
+int ProfilesModel::joystickProfileCount() const
+{
+    return int(std::count_if(m_cur.profiles.cbegin(), m_cur.profiles.cend(), [](const Profile &p) { return p.joystick.enabled; }));
+}
+
+static constexpr int kJoystickButtons = 32; // JoystickIdentity::MaxButtons
+
+bool ProfilesModel::joystickButtonOwned(int button) const
+{
+    const Profile *p = cur();
+    if (!p || button < 0 || button >= kJoystickButtons) return false;
+    return !p->joystick.buttons || p->joystick.buttons->contains(button);
+}
+void ProfilesModel::setJoystickButtonOwned(int button, bool owned)
+{
+    Profile *p = cur();
+    if (!p || button < 0 || button >= kJoystickButtons || joystickButtonOwned(button) == owned) return;
+    QHash<int, int> map;
+    if (p->joystick.buttons) map = *p->joystick.buttons;
+    else for (int i = 0; i < kJoystickButtons; ++i) map.insert(i, i);
+    QHash<int, int> &mem = m_rememberedJoystickButtons[p->id];
+    if (owned) map.insert(button, mem.value(button, button)); // back where it pointed (a hand-made remap is not lost)
+    else { mem.insert(button, map.value(button, button)); map.remove(button); }
+    bool identity = map.size() == kJoystickButtons;
+    for (int i = 0; identity && i < kJoystickButtons; ++i) identity = map.value(i, -1) == i;
+    if (identity) p->joystick.buttons.reset(); // back to "every button", so the file stays clean
+    else p->joystick.buttons = map;
+    touch();
 }
 
 bool ProfilesModel::overrideBridgeDeadZone() const { return cur() && cur()->bridge.deadZone.has_value(); }

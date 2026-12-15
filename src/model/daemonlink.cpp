@@ -49,6 +49,7 @@ void DaemonLink::setRunning(bool r)
     }
     Q_EMIT runningChanged();
     Q_EMIT bridgeChanged();
+    Q_EMIT joystickChanged();
 }
 
 void DaemonLink::refresh()
@@ -106,14 +107,16 @@ void DaemonLink::onPropertiesChanged(const QString &iface, const QVariantMap &ch
 
 void DaemonLink::applyBridge(const QVariantMap &props)
 {
-    bool any = false;
+    bool any = false, joystick = false;
     for (auto it = props.cbegin(); it != props.cend(); ++it) {
-        // the bridge and the button actions live in the daemon too, and share this mirror
-        if (!it.key().startsWith(QLatin1String("Bridge")) && !it.key().startsWith(QLatin1String("Actions")) && it.key() != QLatin1String("ButtonActions")) continue;
+        // the bridge, the button actions and the joystick live in the daemon too, and share this mirror
+        const bool isJoystick = it.key().startsWith(QLatin1String("Joystick"));
+        if (!it.key().startsWith(QLatin1String("Bridge")) && !it.key().startsWith(QLatin1String("Actions")) && it.key() != QLatin1String("ButtonActions") && !isJoystick) continue;
         m_bridge.insert(it.key(), it.value());
-        any = true;
+        (isJoystick ? joystick : any) = true;
     }
     if (any) Q_EMIT bridgeChanged();
+    if (joystick) Q_EMIT joystickChanged();
 }
 
 void DaemonLink::setDaemonProperty(const QString &name, const QVariant &value)
@@ -221,6 +224,21 @@ void DaemonLink::useSuggestedButtons(const QString &application)
 void DaemonLink::clearBridgeButton(const QString &application, const QString &context, int button)
 {
     callDaemon(QStringLiteral("ClearButtonBinding"), {application, context, button});
+}
+
+QVariantList DaemonLink::joystickPresets()
+{
+    auto preset = [](const QString &label, const QString &name, int vendor, int product) {
+        return QVariantMap{{QStringLiteral("label"), label}, {QStringLiteral("name"), name}, {QStringLiteral("vendor"), vendor}, {QStringLiteral("product"), product}};
+    };
+    return {preset(QStringLiteral("Logitech Attack 3"), QStringLiteral("Logitech Attack 3"), 0x046d, 0xc214),
+            preset(QStringLiteral("Logitech Extreme 3D Pro"), QStringLiteral("Logitech Extreme 3D Pro"), 0x046d, 0xc215),
+            preset(QStringLiteral("Thrustmaster T.16000M"), QStringLiteral("Thrustmaster T.16000M"), 0x044f, 0xb10a)};
+}
+void DaemonLink::setJoystickAllowed(bool allowed) { setDaemonProperty(QStringLiteral("JoystickAllowed"), allowed); }
+void DaemonLink::setJoystickIdentity(const QString &name, int vendor, int product, int buttons)
+{
+    callDaemon(QStringLiteral("SetJoystickIdentity"), {name, vendor, product, buttons});
 }
 
 void DaemonLink::setBridgePanSpeed(double v) { setDaemonProperty(QStringLiteral("BridgePanSpeed"), v); }

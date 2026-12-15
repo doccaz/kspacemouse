@@ -4,6 +4,8 @@
 #include "actionengine.h"
 #include "bridgeservice.h"
 #include "bridgetesthelpers.h"
+#include "fakejoystick.h"
+#include "joystickmanager.h"
 #include "daemoncore.h"
 #include "daemondbus.h"
 #include "daemonlink.h"
@@ -68,6 +70,16 @@ struct BridgeRig {
     std::unique_ptr<BridgeService> bridge;
     QString svc;
     ~BridgeRig() { QDBusConnection::sessionBus().unregisterService(svc); }
+};
+
+struct JoystickRig {
+    QTemporaryDir dir;
+    FakeJoystick joy;
+    ProfileEngine engine;
+    std::unique_ptr<DaemonDBus> dbus;
+    std::unique_ptr<JoystickManager> manager;
+    QString svc;
+    ~JoystickRig() { QDBusConnection::sessionBus().unregisterService(svc); }
 };
 
 struct QuietSender : InputSender {
@@ -274,7 +286,7 @@ private Q_SLOTS:
         std::unique_ptr<QObject> guObj(guComp.create());
         QVERIFY(guObj);
         const int limit = guObj->property("gu").toInt() * 34; // the window is 36 grid units; leave room for scrollbar and margins
-        const char *tabs[] = {"overviewPage", "motionPage", "devicePage", "buttonsPage", "profilesPage", "bridgePage", "actionsPage"};
+        const char *tabs[] = {"overviewPage", "motionPage", "devicePage", "buttonsPage", "profilesPage", "bridgePage", "actionsPage", "gamepadPage"};
         for (const char *name : tabs) {
             auto *page = v->rootObject()->findChild<QQuickItem *>(QString::fromLatin1(name));
             QVERIFY2(page, name);
@@ -1124,6 +1136,327 @@ private Q_SLOTS:
         QVERIFY(sw);
         QVERIFY(sw->setProperty("checked", on));
         QMetaObject::invokeMethod(sw, "toggled");
+    }
+
+    // ---- Gamepad tab ----
+    std::unique_ptr<JoystickRig> startJoystickDaemon(bool withJoystick = true)
+    {
+        auto r = std::make_unique<JoystickRig>();
+        r->svc = QStringLiteral("org.kde.kspacemouse.gamepadtab%1").arg(QCoreApplication::applicationPid());
+        r->engine.setStorePath(r->dir.filePath(QStringLiteral("profiles.json")));
+        r->dbus = std::make_unique<DaemonDBus>(core);
+        if (withJoystick) {
+            r->manager = std::make_unique<JoystickManager>(core, &r->engine, &r->joy);
+            r->manager->setSettingsPath(r->dir.filePath(QStringLiteral("joystick.json")));
+            r->manager->load();
+            r->dbus->setJoystickManager(r->manager.get());
+        }
+        if (!r->dbus->registerOn(QDBusConnection::sessionBus(), r->svc)) return nullptr;
+        daemonLink->setService(r->svc);
+        daemonLink->start();
+        return r;
+    }
+    void selectGamepadTab()
+    {
+        auto *tabs = view->rootObject()->findChild<QQuickItem *>(QStringLiteral("tabs"));
+        QVERIFY(tabs->setProperty("currentIndex", 9));
+        QTest::qWait(100);
+    }
+    void typeInto(const char *field, const QString &text)
+    {
+        auto *f = byName(field);
+        QVERIFY(f);
+        QVERIFY(f->setProperty("text", text));
+        QMetaObject::invokeMethod(f, "textEdited");
+    }
+
+    void gamepadTabSaysSoWhenTheDaemonIsNotRunning()
+    {
+        selectGamepadTab();
+        QVERIFY(byName("gamepadPage"));
+        QTRY_VERIFY(byName("gamepadDaemonMissing")->property("visible").toBool());
+        QVERIFY(!byName("gamepadSwitch")->property("enabled").toBool());
+        QVERIFY(!byName("gamepadApplyIdentity")->property("enabled").toBool());
+        QVERIFY(!byName("gamepadLiveNote")->property("visible").toBool());
+        QVERIFY(!byName("gamepadUnavailable")->property("visible").toBool()); // one explanation, not two
+    }
+
+    void gamepadTabSaysSoWhenTheDaemonHasNoJoystick()
+    {
+        NEED_BUS();
+        auto rig = startJoystickDaemon(false);
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->isRunning());
+        selectGamepadTab();
+        QTRY_VERIFY(byName("gamepadUnavailable")->property("visible").toBool());
+        QVERIFY(!byName("gamepadDaemonMissing")->property("visible").toBool());
+        QVERIFY(!byName("gamepadSwitch")->property("enabled").toBool());
+    }
+
+    void gamepadTabShowsWhatTheDaemonHasAndSaysItsChangesDoNotWaitForApply()
+    {
+        NEED_BUS();
+        auto rig = startJoystickDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->joystickAvailable());
+        selectGamepadTab();
+        QTRY_COMPARE(byName("gamepadVendorField")->property("text").toString(), QStringLiteral("046d"));
+        QCOMPARE(byName("gamepadProductField")->property("text").toString(), QStringLiteral("c214"));
+        QCOMPARE(byName("gamepadNameField")->property("text").toString(), JoystickIdentity().name);
+        QCOMPARE(byName("gamepadButtonsSpin")->property("value").toInt(), 12);
+        QCOMPARE(byName("gamepadPresetCombo")->property("currentIndex").toInt(), 0); // Logitech Attack 3
+        QVERIFY(byName("gamepadSwitch")->property("checked").toBool());
+        QVERIFY(byName("gamepadSwitch")->property("enabled").toBool());
+        QVERIFY(byName("gamepadLiveNote")->property("visible").toBool());
+        QVERIFY(byName("gamepadLiveNote")->property("text").toString().contains(QStringLiteral("Apply")));
+        QVERIFY(!byName("gamepadApplyIdentity")->property("enabled").toBool()); // nothing to apply yet
+        QVERIFY(!byName("gamepadError")->property("visible").toBool());
+    }
+
+    void gamepadSwitchReachesTheDaemonAndTheStatusFollows()
+    {
+        NEED_BUS();
+        auto rig = startJoystickDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->joystickAvailable());
+        selectGamepadTab();
+        QVERIFY(byName("gamepadStatus")->property("text").toString().contains(QStringLiteral("Ready")));
+        auto *sw = byName("gamepadSwitch");
+        QVERIFY(sw->setProperty("checked", false));
+        QMetaObject::invokeMethod(sw, "toggled");
+        QTRY_VERIFY(!rig->manager->allowed());
+        QTRY_VERIFY(byName("gamepadStatus")->property("text").toString().contains(QStringLiteral("Off")));
+        QVERIFY(sw->setProperty("checked", true));
+        QMetaObject::invokeMethod(sw, "toggled");
+        QTRY_VERIFY(rig->manager->allowed());
+    }
+
+    void gamepadStatusSaysWhenTheJoystickIsOn()
+    {
+        NEED_BUS();
+        auto rig = startJoystickDaemon();
+        QVERIFY(rig);
+        Profile p;
+        p.id = QStringLiteral("game");
+        p.name = QStringLiteral("Game");
+        p.appIds = {QStringLiteral("game")};
+        p.joystick.enabled = true;
+        QVERIFY(rig->engine.setProfiles(ProfileSet{{p}, {}}));
+        QTRY_VERIFY(daemonLink->joystickAvailable());
+        selectGamepadTab();
+        rig->engine.setActiveWindow({QStringLiteral("game"), QString(), QString()});
+        QTRY_VERIFY(byName("gamepadStatus")->property("text").toString().contains(QStringLiteral("On now")));
+        rig->engine.setActiveWindow({QStringLiteral("other"), QString(), QString()});
+        QTRY_VERIFY(byName("gamepadStatus")->property("text").toString().contains(QStringLiteral("Ready")));
+    }
+
+    void gamepadPresetFillsTheFieldsAndUseThisIdentityReachesTheDaemon()
+    {
+        NEED_BUS();
+        auto rig = startJoystickDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->joystickAvailable());
+        selectGamepadTab();
+        auto *combo = byName("gamepadPresetCombo");
+        QVERIFY(combo->setProperty("currentIndex", 2)); // Thrustmaster T.16000M
+        QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, 2));
+        QCOMPARE(byName("gamepadVendorField")->property("text").toString(), QStringLiteral("044f"));
+        QCOMPARE(byName("gamepadProductField")->property("text").toString(), QStringLiteral("b10a"));
+        QVERIFY(byName("gamepadNameField")->property("text").toString().contains(QStringLiteral("T.16000M")));
+        QTRY_VERIFY(byName("gamepadApplyIdentity")->property("enabled").toBool());
+        QVERIFY(byName("gamepadRevertIdentity")->property("enabled").toBool());
+        QMetaObject::invokeMethod(byName("gamepadApplyIdentity"), "clicked");
+        QTRY_COMPARE(int(rig->manager->identity().vendor), 0x044f);
+        QCOMPARE(int(rig->manager->identity().product), 0xb10a);
+        QTRY_VERIFY(!byName("gamepadApplyIdentity")->property("enabled").toBool()); // applied: nothing left to apply
+        QCOMPARE(byName("gamepadPresetCombo")->property("currentIndex").toInt(), 2);
+    }
+
+    void gamepadCustomIdentityComesFromTheFieldsAndShowsAsCustom()
+    {
+        NEED_BUS();
+        auto rig = startJoystickDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->joystickAvailable());
+        selectGamepadTab();
+        typeInto("gamepadNameField", QStringLiteral("My Stick"));
+        typeInto("gamepadVendorField", QStringLiteral("1234"));
+        typeInto("gamepadProductField", QStringLiteral("ABCD"));
+        auto *spin = byName("gamepadButtonsSpin");
+        QVERIFY(spin->setProperty("value", 20));
+        QMetaObject::invokeMethod(spin, "valueModified");
+        QCOMPARE(byName("gamepadPresetCombo")->property("currentIndex").toInt(), 3); // Custom
+        QTRY_VERIFY(byName("gamepadApplyIdentity")->property("enabled").toBool());
+        QMetaObject::invokeMethod(byName("gamepadApplyIdentity"), "clicked");
+        QTRY_COMPARE(rig->manager->identity().name, QStringLiteral("My Stick"));
+        QCOMPARE(int(rig->manager->identity().vendor), 0x1234);
+        QCOMPARE(int(rig->manager->identity().product), 0xabcd);
+        QCOMPARE(rig->manager->identity().buttons, 20);
+        QTRY_COMPARE(byName("gamepadProductField")->property("text").toString(), QStringLiteral("abcd")); // as the daemon has it
+    }
+
+    void gamepadAnyOneFieldChangedIsEnoughToApply()
+    {
+        NEED_BUS();
+        auto rig = startJoystickDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->joystickAvailable());
+        selectGamepadTab();
+        QVERIFY(!byName("gamepadApplyIdentity")->property("enabled").toBool());
+        typeInto("gamepadProductField", QStringLiteral("c215")); // only the product
+        QTRY_VERIFY(byName("gamepadApplyIdentity")->property("enabled").toBool());
+        typeInto("gamepadProductField", QStringLiteral("c214")); // and back
+        QTRY_VERIFY(!byName("gamepadApplyIdentity")->property("enabled").toBool());
+        auto *spin = byName("gamepadButtonsSpin");
+        QVERIFY(spin->setProperty("value", 13)); // only the button count
+        QMetaObject::invokeMethod(spin, "valueModified");
+        QTRY_VERIFY(byName("gamepadApplyIdentity")->property("enabled").toBool());
+        QVERIFY(spin->setProperty("value", 12));
+        QTRY_VERIFY(!byName("gamepadApplyIdentity")->property("enabled").toBool());
+        typeInto("gamepadVendorField", QStringLiteral("046e")); // only the vendor
+        QTRY_VERIFY(byName("gamepadApplyIdentity")->property("enabled").toBool());
+    }
+
+    void gamepadRefusesABadNumberOrABlankName()
+    {
+        NEED_BUS();
+        auto rig = startJoystickDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->joystickAvailable());
+        selectGamepadTab();
+        typeInto("gamepadVendorField", QStringLiteral("zzzz"));
+        QVERIFY(!byName("gamepadApplyIdentity")->property("enabled").toBool());
+        QCOMPARE(byName("gamepadVendorField")->property("maximumLength").toInt(), 4); // five digits cannot be typed at all
+        typeInto("gamepadVendorField", QStringLiteral("0"));
+        typeInto("gamepadProductField", QString());
+        QVERIFY(!byName("gamepadApplyIdentity")->property("enabled").toBool());
+        typeInto("gamepadProductField", QStringLiteral("1"));
+        QTRY_VERIFY(byName("gamepadApplyIdentity")->property("enabled").toBool());
+        typeInto("gamepadNameField", QStringLiteral("   "));
+        QVERIFY(!byName("gamepadApplyIdentity")->property("enabled").toBool());
+    }
+
+    void gamepadEditsSurviveTheDaemonChangingAndUndoPutsTheDaemonsBack()
+    {
+        NEED_BUS();
+        auto rig = startJoystickDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->joystickAvailable());
+        selectGamepadTab();
+        typeInto("gamepadNameField", QStringLiteral("Half typed"));
+        rig->manager->setAllowed(false); // the daemon changes something else meanwhile
+        QTRY_VERIFY(!daemonLink->joystickAllowed());
+        QCOMPARE(byName("gamepadNameField")->property("text").toString(), QStringLiteral("Half typed"));
+        QMetaObject::invokeMethod(byName("gamepadRevertIdentity"), "clicked");
+        QCOMPARE(byName("gamepadNameField")->property("text").toString(), JoystickIdentity().name);
+        QVERIFY(!byName("gamepadRevertIdentity")->property("enabled").toBool());
+    }
+
+    void gamepadShowsTheDevicesError()
+    {
+        NEED_BUS();
+        auto rig = startJoystickDaemon();
+        QVERIFY(rig);
+        Profile p;
+        p.id = QStringLiteral("game");
+        p.name = QStringLiteral("Game");
+        p.appIds = {QStringLiteral("game")};
+        p.joystick.enabled = true;
+        QVERIFY(rig->engine.setProfiles(ProfileSet{{p}, {}}));
+        QTRY_VERIFY(daemonLink->joystickAvailable());
+        selectGamepadTab();
+        QVERIFY(!byName("gamepadError")->property("visible").toBool());
+        rig->joy.ok = false;
+        rig->engine.setActiveWindow({QStringLiteral("game"), QString(), QString()});
+        QTRY_VERIFY(byName("gamepadError")->property("visible").toBool());
+        QCOMPARE(byName("gamepadError")->property("text").toString(), rig->joy.why);
+    }
+
+    void gamepadSaysWhenNoProfileUsesTheJoystickYet()
+    {
+        NEED_BUS();
+        auto rig = startJoystickDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->joystickAvailable());
+        selectGamepadTab();
+        QCOMPARE(profilesModel->joystickProfileCount(), 0);
+        QVERIFY(byName("gamepadNoProfile")->property("visible").toBool());
+        profilesModel->setCurrent(0);
+        profilesModel->setJoystickEnabled(true);
+        QTRY_VERIFY(!byName("gamepadNoProfile")->property("visible").toBool());
+        rig->manager->setAllowed(false); // off altogether: the hint would be beside the point
+        profilesModel->setJoystickEnabled(false);
+        QTRY_VERIFY(!byName("gamepadNoProfile")->property("visible").toBool());
+    }
+
+    void gamepadWarnsAboutGrabOnlyWhenItMattersAndIsOff()
+    {
+        NEED_BUS();
+        auto rig = startJoystickDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->joystickAvailable());
+        selectGamepadTab();
+        QVERIFY(model->grab()); // the fixture starts with it on
+        QVERIFY(!byName("gamepadGrabWarning")->property("visible").toBool());
+        model->setGrab(false);
+        QVERIFY(!byName("gamepadGrabWarning")->property("visible").toBool()); // no profile uses the joystick: nothing to warn about
+        profilesModel->setCurrent(0);
+        profilesModel->setJoystickEnabled(true);
+        QTRY_VERIFY(byName("gamepadGrabWarning")->property("visible").toBool());
+        QVERIFY(byName("gamepadGrabWarning")->property("text").toString().contains(QStringLiteral("Device")));
+        model->setGrab(true);
+        QTRY_VERIFY(!byName("gamepadGrabWarning")->property("visible").toBool());
+    }
+
+    // ---- Profiles tab: the virtual joystick ----
+    QQuickItem *joystickButtonCheck(int i)
+    {
+        QQuickItem *item = nullptr;
+        QMetaObject::invokeMethod(byName("joystickButtonChecks"), "itemAt", Q_RETURN_ARG(QQuickItem *, item), Q_ARG(int, i));
+        return item;
+    }
+
+    void profilesTabSwitchesTheJoystickPerProfileAndShowsItsButtonsOnlyWhenOn()
+    {
+        selectProfilesTab();
+        profilesModel->setCurrent(0);
+        auto *check = byName("joystickEnabledCheck");
+        QVERIFY(check);
+        QVERIFY(!check->property("checked").toBool());
+        QTRY_VERIFY(!joystickButtonCheck(0) || !joystickButtonCheck(0)->property("visible").toBool());
+        QVERIFY(check->setProperty("checked", true));
+        QMetaObject::invokeMethod(check, "toggled");
+        QTRY_VERIFY(profilesModel->joystickEnabled());
+        QVERIFY(profilesModel->isDirty()); // saved with Apply, like the rest of the profile
+        QTRY_COMPARE(byName("joystickButtonChecks")->property("count").toInt(), 3);
+        for (int i = 0; i < 3; ++i) {
+            QVERIFY(joystickButtonCheck(i)->property("visible").toBool());
+            QVERIFY(joystickButtonCheck(i)->property("checked").toBool()); // every button by default
+        }
+        profilesModel->setCurrent(1); // another profile: untouched
+        QTRY_VERIFY(!check->property("checked").toBool());
+        profilesModel->setCurrent(0);
+        QTRY_VERIFY(check->property("checked").toBool());
+    }
+
+    void profilesTabLetsAButtonKeepItsAction()
+    {
+        selectProfilesTab();
+        profilesModel->setCurrent(1);
+        profilesModel->setJoystickEnabled(true);
+        QTRY_VERIFY(joystickButtonCheck(1)->property("visible").toBool());
+        auto *box = joystickButtonCheck(1);
+        QVERIFY(box->setProperty("checked", false));
+        QMetaObject::invokeMethod(box, "toggled");
+        QTRY_VERIFY(!profilesModel->joystickButtonOwned(1));
+        QVERIFY(profilesModel->joystickButtonOwned(0));
+        QVERIFY(joystickButtonCheck(0)->property("checked").toBool());
+        profilesModel->setCurrent(0); // the other profile still has every button
+        QTRY_VERIFY(profilesModel->joystickButtonOwned(1));
+        profilesModel->setCurrent(1);
+        QTRY_VERIFY(!joystickButtonCheck(1)->property("checked").toBool()); // and coming back shows it left out
+        profilesModel->setJoystickButtonOwned(1, true); // changed from outside the page: the box follows
+        QTRY_VERIFY(joystickButtonCheck(1)->property("checked").toBool());
     }
 
     void bridgeTabSaysSoWhenTheDaemonIsNotRunning()
@@ -2467,6 +2800,26 @@ private Q_SLOTS:
             }
         }
         QVERIFY(true);
+    }
+
+    void rendersGamepadScreenshotsWhenAsked()
+    {
+        const QString out = qEnvironmentVariable("KSM_SCREENSHOT_DIR");
+        if (out.isEmpty()) QSKIP("set KSM_SCREENSHOT_DIR to render PNGs");
+        NEED_BUS();
+        auto rig = startJoystickDaemon();
+        QVERIFY(rig);
+        QTRY_VERIFY(daemonLink->joystickAvailable());
+        profilesModel->setCurrent(0);
+        profilesModel->setJoystickEnabled(true);
+        profilesModel->setJoystickButtonOwned(1, false);
+        model->setGrab(false);
+        selectGamepadTab();
+        QTest::qWait(300);
+        QVERIFY(view->grabWindow().save(QStringLiteral("%1/kcm_gamepad.png").arg(out)));
+        selectProfilesTab();
+        QTest::qWait(300);
+        QVERIFY(view->grabWindow().save(QStringLiteral("%1/kcm_profiles_joystick.png").arg(out)));
     }
 
     void rendersScreenshotWhenAsked()

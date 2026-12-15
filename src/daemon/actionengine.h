@@ -34,6 +34,9 @@ public:
     /// True while a page the bridge is driving should get the buttons instead.
     void setBridgeOwnsButtons(std::function<bool()> owns) { m_bridgeOwns = std::move(owns); }
 
+    /// True for a button that is a joystick button right now (the joystick mode owns it, so it has no action).
+    void setJoystickOwnsButton(std::function<bool(int)> owns) { m_joystickOwns = std::move(owns); }
+
     /// What the active profile says about the buttons (null when no profile is active). An entry of its own beats the global
     /// action; "nothing" switches the global one off for that application; no entry keeps the global action.
     void setProfileButtons(std::function<const ButtonOverrides *()> provider) { m_profileButtons = std::move(provider); }
@@ -83,6 +86,7 @@ private:
 
     DaemonCore *m_core;
     InputSender *m_sender;
+    std::function<bool(int)> m_joystickOwns;
     ActionBindings m_bindings;
     std::function<bool()> m_bridgeOwns;
     std::function<const ButtonOverrides *()> m_profileButtons;
