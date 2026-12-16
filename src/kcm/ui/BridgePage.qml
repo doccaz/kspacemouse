@@ -113,6 +113,14 @@ ColumnLayout {
         enabled: page.usable && page.state === "listening"
         onClicked: Qt.openUrlExternally(page.daemon.bridgeUrl)
     }
+    QQC2.Label {
+        objectName: "openAppsNote"
+        Layout.fillWidth: true
+        Layout.preferredWidth: Kirigami.Units.gridUnit * 10
+        wrapMode: Text.WordWrap
+        opacity: 0.7
+        text: i18n("Accept the certificate first (the button above, once in each browser), then open your CAD page. A page that was already open needs a reload.")
+    }
     Flow {
         Layout.fillWidth: true
         spacing: Kirigami.Units.smallSpacing

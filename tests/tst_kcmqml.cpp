@@ -1476,6 +1476,7 @@ private Q_SLOTS:
         QVERIFY(byName("bridgePage"));
         QVERIFY(byName("openOnshapeButton"));
         QVERIFY(byName("openDriftLockButton"));
+        QVERIFY(byName("openAppsNote")); // reminds to accept the certificate first
     }
 
     void bridgeTabSaysAtTheTopThatItsChangesDoNotWaitForApply()
@@ -2192,6 +2193,30 @@ private Q_SLOTS:
             const QPointF got = onScreen(nav.get(), cadAxis(nav.get(), w.first));
             QVERIFY2(qAbs(got.x() - w.second.x()) < 0.01 && qAbs(got.y() - w.second.y()) < 0.01,
                      qPrintable(QStringLiteral("%1 in the %2 view: %3, %4").arg(QLatin1String(w.first), view).arg(got.x()).arg(got.y())));
+        }
+    }
+
+    void theSceneCameraLooksAtTheObjectInEveryView()
+    {
+        // After a change of view the camera must point at the origin from its new position (it once kept
+        // the old direction, so the object slid out of sight).
+        select3dTab();
+        auto *loader = byName("sceneLoader");
+        QTRY_VERIFY(loader->property("status").toInt() != 2);
+        if (loader->property("status").toInt() != 1) QSKIP("Qt Quick 3D is not usable in this environment");
+        auto *scene = loader->property("item").value<QObject *>();
+        auto *nav = view->rootObject()->findChild<QObject *>(QStringLiteral("viewNavigator"));
+        auto *camera = scene->findChild<QObject *>(QStringLiteral("sceneCamera"));
+        QVERIFY(nav && camera);
+        for (const char *name : {"front", "back", "left", "right", "top", "bottom", "isometric"}) {
+            nav->setProperty("cameraView", QString::fromLatin1(name));
+            QTRY_VERIFY2(qAbs(camera->property("position").value<QVector3D>().distanceToPoint(
+                                  nav->property("cameraPosition").value<QVector3D>())) < 1e-3f, name);
+            const QVector3D pos = camera->property("position").value<QVector3D>();
+            const QVector3D forward = camera->property("rotation").value<QQuaternion>().rotatedVector(QVector3D(0, 0, -1));
+            const QVector3D wanted = (-pos).normalized();
+            QVERIFY2(QVector3D::dotProduct(forward, wanted) > 0.999f,
+                     qPrintable(QStringLiteral("%1: looks %2,%3,%4").arg(QLatin1String(name)).arg(forward.x()).arg(forward.y()).arg(forward.z())));
         }
     }
 

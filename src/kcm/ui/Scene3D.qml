@@ -32,12 +32,11 @@ View3D {
         position: view.navigator ? view.navigator.cameraPosition : Qt.vector3d(-4.5, 4.5, 4.5) // the isometric view a CAD program resets to
         clipNear: 1; clipFar: 400
         Component.onCompleted: view.aim()
+        // Aim only once the camera has actually moved: lookAt works from the camera's current position, and
+        // reacting to the navigator's signal could run before this binding had updated it.
+        onPositionChanged: view.aim()
     }
     function aim() { camera.lookAt(Qt.vector3d(0, 0, 0)); syncView() }
-    Connections {
-        target: view.navigator
-        function onCameraPositionChanged() { view.aim() }
-    }
 
     // The ground, seen at an angle like a slicer's bed. Its height follows from the camera and the room the
     // object has (ViewNavigator.floorY), so the object never cuts through it; it is big enough to reach the horizon.
