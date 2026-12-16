@@ -113,6 +113,22 @@ ColumnLayout {
         enabled: page.usable && page.state === "listening"
         onClicked: Qt.openUrlExternally(page.daemon.bridgeUrl)
     }
+    Flow {
+        Layout.fillWidth: true
+        spacing: Kirigami.Units.smallSpacing
+        QQC2.Button {
+            objectName: "openOnshapeButton"
+            text: i18n("Open Onshape")
+            icon.name: "internet-web-browser"
+            onClicked: Qt.openUrlExternally("https://cad.onshape.com")
+        }
+        QQC2.Button {
+            objectName: "openDriftLockButton"
+            text: i18n("Open DRIFT//LOCK")
+            icon.name: "applications-games"
+            onClicked: Qt.openUrlExternally("https://driftlock.online")
+        }
+    }
 
     Kirigami.Separator { Layout.fillWidth: true }
 

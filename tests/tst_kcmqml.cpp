@@ -1470,6 +1470,14 @@ private Q_SLOTS:
         QVERIFY(view->rootObject()->findChild<QObject *>(QStringLiteral("bridgeStartDaemon"))); // an Action, not an Item
     }
 
+    void bridgeTabOffersToOpenTheSupportedWebApps()
+    {
+        selectBridgeTab();
+        QVERIFY(byName("bridgePage"));
+        QVERIFY(byName("openOnshapeButton"));
+        QVERIFY(byName("openDriftLockButton"));
+    }
+
     void bridgeTabSaysAtTheTopThatItsChangesDoNotWaitForApply()
     {
         NEED_BUS();
