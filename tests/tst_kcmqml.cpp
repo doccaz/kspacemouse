@@ -627,6 +627,7 @@ private Q_SLOTS:
         QVERIFY(!daemonLink->isRunning());
         QVERIFY(byName("overviewDaemon")->property("text").toString().contains(QStringLiteral("not running"), Qt::CaseInsensitive));
         QVERIFY(byName("overviewDaemonHint")->property("visible").toBool());
+        QVERIFY(byName("overviewStartDaemon")->property("visible").toBool()); // Quit leaves it stopped
         QVERIFY(byName("overviewDaemonHint")->property("text").toString().contains(QStringLiteral("systemctl --user")));
         QVERIFY(byName("overviewActions")->property("text").toString().contains(QStringLiteral("daemon"), Qt::CaseInsensitive)); // actions need it
     }
