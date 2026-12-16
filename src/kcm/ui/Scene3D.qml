@@ -28,9 +28,15 @@ View3D {
 
     PerspectiveCamera {
         id: camera
+        objectName: "sceneCamera"
         position: view.navigator ? view.navigator.cameraPosition : Qt.vector3d(-4.5, 4.5, 4.5) // the isometric view a CAD program resets to
         clipNear: 1; clipFar: 400
-        Component.onCompleted: { lookAt(Qt.vector3d(0, 0, 0)); view.syncView() }
+        Component.onCompleted: view.aim()
+    }
+    function aim() { camera.lookAt(Qt.vector3d(0, 0, 0)); syncView() }
+    Connections {
+        target: view.navigator
+        function onCameraPositionChanged() { view.aim() }
     }
 
     // The ground, seen at an angle like a slicer's bed. Its height follows from the camera and the room the

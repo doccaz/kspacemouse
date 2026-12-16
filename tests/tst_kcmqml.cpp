@@ -2155,6 +2155,53 @@ private Q_SLOTS:
         QVERIFY2(qAbs(sz.x()) < 1e-3 && sz.y() > 0.5, qPrintable(QStringLiteral("Z on screen: %1, %2").arg(sz.x()).arg(sz.y())));
     }
 
+    void standardViewsShowTheAxesTheWayACadProgramDoes_data()
+    {
+        QTest::addColumn<QString>("view");
+        QTest::addColumn<QPointF>("x"); // where CAD's X, Y, Z point on screen (right, up); unit length or ~0 when end-on
+        QTest::addColumn<QPointF>("y");
+        QTest::addColumn<QPointF>("z");
+        QTest::newRow("front") << "front" << QPointF(1, 0) << QPointF(0, 0) << QPointF(0, 1);
+        QTest::newRow("back") << "back" << QPointF(-1, 0) << QPointF(0, 0) << QPointF(0, 1);
+        QTest::newRow("right") << "right" << QPointF(0, 0) << QPointF(1, 0) << QPointF(0, 1);
+        QTest::newRow("left") << "left" << QPointF(0, 0) << QPointF(-1, 0) << QPointF(0, 1);
+        QTest::newRow("top") << "top" << QPointF(1, 0) << QPointF(0, 1) << QPointF(0, 0);
+        QTest::newRow("bottom") << "bottom" << QPointF(1, 0) << QPointF(0, -1) << QPointF(0, 0);
+    }
+    void standardViewsShowTheAxesTheWayACadProgramDoes()
+    {
+        QFETCH(QString, view);
+        QFETCH(QPointF, x);
+        QFETCH(QPointF, y);
+        QFETCH(QPointF, z);
+        std::unique_ptr<QObject> nav(makeNavigator());
+        QVERIFY(nav);
+        nav->setProperty("cameraView", view);
+        const QVector3D pos = nav->property("cameraPosition").value<QVector3D>();
+        QVERIFY2(qAbs(pos.length() - 7.794f) < 0.01f, "every view is the same distance away");
+        const QPair<const char *, QPointF> want[] = {{"X", x}, {"Y", y}, {"Z", z}};
+        for (const auto &w : want) {
+            const QPointF got = onScreen(nav.get(), cadAxis(nav.get(), w.first));
+            QVERIFY2(qAbs(got.x() - w.second.x()) < 0.01 && qAbs(got.y() - w.second.y()) < 0.01,
+                     qPrintable(QStringLiteral("%1 in the %2 view: %3, %4").arg(QLatin1String(w.first), view).arg(got.x()).arg(got.y())));
+        }
+    }
+
+    void theCameraSelectorChangesTheViewAndPutsTheObjectBack()
+    {
+        select3dTab();
+        auto *combo = byName("cameraCombo");
+        QVERIFY(combo);
+        QCOMPARE(combo->property("currentIndex").toInt(), 0); // isometric by default
+        auto *nav = view->rootObject()->findChild<QObject *>(QStringLiteral("viewNavigator")); // a QtObject, not an Item
+        QVERIFY(nav);
+        nav->setProperty("position", QVector3D(1, 1, 1));
+        QMetaObject::invokeMethod(combo, "activated", Q_ARG(int, 1)); // Front
+        QCOMPARE(nav->property("cameraView").toString(), QStringLiteral("front"));
+        QCOMPARE(nav->property("position").value<QVector3D>(), QVector3D());
+        QCOMPARE(combo->property("currentIndex").toInt(), 1);
+    }
+
     void theFloorIsBelowEverywhereTheObjectCanGoWhicheverWayTheCameraLooks()
     {
         // A ground plane, as in a slicer. The object (arrows included) reaches objectRadius from its centre and its

@@ -313,6 +313,15 @@ KCM.SimpleKCM {
                     }
                 }
                 RowLayout {
+                    QQC2.Label { text: i18n("Camera:") }
+                    QQC2.ComboBox {
+                        id: cameraCombo
+                        objectName: "cameraCombo"
+                        readonly property var views: ["isometric", "front", "back", "left", "right", "top", "bottom"]
+                        model: [i18n("Isometric"), i18n("Front"), i18n("Back"), i18n("Left"), i18n("Right"), i18n("Top"), i18n("Bottom")]
+                        currentIndex: views.indexOf(navigator.cameraView)
+                        onActivated: index => { navigator.cameraView = views[index]; navigator.reset() } // the object back in sight
+                    }
                     QQC2.Button {
                         objectName: "resetViewButton"
                         icon.name: "view-restore"

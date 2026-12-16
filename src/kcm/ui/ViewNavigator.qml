@@ -24,9 +24,26 @@ QtObject {
 
     /// Where the camera sits (it looks at the origin): the isometric view a CAD program resets to (Onshape: Z up, X
     /// towards you and to the lower right, Y away to the upper right), 35.26 degrees above the horizon.
-    readonly property vector3d cameraPosition: Qt.vector3d(-4.5, 4.5, 4.5)
-    readonly property real cameraDistance: Math.sqrt(cameraPosition.x * cameraPosition.x + cameraPosition.y * cameraPosition.y
-                                                     + cameraPosition.z * cameraPosition.z)
+    /// Which standard view the camera takes (as in a CAD program's view cube): isometric (the default), front, back,
+    /// left, right, top or bottom. Front looks along CAD's +Y with X to the right; Top looks down with X right, Y up.
+    property string cameraView: "isometric"
+    readonly property real cameraDistance: 7.794 // sqrt(3 * 4.5^2), the isometric camera's distance
+    readonly property vector3d cameraPosition: positionForView(cameraView)
+
+    /// Top and bottom look along the up axis, where "up" is undefined; a camera nudged a hair off it picks the
+    /// on-screen orientation a CAD program shows (top: X right, Y up; bottom: X right, Y down).
+    function positionForView(name) {
+        const d = cameraDistance, e = 0.02 // scene axes: CAD's X is scene z, Y is scene x, Z is scene y
+        switch (name) {
+        case "front": return Qt.vector3d(-d, 0, 0)
+        case "back": return Qt.vector3d(d, 0, 0)
+        case "right": return Qt.vector3d(0, 0, d)
+        case "left": return Qt.vector3d(0, 0, -d)
+        case "top": return Qt.vector3d(-e, d, 0)
+        case "bottom": return Qt.vector3d(-e, -d, 0)
+        default: return Qt.vector3d(-4.5, 4.5, 4.5)
+        }
+    }
 
     /// The scene's own axes are the graphics ones (x right, y up, z towards the viewer); CAD names them differently.
     /// This is where CAD's X, Y and Z point in the scene (right-handed, Z up).
