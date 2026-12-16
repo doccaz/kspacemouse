@@ -90,6 +90,14 @@ void DaemonCore::refreshDevice()
     const int gen = ++m_refreshGen;
     auto finish = [this, st, gen] {
         if (--st->pending > 0 || gen != m_refreshGen) return;
+        // A failed name request right after connecting is more often a hiccup (a busy GUI thread,
+        // spacenavd still reopening a reconnected device) than an absent device, so ask again a few times.
+        if (!st->nameOk && m_client.isConnected() && m_nameRetries < 3) {
+            ++m_nameRetries;
+            QTimer::singleShot(400, this, [this, gen] { if (gen == m_refreshGen && m_client.isConnected()) refreshDevice(); });
+        } else if (st->nameOk) {
+            m_nameRetries = 0;
+        }
         const bool had = m_hasDevice;
         const QString oldName = m_name, oldPath = m_devPath, oldHid = m_hidVersion;
         const int oldVendor = m_usbVendor, oldProduct = m_usbProduct;

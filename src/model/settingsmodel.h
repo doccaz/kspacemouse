@@ -4,6 +4,7 @@
 #include "daemoncore.h"
 
 #include <QObject>
+#include <QTimer>
 #include <QVariantList>
 #include <functional>
 
@@ -121,5 +122,7 @@ private:
     bool m_lastDirty = false, m_lastNeedsSave = false;
     bool m_busy = false;
     std::array<double, 6> m_motion{};
+    QTimer m_motionTimer;
+    bool m_motionPending = false;
     QList<int> m_pressed;
 };

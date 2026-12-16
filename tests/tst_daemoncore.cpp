@@ -102,6 +102,19 @@ private Q_SLOTS:
         QCOMPARE(core->deviceName(), QString());
     }
 
+    void asksAgainWhenTheFirstDeviceNameRequestFails()
+    {
+        // The panel showed "No 3D mouse is connected" for a mouse that was there, and never recovered.
+        server.config.failReq = DevName;
+        core->start();
+        QTRY_VERIFY(core->isConnected());
+        QTest::qWait(100);
+        QVERIFY(!core->hasDevice());
+        server.config.failReq = 0;
+        QTRY_VERIFY_WITH_TIMEOUT(core->hasDevice(), 2000);
+        QCOMPARE(core->deviceName(), QStringLiteral("SpaceMouse Test"));
+    }
+
     void connectsWhenDaemonStartsLater()
     {
         server.stopListening();

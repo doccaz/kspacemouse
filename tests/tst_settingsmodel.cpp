@@ -388,6 +388,18 @@ private Q_SLOTS:
         QCOMPARE(m[5].toDouble(), 0.0);
     }
 
+    void motionBurstsAreCoalescedButTheLastValueArrives()
+    {
+        // The puck reports ~100+ events/s; every motionChanged re-evaluates all the QML bindings.
+        QSignalSpy spy(model, &SettingsModel::motionChanged);
+        for (int i = 1; i <= 60; ++i) server.sendMotion(i, 0, 0, 0, 0, 0);
+        server.sendMotion(350, 0, 0, 0, 0, 0);
+        QTRY_COMPARE(model->motion()[0].toDouble(), 1.0);
+        QTest::qWait(60);
+        QVERIFY2(spy.count() < 20, qPrintable(QString::number(spy.count())));
+        QCOMPARE(model->motion()[0].toDouble(), 1.0);
+    }
+
     void mappedButtonsStillLightTheirLamp()
     {
         // spacenavd sends no processed event for a button bound to an action or key, only the raw one.

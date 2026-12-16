@@ -61,5 +61,6 @@ private:
     int m_usbVendor = 0, m_usbProduct = 0;
     int m_axes = 0, m_buttons = 0;
     int m_refreshGen = 0;
+    int m_nameRetries = 0;
     bool m_started = false, m_connected = false, m_hasDevice = false, m_paused = false;
 };

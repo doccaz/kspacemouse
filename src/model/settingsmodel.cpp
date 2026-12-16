@@ -20,10 +20,22 @@ SettingsModel::SettingsModel(DaemonCore *core, QObject *parent) : QObject(parent
     connect(core->config(), &SpnavConfig::externallyChanged, this, [this] {
         if (!isDirty() && !m_busy) reload(true);
     });
+    m_motionTimer.setSingleShot(true);
+    m_motionTimer.setInterval(16);
+    connect(&m_motionTimer, &QTimer::timeout, this, [this] {
+        if (!m_motionPending) return;
+        m_motionPending = false;
+        Q_EMIT motionChanged();
+        m_motionTimer.start();
+    });
     connect(core, &DaemonCore::motion, this, [this](int x, int y, int z, int rx, int ry, int rz, int) {
         const int raw[6] = {x, y, z, rx, ry, rz};
         for (int i = 0; i < 6; ++i) m_motion[i] = std::clamp(raw[i] / MotionFullScale, -1.0, 1.0);
+        // Coalesce to ~60 Hz: the puck reports faster than the screen draws, and each signal
+        // re-evaluates every motion binding in the QML.
+        if (m_motionTimer.isActive()) { m_motionPending = true; return; }
         Q_EMIT motionChanged();
+        m_motionTimer.start();
     });
     connect(core, &DaemonCore::rawButton, this, [this](int b, bool pressed) {
         if (pressed && !m_pressed.contains(b)) { m_pressed.append(b); std::sort(m_pressed.begin(), m_pressed.end()); }
