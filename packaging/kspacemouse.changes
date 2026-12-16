@@ -1,4 +1,17 @@
 -------------------------------------------------------------------
+Wed Dec 16 18:00:00 UTC 2026 - Erico Mendonca <erico.mendonca@gmail.com>
+
+- Update to 0.7.1:
+  * Settings panel: limit live motion updates to 60 per second and ask
+    again when the device-name request fails, so the panel no longer
+    claims that no mouse is connected
+  * Add a Start daemon button for when the daemon has been quit
+  * 3D View: add a camera selector (isometric, front, back, left, right,
+    top, bottom)
+  * Bridge: add buttons to open Onshape and DRIFT//LOCK, with a reminder
+    to accept the certificate first
+
+-------------------------------------------------------------------
 Tue Dec 15 18:00:00 UTC 2026 - Erico Mendonca <erico.mendonca@gmail.com>
 
 - Update to 0.7.0:

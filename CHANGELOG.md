@@ -5,6 +5,22 @@ All notable changes are listed here, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.7.1] - 2026-12-16
+
+### Added
+- The warnings that say the daemon is not running (Overview, Profiles, Actions, Bridge, Gamepad) have a **Start daemon**
+  button. Quit from the tray leaves the daemon stopped (its unit restarts only on failure) and the panel gave no way back.
+- 3D View: a **Camera** selector with CAD's standard views (isometric, front, back, left, right, top, bottom), so the
+  puck's screen-aligned axes can be felt without the isometric angle.
+- Bridge tab: buttons to open Onshape and DRIFT//LOCK in the browser, with a reminder to accept the bridge certificate
+  (once in each browser) first.
+
+### Fixed
+- The settings panel was slow to follow the puck: every motion event re-evaluated all the live bindings. Updates are now
+  limited to 60 per second.
+- The panel could say "No 3D mouse is connected" for a mouse that was there, and never recover, when the first
+  device-name request failed. It now asks again, up to three times.
+
 ## [0.7.0] - 2026-12-15
 
 ### Added
@@ -232,7 +248,8 @@ First release. It works on real hardware (a SpaceMouse Wireless over Bluetooth) 
 - The 3D test view moves the object in the camera's axes (push/pull is depth, with the sign that matches a real
   device), over a ground plane that never cuts through it.
 
-[Unreleased]: https://github.com/doccaz/kspacemouse/compare/v0.7.0...HEAD
+[Unreleased]: https://github.com/doccaz/kspacemouse/compare/v0.7.1...HEAD
+[0.7.1]: https://github.com/doccaz/kspacemouse/compare/v0.7.0...v0.7.1
 [0.7.0]: https://github.com/doccaz/kspacemouse/compare/v0.6.6...v0.7.0
 [0.6.6]: https://github.com/doccaz/kspacemouse/compare/v0.6.5...v0.6.6
 [0.6.5]: https://github.com/doccaz/kspacemouse/compare/v0.6.4...v0.6.5
