@@ -59,6 +59,14 @@ ColumnLayout {
         visible: !page.daemon.running
         type: Kirigami.MessageType.Warning
         text: i18n("The kspacemouse daemon is not running, so the gamepad mode is not available.")
+        actions: [
+            Kirigami.Action {
+                objectName: "gamepadStartDaemon"
+                icon.name: "media-playback-start-symbolic"
+                text: i18n("Start daemon")
+                onTriggered: page.daemon.startDaemon()
+            }
+        ]
     }
     Kirigami.InlineMessage {
         objectName: "gamepadUnavailable"

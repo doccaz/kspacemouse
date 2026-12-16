@@ -67,6 +67,13 @@ ColumnLayout {
                 opacity: 0.7
                 text: i18n("It applies profiles, runs button actions and hosts the browser bridge. Start it with: systemctl --user enable --now kspacemouse-daemon.service")
             }
+            QQC2.Button {
+                objectName: "overviewStartDaemon"
+                visible: !page.daemon.running
+                icon.name: "media-playback-start-symbolic"
+                text: i18n("Start daemon")
+                onClicked: page.daemon.startDaemon()
+            }
             CopyCommandButton {
                 objectName: "overviewCopyDaemonCommand"
                 visible: !page.daemon.running

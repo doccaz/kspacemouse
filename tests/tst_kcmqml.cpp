@@ -1465,6 +1465,8 @@ private Q_SLOTS:
         QVERIFY(byName("bridgePage"));
         QTRY_VERIFY(byName("bridgeDaemonMissing")->property("visible").toBool());
         QVERIFY(!byName("bridgeSwitch")->property("enabled").toBool());
+        // Quit from the tray leaves the daemon stopped, so the warning must offer a way back.
+        QVERIFY(view->rootObject()->findChild<QObject *>(QStringLiteral("bridgeStartDaemon"))); // an Action, not an Item
     }
 
     void bridgeTabSaysAtTheTopThatItsChangesDoNotWaitForApply()

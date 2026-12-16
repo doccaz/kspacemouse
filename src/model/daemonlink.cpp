@@ -13,6 +13,7 @@
 #include <QDBusPendingCallWatcher>
 #include <QDBusPendingReply>
 #include <QDBusVariant>
+#include <QProcess>
 #include <QTimer>
 
 static const QString Path = QStringLiteral("/KSpaceMouse");
@@ -35,6 +36,21 @@ void DaemonLink::start()
     bus.connect(m_service, Path, QStringLiteral("org.freedesktop.DBus.Properties"), QStringLiteral("PropertiesChanged"),
                 this, SLOT(onPropertiesChanged(QString, QVariantMap, QStringList)));
     refresh();
+}
+
+void DaemonLink::startDaemon()
+{
+    // Quit from the tray leaves the unit stopped (it restarts only on failure), so the panel
+    // needs its own way back. The unit is the normal route; a bare binary covers installs without it.
+    auto *p = new QProcess(this);
+    connect(p, &QProcess::finished, p, [p](int code, QProcess::ExitStatus st) {
+        if (st != QProcess::NormalExit || code != 0) QProcess::startDetached(QStringLiteral("kspacemouse-daemon"), {});
+        p->deleteLater();
+    });
+    connect(p, &QProcess::errorOccurred, p, [p](QProcess::ProcessError e) {
+        if (e == QProcess::FailedToStart) { QProcess::startDetached(QStringLiteral("kspacemouse-daemon"), {}); p->deleteLater(); }
+    });
+    p->start(QStringLiteral("systemctl"), {QStringLiteral("--user"), QStringLiteral("start"), QStringLiteral("kspacemouse-daemon.service")});
 }
 
 void DaemonLink::setRunning(bool r)

@@ -33,6 +33,14 @@ ColumnLayout {
         visible: !page.daemon.running
         type: Kirigami.MessageType.Warning
         text: i18n("The kspacemouse daemon is not running, so the web bridge is not available.")
+        actions: [
+            Kirigami.Action {
+                objectName: "bridgeStartDaemon"
+                icon.name: "media-playback-start-symbolic"
+                text: i18n("Start daemon")
+                onTriggered: page.daemon.startDaemon()
+            }
+        ]
     }
     Kirigami.InlineMessage {
         objectName: "bridgeUnavailable"

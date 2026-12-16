@@ -83,6 +83,7 @@ public:
     int joystickButtons() const { return m_bridge.value(QStringLiteral("JoystickButtons")).toInt(); }
     /// Joysticks games and SDL already know, so the virtual one is taken for a plain stick (and not for a gamepad with triggers).
     static QVariantList joystickPresets();
+    Q_INVOKABLE void startDaemon(); ///< through its systemd user unit, else by running it directly
     Q_INVOKABLE void setJoystickAllowed(bool allowed);
     /// How the virtual joystick introduces itself; ids 0..65535, buttons 1..32. Takes effect at once in the daemon.
     Q_INVOKABLE void setJoystickIdentity(const QString &name, int vendor, int product, int buttons);
